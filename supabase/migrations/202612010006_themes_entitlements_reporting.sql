@@ -169,13 +169,15 @@ create or replace function public.protect_event_theme_write()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if not public.is_valid_theme_for_event(new.theme_id, new.event_type) then raise exception 'INVALID_EVENT_THEME'; end if;
+  -- JWT users must use set_event_theme even when the SQL session itself is privileged.
+  -- Administrative migrations/service sessions have no end-user UID and remain allowed.
   if tg_op = 'INSERT' and new.theme_id not in ('royal-gold', 'islamic-emerald', 'soft-pastel', 'clean-ivory')
-    and session_user not in ('postgres', 'service_role', 'supabase_admin')
+    and auth.uid() is not null
     and coalesce(current_setting('bukutamu.theme_write', true), '') <> 'allowed' then
     raise exception 'THEME_INSERT_REQUIRES_RPC';
   end if;
   if tg_op = 'UPDATE' and new.theme_id is distinct from old.theme_id
-    and session_user not in ('postgres', 'service_role', 'supabase_admin')
+    and auth.uid() is not null
     and coalesce(current_setting('bukutamu.theme_write', true), '') <> 'allowed' then
     raise exception 'THEME_UPDATE_REQUIRES_RPC';
   end if;
