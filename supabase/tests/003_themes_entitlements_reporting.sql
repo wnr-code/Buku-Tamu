@@ -46,7 +46,7 @@ select ok((public.get_my_entitlement() ->> 'premium')::boolean
   and (public.get_my_entitlement() ->> 'currentPeriodEndsAt')::timestamptz > now(), 'Active grant supersedes an expired subscription timestamp');
 reset role; set role service_role;
 select is(public.resolve_event_theme('71000000-0000-0000-0000-000000000001'), 'black-luxury', 'Active one-time grant restores entitlement without payment integration');
-update public.entitlement_grants set expires_at = now() - interval '1 day' where owner_id = tests.get_supabase_uid('theme_owner');
+update public.entitlement_grants set starts_at = now() - interval '2 days', expires_at = now() - interval '1 day' where owner_id = tests.get_supabase_uid('theme_owner');
 select is(public.resolve_event_theme('71000000-0000-0000-0000-000000000001'), 'clean-ivory', 'Expired one-time grant no longer unlocks Premium');
 
 select tests.authenticate_as('theme_admin');
