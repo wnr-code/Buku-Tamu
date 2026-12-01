@@ -1,6 +1,6 @@
 # Cloudflare Worker, R2, dan KV
 
-Tidak ada deployment otomatis dari pekerjaan repository ini. Perintah pembuatan namespace/domain/deploy hanya panduan bagi pemilik resource setelah approval.
+Workflow GitHub Actions pada repository ini tidak melakukan deployment. Integrasi eksternal seperti Cloudflare Workers Builds memiliki trigger dan kredensial sendiri; konfigurasinya harus diverifikasi pemilik resource. Perintah pembuatan namespace/domain/deploy hanya panduan setelah approval.
 
 ## 1. Arsitektur API
 
@@ -128,7 +128,21 @@ npx wrangler deploy --config cloudflare/wrangler.toml
 npx wrangler pages deploy dist
 ```
 
-## 8. Verifikasi setelah deploy
+## 8. Cloudflare Workers Builds dari GitHub
+
+Pada PR #1, check eksternal **`Workers Builds: buku-tamu`** gagal, sedangkan konfigurasi repository menamai Worker **`buku-tamu-public-api`**. Arena tidak memiliki akses ke log/dashboard Cloudflare tersebut. Jangan mengganti nama Worker atau men-deploy ulang hanya untuk membuat check tampak hijau.
+
+Pemilik perlu memeriksa pada Cloudflare Dashboard:
+
+1. Service yang dihubungkan ke repository memang Worker API BukuTamu yang dituju; bedakan dari Worker aplikasi lain bernama `buku-tamu`.
+2. Working/root directory adalah root repository (`.`) dan deploy command menunjuk config yang sama: `npx wrangler deploy --config cloudflare/wrangler.toml`.
+3. Build/check dapat memakai `npm ci --no-audit --no-fund && npm run worker:check`; dry-run lokal yang sudah PASS adalah `npx wrangler deploy --config cloudflare/wrangler.toml --dry-run`.
+4. Pull request tidak boleh memicu deploy production. Deploy production hanya dari branch dan approval yang disepakati.
+5. KV/R2/secrets dipasang pada service target yang sama, tanpa menyalin nilainya ke Git atau chat.
+
+Setelah konfigurasi diperbaiki, jalankan ulang check dari dashboard dan tinjau log build. Check yang masih gagal harus tetap diperlakukan sebagai gerbang deployment Worker, meskipun GitHub Actions Web/Worker typecheck dan Wrangler dry-run sudah PASS.
+
+## 9. Verifikasi setelah deploy
 
 - CORS origin sah/ditolak, binding health, R2 private object 401/403/404 yang tepat.
 - Upload signature palsu, ukuran berlebih, path tenant lain, dan profile acara lain ditolak.

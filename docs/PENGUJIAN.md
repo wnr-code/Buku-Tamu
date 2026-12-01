@@ -1,6 +1,6 @@
 # Laporan pengujian dan kesiapan rilis
 
-Tanggal pemeriksaan final: **1 Desember 2026**. Status hanya merujuk pada pemeriksaan yang benar-benar dijalankan di sandbox ini.
+Tanggal pemeriksaan final: **1 Desember 2026**. Status mencakup pemeriksaan sandbox dan GitHub Actions pada PR #1. Hasil CI terakhir yang diverifikasi: run [`46685757259`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46685757259) dan security run [`46685757399`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46685757399), commit `a10b496`. Database CI bersifat lokal/sekali pakai; status production cloud tetap dipisahkan.
 
 ## Ringkasan hasil akhir
 
@@ -13,35 +13,37 @@ Tanggal pemeriksaan final: **1 Desember 2026**. Status hanya merujuk pada pemeri
 | Production build Web/PWA | PASS | Manifest, service worker, dan lazy chunks dihasilkan; 52 entry precache, sekitar 1,48 MiB. |
 | Wrangler dry-run | PASS | 42,69 KiB / gzip 10,71 KiB. Binding KV yang diberikan user dan R2 `cloud` terbaca; owner/repo GitHub non-secret terbaca. Tidak ada deploy atau runtime cloud test. |
 | Dependency production audit | PASS | `npm audit --omit=dev`: **0 vulnerability** dilaporkan. |
-| Capacitor sync | PASS | `npm run android:sync`: build disalin, `@capacitor-community/sqlite@7.0.3` ditemukan. Bukan build APK. |
+| CI secret scan | PASS | TruffleHog pada commit upstream yang dipin lulus pada security run `46685757399`. Dependency Review di-skip sampai Dependency Graph dan `DEPENDENCY_REVIEW_ENABLED=true` diaktifkan pemilik repository. |
+| Capacitor sync | PASS | `npm run android:sync`: build disalin, `@capacitor-community/sqlite@7.0.3` ditemukan. Build APK dibuktikan terpisah oleh CI di bawah. |
 | Browser smoke production | PASS | **21/21 assertion**, tanpa runtime/page error. Source: `tests/browser/smoke.mjs`. |
 | Registry dan tier tema | PASS (unit + browser) | Tepat 15 tema, ID unik, 4 Free + 11 Premium, empat preview, kategori/universal fallback. |
-| Free vs Premium | PASS (unit + demo browser) | Free dapat preview Premium tetapi tombol apply terkunci; Clean Ivory dapat diterapkan tanpa langganan. Entitlement PostgreSQL nyata tetap NOT TESTED. |
+| Free vs Premium | PASS (unit + demo browser) | Free dapat preview Premium tetapi tombol apply terkunci; Clean Ivory dapat diterapkan tanpa langganan. Entitlement pada production Supabase tetap NOT TESTED. |
 | Persistensi tema | PASS (demo browser) | Clean Ivory bertahan setelah full reload; pemeriksaan langsung IndexedDB mengonfirmasi `requestedThemeId` dan `themeId`. |
 | Pencatatan tamu tidak berubah | PASS (demo browser) | Input petugas dan publik berhasil; catatan lama tetap ada setelah perubahan tema; pencarian, persistensi, dan CSV tetap lulus. |
 | Galeri/tema offline | PASS (demo browser) | App shell, IndexedDB, galeri, dan tema aktif termuat setelah reload offline. Cache metadata publik production diuji pada level unit, bukan cloud end-to-end. |
 | Tampilan ukuran Android | PASS (browser viewport) | Tidak ada horizontal overflow pada dashboard/galeri 390 px. Native-only bottom sheet/transisi belum diuji pada WebView/perangkat. |
 | Public API theme resolver | PASS (Worker mock) | Respons memakai `resolve_event_theme`, termasuk fallback Free. PostgREST/Supabase production belum diuji. |
-| Entitlement Free/Pro/Premium/grant | PASS (unit + pgTAP source) | Normalisasi/expiry/cache tujuh hari diuji; 18 assertion pgTAP tersedia untuk backend. Database nyata belum dijalankan. |
+| Entitlement Free/Pro/Premium/grant | PASS (unit + pgTAP CI) | Normalisasi/expiry/cache tujuh hari diuji; 18 assertion pgTAP lulus pada PostgreSQL lokal CI. Production Supabase belum diuji. |
 | Error reporting Worker | PASS (mock) | Sanitasi, Web origin, Android secret, deduplikasi, pencarian fingerprint, issue mock, dan status link diuji. Bukan issue GitHub nyata. |
 | Error boundary/reporter frontend | PASS (unit terbatas) | Sanitasi credential/JWT/query dan batas ukuran diuji. Pengiriman browser ke Worker production belum diuji. |
 | Cache acara publik | PASS (unit) | Round-trip, expiry tujuh hari, malformed data, eviction di atas 10 acara, dan removal setelah 403/404. |
-| Isolasi RLS dua owner | NOT TESTED (database) | pgTAP tersedia; perlu PostgreSQL/Supabase dan dua token nyata. |
-| Migrasi `0004`–`0006` | NOT TESTED (database) | Tidak ada PostgreSQL/Docker lokal. Tidak ada migrasi cloud yang diterapkan. Enum `Acara formal` dipisahkan ke `0005`; tema/entitlement/error berada di `0006`. |
-| pgTAP lifecycle/tema | NOT TESTED | 14 assertion lifecycle dan 18 assertion tema/entitlement/reporting tersedia. Jalankan `supabase db test` pada database sekali pakai. |
+| Isolasi RLS dua owner | PASS (pgTAP CI) | 17 assertion lulus pada database lokal CI dengan dua owner, staff, dan anon. PostgREST production dengan dua token nyata tetap NOT TESTED. |
+| Migrasi `0001`–`0006` | PASS (database lokal CI) | Semua migrasi berhasil diterapkan oleh `supabase db start` pada run `46685757259`; enum `Acara formal` dipisahkan ke `0005`. Belum diterapkan/diverifikasi pada production. |
+| pgTAP lifecycle/tema | PASS (database lokal CI) | 1 setup helper, 14 assertion lifecycle, dan 18 assertion tema/entitlement/reporting lulus. CI juga menemukan dan membuktikan perbaikan guard direct-theme-write untuk JWT user. |
 | Registrasi/login/reset email | NOT TESTED | Memerlukan project Auth BukuTamu dan provider email. Mode demo bukan auth nyata. |
 | Bootstrap akun developer | BELUM DILAKUKAN | Target yang disetujui kini `bukutamu` (`gicdhnetxwnsptjicxpu`, `ap-northeast-1`). Konektor tidak memiliki izin organisasi target; migrasi disiapkan melalui GitHub Integration. Tidak ada password yang disimpan dan belum ada perubahan Auth/cloud oleh agent. |
 | GitHub issue otomatis | BELUM AKTIF | Token backend belum tersedia; tidak ada issue nyata yang dibuat. Dashboard menampilkan `not_configured`. Tidak ada klaim auto-fix Arena. |
 | Public API/CORS/KV/R2/Turnstile cloud | NOT TESTED | Handler/typecheck/mock/dry-run lulus; tidak ada deployment atau resource nyata yang disentuh. Turnstile frontend belum terintegrasi. |
-| Sinkronisasi Supabase/Worker production | NOT TESTED | Tidak ada project BukuTamu yang aman dan credential runtime untuk pengujian end-to-end. |
-| Build APK/AAB | NOT TESTED | JDK/Java dan Android SDK tidak tersedia di sandbox. CI menyediakan job build, tetapi job tersebut belum dijalankan. |
-| Native crash capture | NOT TESTED (perangkat) | Plugin Java dan konsumsi crash pada peluncuran berikutnya tersedia; compile, process death, dan pengiriman nyata belum diuji. |
+| Cloudflare Workers Builds | FAIL (integrasi eksternal) | Check dashboard menargetkan Worker `buku-tamu`, sedangkan `cloudflare/wrangler.toml` bernama `buku-tamu-public-api`. Dry-run lokal PASS; log/build dashboard belum dapat diinspeksi dari Arena dan konfigurasi resource harus diverifikasi sebelum deploy. |
+| Sinkronisasi Supabase/Worker production | NOT TESTED | Project target sudah ditetapkan, tetapi migrasi production dan credential runtime belum tersedia untuk pengujian end-to-end. |
+| Build APK/AAB | PASS (debug APK CI) / NOT TESTED (AAB) | `testDebugUnitTest assembleDebug` dan upload `app-debug.apk` lulus pada run `46685757259`. AAB release, signing, dan perangkat belum diuji. |
+| Native crash capture | PASS (compile CI) / NOT TESTED (perangkat) | Plugin Java ikut compile pada build CI; process death, penyimpanan crash, dan pengiriman nyata belum diuji pada perangkat. |
 | SQLite native/process death | NOT TESTED | Source dan `cap sync` lulus; perlu APK, emulator/perangkat, dan restore drill. |
 | Audit aksesibilitas | NOT TESTED | Smoke visual/overflow bukan pengganti keyboard, screen reader, contrast audit, dan assistive technology. |
 | Backup/pemulihan/purge produksi | NOT TESTED | Runbook tersedia; tidak ada restore drill atau penghapusan resource nyata. |
 | Pembayaran/Google Play | BELUM DIIMPLEMENTASIKAN / NOT TESTED | Hanya model grant satu kali. Checkout/payment sengaja belum dibuat sebelum kebijakan entitlement dan Google Play ditetapkan. |
 
-Tidak ada FAIL pada hasil akhir rangkaian lokal di atas. Kegagalan fixture awal—selector nama tema, data demo lama tanpa `isOwnEvent`, dan assertion yang berjalan selama transisi—diperbaiki/ditunggu dengan kondisi DOM yang benar lalu dijalankan ulang sampai lulus. Persistensi juga diverifikasi langsung pada IndexedDB, bukan hanya screenshot.
+Tidak ada FAIL pada hasil akhir rangkaian lokal dan GitHub Actions yang disebutkan di atas; **Workers Builds pada dashboard Cloudflare masih FAIL dan tidak disamarkan sebagai PASS**. Kegagalan fixture awal—selector nama tema, data demo lama tanpa `isOwnEvent`, assertion yang berjalan selama transisi, serta harness pgTAP—diperbaiki dan dijalankan ulang sampai lulus. Guard tema berbasis JWT juga diperbaiki setelah pgTAP membuktikan direct-write belum ditolak. Persistensi browser diverifikasi langsung pada IndexedDB, bukan hanya screenshot.
 
 ## Browser smoke: 21 assertion
 

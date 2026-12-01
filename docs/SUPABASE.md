@@ -7,12 +7,12 @@
 Persyaratan: Docker, Supabase CLI, dan port lokal yang bebas.
 
 ```bash
-npx supabase@latest start
-npx supabase@latest db reset
-npx supabase@latest db test
+npx supabase@3.4.0 start
+npx supabase@3.4.0 db reset
+npx supabase@3.4.0 db test
 ```
 
-`db reset` menjalankan migrasi dari `supabase/migrations`. `db test` menjalankan pgTAP di `supabase/tests`: helper Auth lokal pada `000_test_helpers.sql`, isolasi dua tenant, lifecycle suspend/reactivate/purge pada `002_account_lifecycle.sql`, serta 18 assertion tema/entitlement/error pada `003_themes_entitlements_reporting.sql`. Helper hanya untuk database sekali pakai dan tidak berada dalam migrasi production. **Pengujian ini belum dapat dijalankan di sandbox karena Docker/Postgres lokal tidak tersedia; gunakan hasil job database pada CI sebagai bukti terbaru.**
+`db reset` menjalankan migrasi dari `supabase/migrations`. `db test` menjalankan pgTAP di `supabase/tests`: helper Auth lokal pada `000_test_helpers.sql`, isolasi dua tenant, lifecycle suspend/reactivate/purge pada `002_account_lifecycle.sql`, serta 18 assertion tema/entitlement/error pada `003_themes_entitlements_reporting.sql`. Helper hanya untuk database sekali pakai dan tidak berada dalam migrasi production. Sandbox tidak menyediakan Docker/Postgres, tetapi **GitHub Actions run `46685757259` telah menerapkan migrasi `0001`–`0006` dan meluluskan seluruh pgTAP pada database lokal CI**. Gunakan run CI terbaru pada PR untuk bukti berikutnya; ini tetap bukan pengujian production.
 
 Jangan menjalankan `db reset` pada database berisi data yang ingin dipertahankan.
 
@@ -33,11 +33,11 @@ Setelah environment berubah, restart Vite. Keluar dan bersihkan cache akun sebel
 ## 3. Migrasi project cloud (dengan persetujuan)
 
 ```bash
-npx supabase@latest login
-npx supabase@latest link --project-ref PROJECT_ID
-npx supabase@latest db push --dry-run
+npx supabase@3.4.0 login
+npx supabase@3.4.0 link --project-ref PROJECT_ID
+npx supabase@3.4.0 db push --dry-run
 # Tinjau output dan backup dahulu.
-npx supabase@latest db push
+npx supabase@3.4.0 db push
 ```
 
 Jangan menjalankan perintah tersebut dari preview atau CI tanpa approval eksplisit. Periksa enum/constraint jika project telah memiliki skema lain; migrasi ini dirancang untuk project baru.
