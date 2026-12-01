@@ -6,6 +6,7 @@ select tests.create_supabase_user('lifecycle_owner', 'lifecycle-owner@example.co
 select tests.create_supabase_user('lifecycle_admin', 'lifecycle-admin@example.com');
 create temporary table lifecycle_fixture(owner_id uuid);
 insert into lifecycle_fixture values (tests.get_supabase_uid('lifecycle_owner'));
+grant select on lifecycle_fixture to authenticated, service_role;
 update public.profiles set is_platform_admin = true where id = tests.get_supabase_uid('lifecycle_admin');
 
 select tests.authenticate_as('lifecycle_owner');

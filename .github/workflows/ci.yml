@@ -76,8 +76,11 @@ jobs:
             printf '%s\n' "$output"
           else
             printf '%s\n' "$output"
-            # Surface failed assertions in the Checks API as well as raw logs.
-            printf '%s\n' "$output" | grep -E -B 2 -A 4 'not ok|ERROR:|error:|failed' | head -n 45 | while IFS= read -r line; do
+            # Surface assertion names first, then SQL errors, in the Checks API.
+            printf '%s\n' "$output" | grep -E 'not ok|Failed [0-9]+/' | head -n 20 | while IFS= read -r line; do
+              printf '::error::%s\n' "$line"
+            done
+            printf '%s\n' "$output" | grep -E -B 1 -A 3 'ERROR:|error:' | head -n 25 | while IFS= read -r line; do
               printf '::error::%s\n' "$line"
             done
             exit 1
