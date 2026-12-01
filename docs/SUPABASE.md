@@ -12,7 +12,7 @@ npx supabase@latest db reset
 npx supabase@latest db test
 ```
 
-`db reset` menjalankan migrasi dari `supabase/migrations`. `db test` menjalankan pgTAP di `supabase/tests`: isolasi dua tenant, lifecycle suspend/reactivate/purge pada `002_account_lifecycle.sql`, serta 18 assertion tema/entitlement/error pada `003_themes_entitlements_reporting.sql`. **Ketiganya belum dijalankan di sandbox ini karena Docker/Postgres lokal tidak tersedia.**
+`db reset` menjalankan migrasi dari `supabase/migrations`. `db test` menjalankan pgTAP di `supabase/tests`: helper Auth lokal pada `000_test_helpers.sql`, isolasi dua tenant, lifecycle suspend/reactivate/purge pada `002_account_lifecycle.sql`, serta 18 assertion tema/entitlement/error pada `003_themes_entitlements_reporting.sql`. Helper hanya untuk database sekali pakai dan tidak berada dalam migrasi production. **Pengujian ini belum dapat dijalankan di sandbox karena Docker/Postgres lokal tidak tersedia; gunakan hasil job database pada CI sebagai bukti terbaru.**
 
 Jangan menjalankan `db reset` pada database berisi data yang ingin dipertahankan.
 
