@@ -12,17 +12,21 @@ permissions:
 
 jobs:
   dependency-review:
+    name: Dependency review (requires Dependency Graph)
+    # Opt in only after Dependency Graph is enabled in repository security settings.
+    if: vars.DEPENDENCY_REVIEW_ENABLED == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/dependency-review-action@v4
 
   secret-scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: trufflesecurity/trufflehog@v3
+      # trufflesecurity/trufflehog@main, pinned on 2026-12-01.
+      - uses: trufflesecurity/trufflehog@2a1648e2d96364db6120a2d4728175bfe5135089
         with:
-          extra_args: --only-verified --fail
+          extra_args: --only-verified

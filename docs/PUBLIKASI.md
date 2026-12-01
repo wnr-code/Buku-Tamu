@@ -4,6 +4,7 @@
 
 - [ ] Semua item keamanan/RLS pada `docs/PENGUJIAN.md` berstatus PASS pada instance nyata.
 - [ ] Tidak ada service-role key, secret, signing key, atau data pribadi pada repository/log.
+- [ ] Dependency Graph diaktifkan pada repository dan `DEPENDENCY_REVIEW_ENABLED=true` ditetapkan agar Dependency Review CI berjalan; sebelum itu job tersebut di-skip secara eksplisit, sedangkan secret scan dan audit dependency tetap wajib.
 - [ ] Auth production, redirect domain, reset password, dan email undangan telah diuji.
 - [ ] Worker memiliki KV final, origin allowlist, anti-abuse, monitoring, dan alert.
 - [ ] R2 `cloud/bukutamu/` melalui binding `BukuTamu`, signature/ukuran, CORS, media privat/publik, replace/delete telah diuji; legacy Storage ikut diverifikasi.
