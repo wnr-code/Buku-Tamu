@@ -1,7 +1,7 @@
 -- Local-only Supabase Auth helpers for disposable pgTAP databases.
 -- This file is never a production migration and requires no remote dbdev install.
 create schema if not exists tests;
-grant usage on schema tests to anon, authenticated;
+grant usage on schema tests to anon, authenticated, service_role;
 
 create or replace function tests.create_supabase_user(p_identifier text, p_email text default null)
 returns uuid language plpgsql security definer set search_path = auth, pg_temp as $$
@@ -55,7 +55,7 @@ end;
 $$;
 
 revoke all on all functions in schema tests from public;
-grant execute on all functions in schema tests to anon, authenticated;
+grant execute on all functions in schema tests to anon, authenticated, service_role;
 
 begin;
 select plan(1);

@@ -41,8 +41,8 @@ select throws_ok('update public.profiles set is_platform_admin = true where id =
 
 reset role;
 set role anon;
-select is((select count(*) from public.events)::int, 0, 'Anonymous cannot list events');
-select is((select count(*) from public.guests)::int, 0, 'Anonymous cannot list guests');
+select throws_ok('select count(*) from public.events', null, null, 'Anonymous has no SELECT grant on events');
+select throws_ok('select count(*) from public.guests', null, null, 'Anonymous has no SELECT grant on guests');
 select throws_ok('insert into public.guests(event_id, idempotency_key, guest_name, attendee_count, input_method, created_by) values (''10000000-0000-0000-0000-000000000001'', gen_random_uuid(), ''Anon'', 1, ''self'', null)', null, null, 'Anonymous direct guest insert is forbidden; Worker is required');
 reset role;
 
