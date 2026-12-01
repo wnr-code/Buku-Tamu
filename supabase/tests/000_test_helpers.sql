@@ -32,7 +32,7 @@ end;
 $$;
 
 create or replace function tests.authenticate_as(p_identifier text)
-returns void language plpgsql set search_path = pg_temp as $$
+returns void language plpgsql security definer set search_path = pg_temp as $$
 declare
   v_user record;
 begin

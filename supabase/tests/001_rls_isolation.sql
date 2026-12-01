@@ -12,8 +12,8 @@ insert into public.events(id, name, event_type, starts_at, public_slug)
 values ('10000000-0000-0000-0000-000000000001', 'Acara A', 'Lainnya', now(), 'acara-a-test');
 insert into public.events(id, name, event_type, starts_at, public_slug)
 values ('10000000-0000-0000-0000-000000000002', 'Acara A Kedua', 'Lainnya', now(), 'acara-a-kedua-test');
-insert into public.event_staff(event_id, user_id, invited_email, status, can_manage_guests, can_export)
-values ('10000000-0000-0000-0000-000000000001', tests.get_supabase_uid('staff_a'), 'staff-a@example.com', 'active', true, false);
+insert into public.event_staff(event_id, user_id, invited_email, status, can_manage_guests, can_export, invited_by)
+values ('10000000-0000-0000-0000-000000000001', tests.get_supabase_uid('staff_a'), 'staff-a@example.com', 'active', true, false, tests.get_supabase_uid('owner_a'));
 insert into public.guests(id, event_id, idempotency_key, guest_name, attendee_count, input_method)
 values ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'Tamu A', 2, 'staff');
 
