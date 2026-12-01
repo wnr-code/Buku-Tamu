@@ -31,19 +31,24 @@ begin
 end;
 $$;
 
-create or replace function tests.authenticate_as(p_identifier text)
-returns void language plpgsql security definer set search_path = pg_temp as $$
-declare
-  v_user record;
-begin
-  select u.id, u.email into v_user from auth.users u
+create or replace function tests.get_supabase_user(p_identifier text)
+returns jsonb language sql security definer set search_path = auth, pg_temp as $$
+  select jsonb_build_object('id', u.id, 'email', u.email, 'raw_user_meta_data', u.raw_user_meta_data)
+  from auth.users u
   where u.raw_user_meta_data ->> 'test_identifier' = p_identifier
   limit 1;
-  if v_user.id is null then raise exception 'Test user % not found', p_identifier; end if;
+$$;
+
+create or replace function tests.authenticate_as(p_identifier text)
+returns void language plpgsql set search_path = pg_temp as $$
+declare
+  v_user jsonb := tests.get_supabase_user(p_identifier);
+begin
+  if v_user is null or v_user ->> 'id' is null then raise exception 'Test user % not found', p_identifier; end if;
   perform set_config('role', 'authenticated', true);
   perform set_config(
     'request.jwt.claims',
-    json_build_object('sub', v_user.id, 'email', v_user.email, 'role', 'authenticated')::text,
+    json_build_object('sub', v_user ->> 'id', 'email', v_user ->> 'email', 'role', 'authenticated')::text,
     true
   );
 end;
