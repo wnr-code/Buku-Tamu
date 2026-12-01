@@ -40,7 +40,7 @@ select public.mark_account_media_purged((select owner_id from lifecycle_fixture)
 select public.complete_account_purge((select owner_id from lifecycle_fixture));
 select is((select count(*) from public.profiles where id = (select owner_id from lifecycle_fixture))::int, 0, 'Purge deletes profile and cascades tenant data');
 select is((select count(*) from public.events where id = '70000000-0000-0000-0000-000000000001')::int, 0, 'Purge deletes owned events');
-select is((select count(*) from auth.users where id = (select owner_id from lifecycle_fixture))::int, 0, 'Purge deletes Auth user');
+select ok(tests.get_supabase_user('lifecycle_owner') is null, 'Purge deletes Auth user');
 select is((select status from public.account_deletions where user_id = (select owner_id from lifecycle_fixture)), 'completed'::public.account_deletion_status, 'Deletion tombstone survives as completed');
 select ok(exists(select 1 from public.audit_logs where owner_id = tests.get_supabase_uid('lifecycle_admin') and entity_id = 'external-tenant-guest' and actor_id is null), 'Foreign tenant audit survives with an anonymized actor');
 
