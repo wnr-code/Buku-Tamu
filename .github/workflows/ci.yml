@@ -69,6 +69,7 @@ jobs:
         with:
           version: 3.4.0
       - run: supabase db start
+      - run: docker pull --quiet public.ecr.aws/supabase/pg_prove:3.36
       - name: Run Supabase pgTAP
         shell: bash
         run: |
@@ -76,8 +77,8 @@ jobs:
             printf '%s\n' "$output"
           else
             printf '%s\n' "$output"
-            # Keep complete failure context, including pgTAP assertion names.
-            printf '%s\n' "$output" | tail -n 45 | while IFS= read -r line; do
+            # Keep failure context after normalizing Docker progress/ANSI output.
+            printf '%s\n' "$output" | tr '\r' '\n' | sed -E 's/\x1B\[[0-9;]*[[:alpha:]]//g' | tail -n 45 | while IFS= read -r line; do
               printf '::error::%s\n' "$line"
             done
             exit 1
