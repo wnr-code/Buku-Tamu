@@ -1,0 +1,16 @@
+# Normalize source files while preserving Windows launcher compatibility.
+* text=auto eol=lf
+*.bat text eol=crlf
+
+# Binary assets must not be normalized.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.jar binary
+*.keystore binary
+*.jks binary
+*.woff binary
+*.woff2 binary

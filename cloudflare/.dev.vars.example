@@ -1,0 +1,5 @@
+# Copy to cloudflare/.dev.vars for local Worker development only.
+# .dev.vars is ignored by Git. Never use these values in VITE_* variables.
+SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=REPLACE_WITH_LOCAL_DEVELOPMENT_SECRET
+ALLOWED_ORIGINS=http://localhost:5173

@@ -1,0 +1,114 @@
+import { BarChart3, Bell, BookOpenCheck, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, CloudOff, Command, ExternalLink, LayoutDashboard, LogOut, Menu, Palette, Plus, RefreshCw, Search, Settings, ShieldCheck, Sparkles, UsersRound, Wifi, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useApp } from '../context/AppContext';
+import { GuestFormModal } from './EventModals';
+import { Logo } from './Logo';
+import { Avatar, Badge, Button } from './UI';
+
+const mainNav = [
+  { to: '/app', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/app/events', label: 'Acara saya', icon: CalendarDays },
+  { to: '/app/guests', label: 'Buku tamu', icon: BookOpenCheck },
+  { to: '/app/reports', label: 'Laporan', icon: BarChart3 },
+];
+const managementNav = [
+  { to: '/app/themes', label: 'Galeri tema', icon: Palette },
+  { to: '/app/team', label: 'Tim & petugas', icon: UsersRound },
+  { to: '/app/settings', label: 'Pengaturan', icon: Settings },
+];
+
+export interface AppOutletContext { openGuestModal: () => void }
+
+const titles: Record<string, { title: string; eyebrow: string }> = {
+  '/app': { title: 'Dashboard', eyebrow: 'Ringkasan' },
+  '/app/events': { title: 'Acara saya', eyebrow: 'Pengelolaan' },
+  '/app/guests': { title: 'Buku tamu', eyebrow: 'Kehadiran' },
+  '/app/reports': { title: 'Laporan & analitik', eyebrow: 'Wawasan' },
+  '/app/team': { title: 'Tim & petugas', eyebrow: 'Akses acara' },
+  '/app/themes': { title: 'Galeri Tema', eyebrow: 'Penerimaan tamu' },
+  '/app/settings': { title: 'Pengaturan', eyebrow: 'Akun & acara' },
+};
+
+export function AppLayout() {
+  const { user, events, selectedEvent, setSelectedEventId, guests, isDemo, isOnline, syncing, syncNow, logout, notify, getEventPermissions } = useApp();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [eventMenu, setEventMenu] = useState(false);
+  const [userMenu, setUserMenu] = useState(false);
+  const [guestModal, setGuestModal] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const canManageGuests = getEventPermissions(selectedEvent?.id).manageGuests;
+  const openGuestModal = useCallback(() => {
+    if (!getEventPermissions().manageGuests) {
+      notify('Akses hanya-baca', 'Peran Anda pada acara ini tidak mengizinkan pencatatan atau perubahan tamu.', 'error');
+      return;
+    }
+    setGuestModal(true);
+  }, [getEventPermissions, notify]);
+  const page = titles[location.pathname] || { title: 'BukuTamu', eyebrow: 'Platform' };
+  const pending = guests.filter((guest) => guest.syncStatus !== 'SYNCED').length;
+
+  useEffect(() => { setSidebarOpen(false); setEventMenu(false); setUserMenu(false); }, [location.pathname]);
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        navigate('/app/guests?focus=search');
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [navigate]);
+
+  const doLogout = async () => {
+    try { await logout(); navigate('/login'); }
+    catch (error) { setUserMenu(false); notify('Logout ditunda', error instanceof Error ? error.message : 'Sinkronkan perubahan dahulu.', 'error'); }
+  };
+
+  return <div className="app-shell">
+    {sidebarOpen && <button className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} aria-label="Tutup navigasi" />}
+    <aside className={`sidebar ${sidebarOpen ? 'sidebar--open' : ''}`}>
+      <div className="sidebar__top"><Logo /><button className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu"><X size={20} /></button></div>
+      {isDemo && <div className="demo-label"><Sparkles size={13} />Mode pratinjau lokal</div>}
+      <div className="event-switcher-wrap">
+        <button className="event-switcher" onClick={() => setEventMenu((open) => !open)} aria-expanded={eventMenu}>
+          <Avatar name={selectedEvent?.name || 'Acara'} src={selectedEvent?.photoUrl} square />
+          <span><small>ACARA AKTIF</small><strong>{selectedEvent?.name || 'Pilih acara'}</strong></span><ChevronDown size={16} />
+        </button>
+        {eventMenu && <div className="event-switcher-menu"><div className="popover-label">PILIH ACARA</div>{events.map((event) => <button key={event.id} className={event.id === selectedEvent?.id ? 'selected' : ''} onClick={() => { setSelectedEventId(event.id); setEventMenu(false); }}><Avatar name={event.name} src={event.photoUrl} size="sm" square /><span><strong>{event.name}</strong><small>{event.status === 'active' ? 'Aktif' : 'Selesai'}</small></span>{event.id === selectedEvent?.id && <CheckCircle2 size={16} />}</button>)}<Link to="/app/events"><Plus size={15} />Kelola semua acara</Link></div>}
+      </div>
+      <nav className="sidebar__nav" aria-label="Navigasi utama">
+        <span className="nav-label">MENU UTAMA</span>
+        {mainNav.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => isActive ? 'active' : ''}><Icon size={19} /><span>{label}</span>{label === 'Buku tamu' && pending > 0 && <i className="nav-count">{pending}</i>}</NavLink>)}
+        <span className="nav-label nav-label--second">PENGELOLAAN</span>
+        {managementNav.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} className={({ isActive }) => isActive ? 'active' : ''}><Icon size={19} /><span>{label}</span></NavLink>)}
+      </nav>
+      <div className="sidebar__bottom">
+        <div className="plan-card"><div><span><Sparkles size={15} />Paket Gratis</span><Badge tone="green">Aktif</Badge></div><p>Nikmati fitur utama tanpa batasan yang dikunci pada versi awal.</p><Link to="/app/settings">Lihat informasi paket<ChevronRight size={14} /></Link></div>
+        <div className="sidebar-user-wrap">
+          <button className="sidebar-user" onClick={() => setUserMenu((open) => !open)}><Avatar name={user?.name || 'Pengguna'} /><span><strong>{user?.name}</strong><small>{user?.email}</small></span><ChevronDown size={15} /></button>
+          {userMenu && <div className="user-menu"><div><strong>{user?.name}</strong><span>{isDemo ? 'Akun demonstrasi' : user?.email}</span></div>{(isDemo || user?.role === 'platform_admin') && <Link to="/platform"><ShieldCheck size={16} />Portal Super Admin{isDemo && <Badge tone="gold">Demo</Badge>}</Link>}<Link to="/app/settings"><Settings size={16} />Pengaturan akun</Link><button onClick={() => void doLogout()}><LogOut size={16} />Keluar</button></div>}
+        </div>
+      </div>
+    </aside>
+    <main className="main-shell">
+      {!isOnline && <div className="offline-banner"><CloudOff size={16} /><span>Anda sedang offline. Perubahan disimpan di perangkat dan akan dikirim saat koneksi pulih.</span></div>}
+      <header className="topbar">
+        <div className="topbar__title"><button className="mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Buka menu"><Menu size={22} /></button><div><span>{page.eyebrow}</span><h1>{page.title}</h1></div></div>
+        <div className="topbar__actions">
+          <button className="global-search" onClick={() => navigate('/app/guests?focus=search')}><Search size={17} /><span>Cari tamu atau acara...</span><kbd><Command size={11} />K</kbd></button>
+          <button className="sync-pill" onClick={() => void syncNow()} disabled={syncing} title={isDemo ? 'Perbarui penyimpanan lokal (mode pratinjau)' : 'Sinkronkan sekarang'}>
+            {!isOnline ? <CloudOff size={15} /> : isDemo ? <CheckCircle2 size={15} /> : <Wifi size={15} />}<span>{syncing ? 'Memproses...' : pending ? `${pending} menunggu` : isDemo ? 'Tersimpan lokal' : 'Tersinkron'}</span><RefreshCw size={13} className={syncing ? 'spin' : ''} />
+          </button>
+          <button className="icon-button notification-button" aria-label="Lihat status antrean" onClick={() => notify('Status antrean', pending ? `${pending} catatan menunggu atau gagal disinkronkan. Buka Buku tamu untuk melihat statusnya.` : 'Tidak ada catatan yang menunggu sinkronisasi.', pending ? 'info' : 'success')}><Bell size={19} />{pending > 0 && <i />}</button>
+          <Button className="topbar-add" icon={<Plus size={18} />} onClick={openGuestModal} disabled={!canManageGuests} title={!canManageGuests ? 'Peran Anda hanya dapat melihat data pada acara ini' : undefined}>Catat tamu</Button>
+        </div>
+      </header>
+      <div className="page-content"><Outlet context={{ openGuestModal } satisfies AppOutletContext} /></div>
+    </main>
+    <nav className="mobile-bottom-nav" aria-label="Navigasi seluler">{mainNav.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end}><Icon size={20} /><span>{label === 'Acara saya' ? 'Acara' : label === 'Buku tamu' ? 'Tamu' : label}</span></NavLink>)}<button onClick={openGuestModal} className="mobile-add" aria-label="Catat tamu" disabled={!canManageGuests}><Plus size={22} /></button></nav>
+    <GuestFormModal open={guestModal} onClose={() => setGuestModal(false)} />
+    {selectedEvent && <Link className="floating-public-link" to={`/e/${selectedEvent.publicSlug}`} target="_blank" title="Buka halaman publik"><ExternalLink size={17} /></Link>}
+  </div>;
+}

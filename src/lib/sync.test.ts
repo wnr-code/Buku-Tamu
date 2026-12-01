@@ -1,0 +1,85 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { db } from './db';
+import { getBackoffMs, queueGuest, syncPending } from './sync';
+import type { AppUser, GuestDraft, OutboxItem } from '../types';
+
+const memoryStorage = () => {
+  const values = new Map<string, string>();
+  return { getItem: (key: string) => values.get(key) || null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); }, clear: () => values.clear() };
+};
+vi.stubGlobal('localStorage', memoryStorage());
+vi.stubGlobal('navigator', { onLine: true });
+
+const user: AppUser = { id: 'owner-a', name: 'Owner A', email: 'a@example.com', initials: 'OA', role: 'owner' };
+const draft = (): GuestDraft => ({ eventId: 'event-a', guestName: 'Keluarga A', attendeeCount: 2, inputMethod: 'staff' });
+
+beforeEach(async () => {
+  await db.delete();
+  await db.open();
+  localStorage.clear();
+});
+
+describe('offline outbox', () => {
+  it('persists a local row and queue before any server acknowledgement', async () => {
+    const entry = await queueGuest(draft(), user);
+    expect(entry.syncStatus).toBe('PENDING');
+    expect(await db.guests.get(entry.id)).toBeDefined();
+    const queued = await db.outbox.toArray();
+    expect(queued).toHaveLength(1);
+    expect(queued[0].deviceId).toBeTruthy();
+    expect(queued[0].payload.idempotencyKey).toBe(entry.idempotencyKey);
+  });
+
+  it('rejects an accidental retry with the same idempotency key', async () => {
+    const value = { ...draft(), idempotencyKey: crypto.randomUUID() };
+    await queueGuest(value, user);
+    await expect(queueGuest(value, user)).rejects.toThrow('Duplikasi');
+    expect(await db.guests.count()).toBe(1);
+  });
+
+  it('marks synced only after push resolves', async () => {
+    const entry = await queueGuest(draft(), user);
+    const result = await syncPending(user.id, async () => Promise.resolve());
+    expect(result.synced).toBe(1);
+    expect((await db.guests.get(entry.id))?.syncStatus).toBe('SYNCED');
+    expect((await db.outbox.toArray())[0].status).toBe('SYNCED');
+  });
+
+  it('retains local data, records failure and backs off after rejection', async () => {
+    const entry = await queueGuest(draft(), user);
+    const result = await syncPending(user.id, async () => { throw new Error('Server unavailable'); });
+    expect(result.failed).toBe(1);
+    const queued = (await db.outbox.toArray())[0];
+    expect(queued.status).toBe('FAILED');
+    expect(queued.attempts).toBe(1);
+    expect(new Date(queued.nextAttemptAt).getTime()).toBeGreaterThan(Date.now());
+    expect((await db.guests.get(entry.id))?.syncStatus).toBe('FAILED');
+    expect(await db.guests.get(entry.id)).toBeDefined();
+  });
+
+  it('does not send while offline', async () => {
+    await queueGuest(draft(), user);
+    const push = vi.fn<(item: OutboxItem) => Promise<void>>();
+    const result = await syncPending(user.id, push, false);
+    expect(result.skippedOffline).toBe(true);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('never pushes another account queue', async () => {
+    await queueGuest(draft(), user);
+    await queueGuest(draft(), { ...user, id: 'owner-b' });
+    const pushed: string[] = [];
+    await syncPending('owner-b', async (item) => { pushed.push(item.ownerId); });
+    expect(pushed).toEqual(['owner-b']);
+    expect((await db.outbox.toArray()).filter((item) => item.status === 'SYNCED')).toHaveLength(1);
+  });
+});
+
+describe('getBackoffMs', () => {
+  it('uses exponential backoff with a ceiling', () => {
+    expect(getBackoffMs(1)).toBe(1000);
+    expect(getBackoffMs(2)).toBe(2000);
+    expect(getBackoffMs(20)).toBe(15 * 60 * 1000);
+  });
+});

@@ -1,0 +1,601 @@
+import { getRuntimeConfig, type Env } from './env';
+import { createMediaKey, MAX_MEDIA_BYTES, mediaExtension, parseMediaKey, validateImageBytes } from './media-security';
+import { purgeDueAccounts } from './purge';
+
+interface GuestPayload {
+  eventId: string;
+  id: string;
+  idempotencyKey: string;
+  guestName: string;
+  origin?: string;
+  attendeeCount: number;
+  whatsapp?: string;
+  wishes?: string;
+  staffNotes?: string;
+  arrivedAt?: string;
+  turnstileToken?: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SLUG = /^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$/;
+const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+function allowedOrigin(request: Request, env: Env): string | null {
+  const origin = request.headers.get('Origin');
+  if (!origin) return null;
+  const allowed = (env.ALLOWED_ORIGINS || 'http://localhost:5173').split(',').map((value) => value.trim());
+  return allowed.includes(origin) ? origin : null;
+}
+
+function respond(request: Request, env: Env, status: number, body: unknown, extraHeaders: Record<string, string> = {}): Response {
+  const origin = allowedOrigin(request, env);
+  const headers: Record<string, string> = {
+    ...JSON_HEADERS,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    ...extraHeaders,
+  };
+  if (origin) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers.Vary = 'Origin';
+  }
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+function supabaseBase(env: Env): string {
+  return env.SUPABASE_URL.replace(/\/$/, '');
+}
+
+async function supabaseRest(env: Env, path: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(`${supabaseBase(env)}/rest/v1${path}`, {
+    ...init,
+    headers: {
+      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+      'Content-Type': 'application/json',
+      ...init.headers,
+    },
+  });
+}
+
+async function isFeatureEnabled(env: Env, feature: 'public_submissions'): Promise<boolean> {
+  const result = await supabaseRest(env, '/rpc/is_feature_enabled', { method: 'POST', body: JSON.stringify({ p_feature: feature }) });
+  return result.ok && await result.json() === true;
+}
+
+async function supabaseAsUser(env: Env, token: string, path: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(`${supabaseBase(env)}${path}`, {
+    ...init,
+    headers: {
+      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      ...init.headers,
+    },
+  });
+}
+
+function bearerToken(request: Request): string {
+  const header = request.headers.get('Authorization') || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  if (!token || token.length > 8192) throw new HttpError(401, 'Sesi tidak valid. Silakan masuk kembali.');
+  return token;
+}
+
+async function requireUser(request: Request, env: Env): Promise<{ id: string; token: string }> {
+  const token = bearerToken(request);
+  const result = await fetch(`${supabaseBase(env)}/auth/v1/user`, {
+    headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${token}` },
+  });
+  if (!result.ok) throw new HttpError(401, 'Sesi tidak valid atau sudah kedaluwarsa.');
+  const user = await result.json() as { id?: string };
+  if (!user.id || !UUID.test(user.id)) throw new HttpError(401, 'Identitas sesi tidak valid.');
+  return { id: user.id.toLowerCase(), token };
+}
+
+async function isActiveOwner(env: Env, ownerId: string): Promise<boolean> {
+  const result = await supabaseRest(env, `/profiles?id=eq.${ownerId}&select=account_status&limit=1`);
+  if (!result.ok) throw new Error('OWNER_STATUS_UNAVAILABLE');
+  const rows = await result.json() as Array<{ account_status: string }>;
+  return rows[0]?.account_status === 'active';
+}
+
+function publicMediaUrl(request: Request, path: unknown): string | undefined {
+  if (typeof path !== 'string' || !parseMediaKey(path)) return undefined;
+  return `${new URL(request.url).origin}/api/public/media/${path}`;
+}
+
+async function legacySignedMediaUrl(env: Env, path: unknown): Promise<string | undefined> {
+  if (typeof path !== 'string' || !/^[0-9a-f-]{36}\/(cover|profiles)\/[a-zA-Z0-9/_-]+\.(jpg|jpeg|png|webp)$/i.test(path)) return undefined;
+  try {
+    const response = await fetch(`${supabaseBase(env)}/storage/v1/object/sign/event-media/${path}`, {
+      method: 'POST',
+      headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expiresIn: 3600 }),
+    });
+    if (!response.ok) return undefined;
+    const data = await response.json() as { signedURL?: string };
+    return data.signedURL ? `${supabaseBase(env)}/storage/v1${data.signedURL}` : undefined;
+  } catch { return undefined; }
+}
+
+async function publicPhotoUrl(request: Request, env: Env, path: unknown): Promise<string | undefined> {
+  return publicMediaUrl(request, path) || legacySignedMediaUrl(env, path);
+}
+
+async function getPublicEvent(request: Request, env: Env, slug: string): Promise<Response> {
+  if (!SLUG.test(slug)) return respond(request, env, 404, { error: 'Acara tidak ditemukan.' });
+  const query = new URLSearchParams({
+    public_slug: `eq.${slug}`,
+    select: 'id,owner_id,name,event_type,organizer,starts_at,ends_at,location,description,status,self_service_enabled,theme_id,photo_path,event_profiles(id,name,role_label,photo_path,show_on_public_page,position)',
+    limit: '1',
+  });
+  const result = await supabaseRest(env, `/events?${query}`);
+  if (!result.ok) return respond(request, env, 502, { error: 'Acara belum dapat dimuat.' });
+  const rows = await result.json() as any[];
+  const event = rows[0];
+  if (!event || event.status !== 'active' || !await isActiveOwner(env, event.owner_id)) return respond(request, env, 404, { error: 'Acara tidak ditemukan atau tautan sudah tidak berlaku.' });
+  const themeResult = await supabaseRest(env, '/rpc/resolve_event_theme', { method: 'POST', body: JSON.stringify({ p_event_id: event.id }) });
+  const themeId = themeResult.ok ? await themeResult.json() as string : event.theme_id;
+  const profiles = await Promise.all((event.event_profiles || [])
+    .filter((profile: any) => profile.show_on_public_page)
+    .map(async (profile: any) => ({
+      id: profile.id, name: profile.name, roleLabel: profile.role_label,
+      position: profile.position, photoUrl: await publicPhotoUrl(request, env, profile.photo_path),
+    })));
+  return respond(request, env, 200, {
+    id: event.id, name: event.name, type: event.event_type, organizer: event.organizer,
+    startsAt: event.starts_at, endsAt: event.ends_at, location: event.location,
+    description: event.description, status: event.status, selfServiceEnabled: event.self_service_enabled,
+    themeId: typeof themeId === 'string' ? themeId : undefined,
+    photoUrl: await publicPhotoUrl(request, env, event.photo_path), profiles,
+  });
+}
+
+function cleanText(value: unknown, maxLength: number, required = false): string | null {
+  if (value == null && !required) return '';
+  if (typeof value !== 'string') return null;
+  const clean = value.trim().replace(/\u0000/g, '');
+  if ((required && clean.length < 2) || clean.length > maxLength) return null;
+  return clean;
+}
+
+async function validatePayload(request: Request, publicInput: boolean): Promise<{ payload?: GuestPayload; error?: string }> {
+  if (!request.headers.get('Content-Type')?.toLowerCase().includes('application/json')) return { error: 'Konten harus berupa JSON.' };
+  const declaredLength = Number(request.headers.get('Content-Length') || 0);
+  if (declaredLength > 16_384) return { error: 'Ukuran data melebihi batas.' };
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).byteLength > 16_384) return { error: 'Ukuran data melebihi batas.' };
+  let input: any;
+  try { input = JSON.parse(raw); } catch { return { error: 'Format data tidak valid.' }; }
+  if (!input || typeof input !== 'object' || Array.isArray(input) || !UUID.test(input.eventId) || !UUID.test(input.id) || !UUID.test(input.idempotencyKey)) return { error: 'ID acara atau transaksi tidak valid.' };
+  if (publicInput && input.id !== input.idempotencyKey) return { error: 'ID transaksi dan idempotency key harus sama untuk input mandiri.' };
+  if (request.headers.get('Idempotency-Key') !== input.idempotencyKey) return { error: 'Header idempotency tidak sesuai dengan payload.' };
+  if (!Number.isInteger(input.attendeeCount) || input.attendeeCount < 1 || input.attendeeCount > 100) return { error: 'Jumlah orang hadir tidak valid.' };
+  const guestName = cleanText(input.guestName, 120, true);
+  const origin = cleanText(input.origin, 120);
+  const whatsapp = cleanText(input.whatsapp, 24);
+  const wishes = cleanText(input.wishes, 1000);
+  const staffNotes = publicInput ? '' : cleanText(input.staffNotes, 1000);
+  if (guestName === null || origin === null || whatsapp === null || wishes === null || staffNotes === null) return { error: 'Nama atau isi formulir tidak valid.' };
+  if (whatsapp && !/^\+?[0-9][0-9\s()-]{7,19}$/.test(whatsapp)) return { error: 'Nomor WhatsApp tidak valid.' };
+  let arrivedAt = new Date().toISOString();
+  if (input.arrivedAt) {
+    const parsed = new Date(input.arrivedAt);
+    const age = Date.now() - parsed.getTime();
+    if (Number.isNaN(parsed.getTime()) || age > 366 * 86400000 || age < -15 * 60000) return { error: 'Waktu kedatangan tidak valid.' };
+    arrivedAt = parsed.toISOString();
+  }
+  return { payload: {
+    eventId: input.eventId, id: input.id, idempotencyKey: input.idempotencyKey,
+    guestName, origin, attendeeCount: input.attendeeCount,
+    whatsapp: whatsapp || undefined, wishes: wishes || undefined, staffNotes: staffNotes || undefined, arrivedAt,
+    turnstileToken: typeof input.turnstileToken === 'string' ? input.turnstileToken.slice(0, 2048) : undefined,
+  } };
+}
+
+async function checkRateLimit(env: Env, key: string, limit: number, windowSeconds: number): Promise<{ allowed: boolean; retryAfter: number }> {
+  const bucket = Math.floor(Date.now() / (windowSeconds * 1000));
+  const storageKey = `v1:${key}:${bucket}`;
+  const current = Number(await env.RATE_LIMIT.get(storageKey)) || 0;
+  if (current >= limit) return { allowed: false, retryAfter: Math.max(1, windowSeconds - Math.floor(Date.now() / 1000) % windowSeconds) };
+  await env.RATE_LIMIT.put(storageKey, String(current + 1), { expirationTtl: windowSeconds * 2 });
+  return { allowed: true, retryAfter: 0 };
+}
+
+async function mediaRateLimit(request: Request, env: Env, key: string, limit: number): Promise<Response | null> {
+  if (!env.RATE_LIMIT) return respond(request, env, 503, { error: 'Proteksi media belum tersedia.' });
+  const result = await checkRateLimit(env, `media:${key}`, limit, 60);
+  return result.allowed ? null : respond(request, env, 429, { error: 'Terlalu banyak permintaan media. Coba kembali sebentar lagi.' }, { 'Retry-After': String(result.retryAfter) });
+}
+
+async function verifyTurnstile(env: Env, token: string | undefined, ip: string): Promise<boolean> {
+  if (!env.TURNSTILE_SECRET_KEY) return true;
+  if (!token) return false;
+  const body = new FormData();
+  body.append('secret', env.TURNSTILE_SECRET_KEY);
+  body.append('response', token);
+  body.append('remoteip', ip);
+  const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body });
+  if (!response.ok) return false;
+  const result = await response.json() as { success?: boolean };
+  return result.success === true;
+}
+
+async function postPublicGuest(request: Request, env: Env): Promise<Response> {
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (!env.RATE_LIMIT || !env.APP_CONFIG) return respond(request, env, 503, { error: 'Proteksi pengiriman belum tersedia.' });
+  const config = await getRuntimeConfig(env);
+  if (!config.publicFormEnabled || !await isFeatureEnabled(env, 'public_submissions')) return respond(request, env, 503, { error: 'Form publik sedang dinonaktifkan.' });
+  const ipLimit = await checkRateLimit(env, `ip:${ip}`, 20, 60);
+  if (!ipLimit.allowed) return respond(request, env, 429, { error: 'Terlalu banyak pengiriman. Coba kembali sebentar lagi.' }, { 'Retry-After': String(ipLimit.retryAfter) });
+  const { payload, error } = await validatePayload(request, true);
+  if (!payload) return respond(request, env, 400, { error: error || 'Data tidak valid.' });
+  const eventLimit = await checkRateLimit(env, `event:${payload.eventId}:ip:${ip}`, 5, 60);
+  if (!eventLimit.allowed) return respond(request, env, 429, { error: 'Batas pengiriman tercapai. Tunggu satu menit.', retryAfter: eventLimit.retryAfter }, { 'Retry-After': String(eventLimit.retryAfter) });
+  if (!await verifyTurnstile(env, payload.turnstileToken, ip)) return respond(request, env, 403, { error: 'Verifikasi anti-spam tidak valid.' });
+
+  const eventResult = await supabaseRest(env, `/events?id=eq.${payload.eventId}&select=id,owner_id,status,self_service_enabled&limit=1`);
+  if (!eventResult.ok) return respond(request, env, 502, { error: 'Acara belum dapat diverifikasi.' });
+  const events = await eventResult.json() as Array<{ id: string; owner_id: string; status: string; self_service_enabled: boolean }>;
+  const event = events[0];
+  if (!event || event.status !== 'active' || !event.self_service_enabled || !await isActiveOwner(env, event.owner_id)) return respond(request, env, 403, { error: 'Acara tidak menerima input mandiri saat ini.' });
+
+  const row = {
+    id: payload.id, event_id: payload.eventId, idempotency_key: payload.idempotencyKey,
+    guest_name: payload.guestName, origin: payload.origin || '', attendee_count: payload.attendeeCount,
+    whatsapp: payload.whatsapp || null, wishes: payload.wishes || null,
+    input_method: 'self', created_by: null, arrived_at: payload.arrivedAt,
+  };
+  const insert = await supabaseRest(env, '/guests', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) });
+  if (insert.status === 409) {
+    const duplicate = await supabaseRest(env, `/guests?idempotency_key=eq.${payload.idempotencyKey}&select=id,event_id&limit=1`);
+    const matches = duplicate.ok ? await duplicate.json() as Array<{ id: string; event_id: string }> : [];
+    if (matches[0]?.id === payload.id && matches[0].event_id === payload.eventId) return respond(request, env, 200, { ok: true, id: payload.id, duplicate: true });
+    return respond(request, env, 409, { error: 'ID transaksi sudah digunakan untuk catatan lain.' });
+  }
+  if (!insert.ok) return respond(request, env, 502, { error: 'Catatan belum dapat disimpan. Silakan coba kembali.' });
+  return respond(request, env, 201, { ok: true, id: payload.id, duplicate: false });
+}
+
+async function postStaffGuest(request: Request, env: Env): Promise<Response> {
+  const user = await requireUser(request, env);
+  if (!env.RATE_LIMIT) return respond(request, env, 503, { error: 'Proteksi sinkronisasi belum tersedia.' });
+  const syncLimit = await checkRateLimit(env, `sync:${user.id}`, 120, 60);
+  if (!syncLimit.allowed) return respond(request, env, 429, { error: 'Terlalu banyak sinkronisasi. Coba kembali sebentar lagi.' }, { 'Retry-After': String(syncLimit.retryAfter) });
+  const { payload, error } = await validatePayload(request, false);
+  if (!payload) return respond(request, env, 400, { error: error || 'Data tidak valid.' });
+  const row = {
+    id: payload.id, event_id: payload.eventId, idempotency_key: payload.idempotencyKey,
+    guest_name: payload.guestName, origin: payload.origin || '', attendee_count: payload.attendeeCount,
+    whatsapp: payload.whatsapp || null, wishes: payload.wishes || null, staff_notes: payload.staffNotes || null,
+    input_method: 'staff', arrived_at: payload.arrivedAt,
+  };
+  const insert = await supabaseAsUser(env, user.token, '/rest/v1/guests', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) });
+  if (insert.status === 409) {
+    const duplicate = await supabaseAsUser(env, user.token, `/rest/v1/guests?idempotency_key=eq.${payload.idempotencyKey}&select=id,event_id&limit=1`);
+    const matches = duplicate.ok ? await duplicate.json() as Array<{ id: string; event_id: string }> : [];
+    if (matches[0]?.id === payload.id && matches[0].event_id === payload.eventId) return respond(request, env, 200, { ok: true, id: payload.id, duplicate: true });
+  }
+  if (!insert.ok) return respond(request, env, insert.status === 401 || insert.status === 403 ? 403 : 422, { error: 'Catatan belum diterima. Periksa izin acara dan coba kembali.' });
+  return respond(request, env, 201, { ok: true, id: payload.id, duplicate: false });
+}
+
+function r2Response(request: Request, env: Env, object: R2ObjectBody, privateResponse: boolean): Response {
+  const headers = new Headers({
+    'Content-Type': object.httpMetadata?.contentType || 'application/octet-stream',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Disposition': 'inline',
+    'Cache-Control': privateResponse ? 'private, max-age=300' : 'public, max-age=300',
+  });
+  const origin = allowedOrigin(request, env);
+  if (origin) {
+    headers.set('Access-Control-Allow-Origin', origin);
+    headers.set('Vary', 'Origin');
+  }
+  if (object.etag) headers.set('ETag', object.etag);
+  return new Response(object.body, { headers });
+}
+
+async function getPrivateMedia(request: Request, env: Env, key: string): Promise<Response> {
+  const user = await requireUser(request, env);
+  const limited = await mediaRateLimit(request, env, `read:${user.id}`, 120);
+  if (limited) return limited;
+  const parsed = parseMediaKey(key);
+  if (!parsed) return respond(request, env, 404, { error: 'Media tidak ditemukan.' });
+  const eventResult = await supabaseAsUser(env, user.token, `/rest/v1/events?id=eq.${parsed.eventId}&select=id,owner_id&limit=1`);
+  if (!eventResult.ok) return respond(request, env, 403, { error: 'Media tidak dapat diakses.' });
+  const events = await eventResult.json() as Array<{ owner_id?: string }>;
+  if (!events.length || events[0].owner_id?.toLowerCase() !== parsed.ownerId) return respond(request, env, 404, { error: 'Media tidak ditemukan.' });
+  const object = await env.BukuTamu.get(key);
+  return object ? r2Response(request, env, object, true) : respond(request, env, 404, { error: 'Media tidak ditemukan.' });
+}
+
+async function getPublicMedia(request: Request, env: Env, key: string): Promise<Response> {
+  const limited = await mediaRateLimit(request, env, `public:${request.headers.get('CF-Connecting-IP') || 'unknown'}`, 120);
+  if (limited) return limited;
+  const parsed = parseMediaKey(key);
+  if (!parsed) return respond(request, env, 404, { error: 'Media tidak ditemukan.' });
+  const result = await supabaseRest(env, `/events?id=eq.${parsed.eventId}&select=id,owner_id,status,photo_path,event_profiles(id,photo_path,show_on_public_page)&limit=1`);
+  if (!result.ok) return respond(request, env, 502, { error: 'Media belum dapat diverifikasi.' });
+  const events = await result.json() as any[];
+  const event = events[0];
+  const allowed = event && (event.photo_path === key || (event.event_profiles || []).some((profile: any) => profile.show_on_public_page && profile.photo_path === key));
+  if (!allowed || event.status !== 'active' || parsed.ownerId !== event.owner_id?.toLowerCase() || !await isActiveOwner(env, event.owner_id)) return respond(request, env, 404, { error: 'Media tidak ditemukan.' });
+  const object = await env.BukuTamu.get(key);
+  return object ? r2Response(request, env, object, false) : respond(request, env, 404, { error: 'Media tidak ditemukan.' });
+}
+
+async function removeLegacyWithUser(env: Env, token: string, path: string): Promise<void> {
+  const response = await supabaseAsUser(env, token, '/storage/v1/object/event-media', { method: 'DELETE', body: JSON.stringify({ prefixes: [path] }) });
+  if (!response.ok) throw new Error('LEGACY_DELETE_FAILED');
+}
+
+async function uploadMedia(request: Request, env: Env, eventId: string, targetPath: string): Promise<Response> {
+  const user = await requireUser(request, env);
+  const limited = await mediaRateLimit(request, env, `upload:${user.id}`, 60);
+  if (limited) return limited;
+  if (!UUID.test(eventId)) return respond(request, env, 400, { error: 'Acara tidak valid.' });
+  const target = targetPath === 'cover' ? { kind: 'cover' as const } : (() => {
+    const profileId = targetPath.match(/^profiles\/([0-9a-f-]+)$/i)?.[1];
+    return profileId && UUID.test(profileId) ? { kind: 'profile' as const, profileId } : null;
+  })();
+  if (!target) return respond(request, env, 400, { error: 'Tujuan foto tidak valid.' });
+  const declaredLength = Number(request.headers.get('Content-Length') || 0);
+  if (declaredLength > MAX_MEDIA_BYTES) return respond(request, env, 413, { error: 'Ukuran foto maksimal 2 MiB.' });
+  const eventResult = await supabaseAsUser(env, user.token, `/rest/v1/events?id=eq.${eventId}&select=id,owner_id,photo_path,event_profiles(id,photo_path)&limit=1`);
+  if (!eventResult.ok) return respond(request, env, 403, { error: 'Acara tidak dapat diverifikasi.' });
+  const events = await eventResult.json() as any[];
+  const event = events[0];
+  if (!event || event.owner_id?.toLowerCase() !== user.id) return respond(request, env, 403, { error: 'Hanya pemilik acara yang dapat mengubah foto.' });
+  const profile = target.kind === 'profile' ? (event.event_profiles || []).find((item: any) => item.id.toLowerCase() === target.profileId.toLowerCase()) : null;
+  if (target.kind === 'profile' && !profile) return respond(request, env, 404, { error: 'Profil acara tidak ditemukan.' });
+  let validated: ReturnType<typeof validateImageBytes>;
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await request.arrayBuffer();
+    validated = validateImageBytes(request.headers.get('Content-Type')?.toLowerCase() || '', bytes);
+  } catch (error) {
+    return respond(request, env, 400, { error: error instanceof Error ? error.message : 'Foto tidak valid.' });
+  }
+  const key = createMediaKey(event.owner_id, eventId, target, mediaExtension(validated.contentType), crypto.randomUUID());
+  await env.BukuTamu.put(key, bytes, { httpMetadata: { contentType: validated.contentType } });
+  const oldPath = target.kind === 'cover' ? event.photo_path : profile.photo_path;
+  const table = target.kind === 'cover' ? 'events' : 'event_profiles';
+  const rowId = target.kind === 'cover' ? eventId : profile.id;
+  const update = await supabaseAsUser(env, user.token, `/rest/v1/${table}?id=eq.${rowId}`, {
+    method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ photo_path: key }),
+  });
+  if (!update.ok || (await update.json() as unknown[]).length !== 1) {
+    await env.BukuTamu.delete(key);
+    return respond(request, env, 502, { error: 'Metadata foto belum dapat diperbarui. Upload baru sudah dibatalkan.' });
+  }
+  let previousObjectDeleted = true;
+  if (oldPath && oldPath !== key) {
+    try {
+      const oldParsed = parseMediaKey(oldPath);
+      if (oldParsed && oldParsed.ownerId === event.owner_id.toLowerCase() && oldParsed.eventId === eventId.toLowerCase()) await env.BukuTamu.delete(oldPath);
+      else if (!oldParsed) await removeLegacyWithUser(env, user.token, oldPath);
+      else previousObjectDeleted = false;
+    } catch { previousObjectDeleted = false; }
+  }
+  return respond(request, env, 201, { path: key, previousObjectDeleted });
+}
+
+async function deleteMedia(request: Request, env: Env): Promise<Response> {
+  const user = await requireUser(request, env);
+  let input: { eventId?: string; path?: string };
+  try { input = await request.json() as typeof input; } catch { return respond(request, env, 400, { error: 'Data penghapusan tidak valid.' }); }
+  if (!input.eventId || !UUID.test(input.eventId) || typeof input.path !== 'string') return respond(request, env, 400, { error: 'Acara atau path media tidak valid.' });
+  const parsed = parseMediaKey(input.path);
+  const legacy = !parsed && new RegExp(`^${input.eventId}/(cover|profiles)/[a-zA-Z0-9/_-]+\\.(jpg|jpeg|png|webp)$`, 'i').test(input.path);
+  if (!parsed && !legacy) return respond(request, env, 400, { error: 'Path media tidak valid.' });
+  if (parsed && parsed.eventId !== input.eventId.toLowerCase()) return respond(request, env, 400, { error: 'Path tidak sesuai dengan acara.' });
+  const eventResult = await supabaseAsUser(env, user.token, `/rest/v1/events?id=eq.${input.eventId}&select=id,owner_id,photo_path,event_profiles(id,photo_path)&limit=1`);
+  if (!eventResult.ok) return respond(request, env, 403, { error: 'Acara tidak dapat diverifikasi.' });
+  const events = await eventResult.json() as any[];
+  const event = events[0];
+  if (!event || event.owner_id?.toLowerCase() !== user.id || (parsed && parsed.ownerId !== user.id)) return respond(request, env, 403, { error: 'Hanya pemilik acara yang dapat menghapus foto.' });
+  if (event.photo_path === input.path) {
+    const update = await supabaseAsUser(env, user.token, `/rest/v1/events?id=eq.${input.eventId}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ photo_path: null }) });
+    if (!update.ok) return respond(request, env, 502, { error: 'Metadata foto belum dapat dihapus.' });
+  } else {
+    const profile = (event.event_profiles || []).find((item: any) => item.photo_path === input.path);
+    if (profile) {
+      const update = await supabaseAsUser(env, user.token, `/rest/v1/event_profiles?id=eq.${profile.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ photo_path: null }) });
+      if (!update.ok) return respond(request, env, 502, { error: 'Metadata foto belum dapat dihapus.' });
+    }
+  }
+  if (parsed) await env.BukuTamu.delete(input.path);
+  else await removeLegacyWithUser(env, user.token, input.path);
+  return respond(request, env, 200, { ok: true });
+}
+
+interface ErrorReportInput {
+  fingerprint: string;
+  errorName: string;
+  message: string;
+  stack?: string;
+  route: string;
+  platform: 'web' | 'pwa' | 'android';
+  source: string;
+  appVersion: string;
+}
+
+async function authorizedReporter(request: Request, env: Env): Promise<boolean> {
+  const expected = env.ERROR_REPORTER_SECRET || '';
+  const header = request.headers.get('Authorization') || '';
+  const supplied = header.startsWith('ErrorReporter ') ? header.slice(14) : '';
+  if (expected.length < 32 || supplied.length < 32 || expected.length > 512 || supplied.length > 512) return false;
+  const [left, right] = await Promise.all([
+    crypto.subtle.digest('SHA-256', new TextEncoder().encode(expected)),
+    crypto.subtle.digest('SHA-256', new TextEncoder().encode(supplied)),
+  ]);
+  const a = new Uint8Array(left); const b = new Uint8Array(right);
+  let difference = 0;
+  for (let index = 0; index < a.length; index += 1) difference |= a[index] ^ b[index];
+  return difference === 0;
+}
+
+function diagnosticText(value: unknown, maxLength: number, required = false): string | null {
+  if (typeof value !== 'string') return null;
+  const clean = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+    .replace(/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g, '[redacted-token]')
+    .replace(/((?:password|token|secret|authorization|api[_-]?key)\s*[=:]\s*)[^\s,;]+/gi, '$1[redacted]')
+    .slice(0, maxLength).trim();
+  return required && !clean ? null : clean;
+}
+
+async function parseErrorReport(request: Request): Promise<ErrorReportInput | null> {
+  if (!request.headers.get('Content-Type')?.toLowerCase().includes('application/json')) return null;
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).byteLength > 12_000) return null;
+  let input: Record<string, unknown>;
+  try { input = JSON.parse(raw) as Record<string, unknown>; } catch { return null; }
+  const errorName = diagnosticText(input.errorName, 120, true);
+  const message = diagnosticText(input.message, 600, true);
+  const stack = diagnosticText(input.stack || '', 5000);
+  const route = diagnosticText(input.route, 240, true);
+  const source = diagnosticText(input.source, 40, true);
+  const appVersion = diagnosticText(input.appVersion, 50, true);
+  if (typeof input.fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(input.fingerprint)
+    || !errorName || !message || stack === null || !route || route.includes('?') || route.includes('#')
+    || !source || !/^[a-zA-Z0-9:_-]+$/.test(source) || !appVersion
+    || !['web', 'pwa', 'android'].includes(String(input.platform))) return null;
+  return { fingerprint: input.fingerprint, errorName, message, stack: stack || undefined, route,
+    platform: input.platform as ErrorReportInput['platform'], source, appVersion };
+}
+
+async function markGithub(env: Env, fingerprint: string, status: string, issue?: { number: number; html_url: string }, errorCode?: string): Promise<void> {
+  await supabaseRest(env, '/rpc/mark_error_github', { method: 'POST', body: JSON.stringify({
+    p_fingerprint: fingerprint, p_status: status, p_issue_number: issue?.number || null,
+    p_issue_url: issue?.html_url || null, p_error_code: errorCode || null,
+  }) });
+}
+
+function githubConfiguration(env: Env): boolean {
+  return Boolean(env.GITHUB_ISSUE_TOKEN && /^[A-Za-z0-9_.-]+$/.test(env.GITHUB_ISSUE_OWNER || '')
+    && /^[A-Za-z0-9_.-]+$/.test(env.GITHUB_ISSUE_REPO || ''));
+}
+
+async function githubApi(env: Env, path: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(`https://api.github.com${path}`, { ...init, headers: {
+    Accept: 'application/vnd.github+json', Authorization: `Bearer ${env.GITHUB_ISSUE_TOKEN}`,
+    'User-Agent': 'BukuTamu-Error-Reporter', 'X-GitHub-Api-Version': '2022-11-28',
+    'Content-Type': 'application/json', ...init.headers,
+  } });
+}
+
+async function syncGithubIssue(env: Env, report: Record<string, unknown>): Promise<void> {
+  const fingerprint = String(report.fingerprint);
+  if (!githubConfiguration(env)) { await markGithub(env, fingerprint, 'not_configured'); return; }
+  const owner = env.GITHUB_ISSUE_OWNER!; const repo = env.GITHUB_ISSUE_REPO!;
+  try {
+    let issue: { number: number; html_url: string } | undefined;
+    if (typeof report.github_issue_url === 'string' && typeof report.github_issue_number === 'number') {
+      issue = { number: report.github_issue_number, html_url: report.github_issue_url };
+    } else {
+      const query = encodeURIComponent(`repo:${owner}/${repo} is:issue in:body ${fingerprint}`);
+      const found = await githubApi(env, `/search/issues?q=${query}&per_page=1`);
+      if (!found.ok) { await markGithub(env, fingerprint, 'failed', undefined, `GITHUB_SEARCH_${found.status}`); return; }
+      const data = await found.json() as { items?: Array<{ number: number; html_url: string }> };
+      if (data.items?.[0]?.html_url.startsWith(`https://github.com/${owner}/${repo}/issues/`)) issue = data.items[0];
+    }
+    if (!issue) {
+      const quota = await checkRateLimit(env, 'github:new-issues', 20, 86400);
+      if (!quota.allowed) { await markGithub(env, fingerprint, 'pending', undefined, 'DAILY_ISSUE_QUOTA'); return; }
+      const body = [
+        '## Laporan otomatis BukuTamu', '', `Fingerprint: \`${fingerprint}\``,
+        `Platform: ${String(report.platform)} · Versi: ${String(report.app_version)}`,
+        `Rute: ${String(report.route)} · Sumber: ${String(report.source)}`,
+        `Kejadian: ${String(report.occurrences)} · Terakhir: ${String(report.last_seen_at)}`,
+        '', '### Pesan', String(report.message), '',
+        ...(report.stack ? ['### Stack yang sudah disanitasi', '```text', String(report.stack).replace(/```/g, '` ` `'), '```', ''] : []),
+        'Laporan ini memerlukan peninjauan developer. Sistem tidak mengklaim perbaikan otomatis.',
+      ].join('\n');
+      const created = await githubApi(env, `/repos/${owner}/${repo}/issues`, { method: 'POST', body: JSON.stringify({
+        title: `[BukuTamu][${fingerprint.slice(0, 12)}] ${String(report.error_name).slice(0, 80)}`,
+        body,
+      }) });
+      if (!created.ok) { await markGithub(env, fingerprint, 'failed', undefined, `GITHUB_${created.status}`); return; }
+      issue = await created.json() as { number: number; html_url: string };
+    }
+    if (!issue?.html_url.startsWith(`https://github.com/${owner}/${repo}/issues/`)) {
+      await markGithub(env, fingerprint, 'failed', undefined, 'INVALID_ISSUE_URL'); return;
+    }
+    await markGithub(env, fingerprint, 'linked', issue);
+  } catch {
+    await markGithub(env, fingerprint, 'failed', undefined, 'GITHUB_UNAVAILABLE');
+  }
+}
+
+async function postErrorReport(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  if (!env.RATE_LIMIT || !env.SUPABASE_SERVICE_ROLE_KEY) return respond(request, env, 503, { error: 'Pelaporan belum dikonfigurasi.' });
+  const limited = await checkRateLimit(env, `errors:${request.headers.get('CF-Connecting-IP') || 'unknown'}`, 30, 60);
+  if (!limited.allowed) return respond(request, env, 429, { error: 'Batas pelaporan tercapai.' }, { 'Retry-After': String(limited.retryAfter) });
+  const report = await parseErrorReport(request);
+  if (!report) return respond(request, env, 400, { error: 'Laporan tidak valid.' });
+  if (report.platform === 'android') {
+    if (!await authorizedReporter(request, env)) return respond(request, env, 401, { error: 'Reporter Android tidak diizinkan.' });
+  } else if (!allowedOrigin(request, env)) {
+    return respond(request, env, 403, { error: 'Origin pelapor tidak diizinkan.' });
+  }
+  const inserted = await supabaseRest(env, '/rpc/record_error_report', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
+    p_fingerprint: report.fingerprint, p_error_name: report.errorName, p_message: report.message,
+    p_stack: report.stack || '', p_route: report.route, p_platform: report.platform,
+    p_source: report.source, p_app_version: report.appVersion,
+  }) });
+  if (!inserted.ok) return respond(request, env, 502, { error: 'Laporan belum dapat disimpan.' });
+  ctx.waitUntil((async () => {
+    const pending = await supabaseRest(env, '/error_reports?select=fingerprint,error_name,message,stack,route,platform,source,app_version,occurrences,last_seen_at,github_issue_number,github_issue_url&status=eq.open&github_issue_number=is.null&order=last_seen_at.desc&limit=5');
+    if (!pending.ok) return;
+    const reports = await pending.json() as Array<Record<string, unknown>>;
+    for (const item of reports) await syncGithubIssue(env, item);
+  })());
+  return respond(request, env, 202, { ok: true, github: githubConfiguration(env) ? 'queued' : 'not_configured' });
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    if (request.method === 'OPTIONS') {
+      const origin = allowedOrigin(request, env);
+      if (!origin) return new Response(null, { status: 403 });
+      return new Response(null, { status: 204, headers: {
+        'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Idempotency-Key, Authorization', 'Access-Control-Max-Age': '86400', Vary: 'Origin',
+      } });
+    }
+    if (request.headers.get('Origin') && !allowedOrigin(request, env)) return respond(request, env, 403, { error: 'Origin tidak diizinkan.' });
+    try {
+      if (url.pathname === '/api/health' && request.method === 'GET') return respond(request, env, 200, {
+        ok: Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY && env.RATE_LIMIT && env.APP_CONFIG && env.BukuTamu),
+        bindings: { rateLimit: Boolean(env.RATE_LIMIT), config: Boolean(env.APP_CONFIG), r2: Boolean(env.BukuTamu) },
+        reporting: { web: true, android: Boolean(env.ERROR_REPORTER_SECRET), github: githubConfiguration(env) },
+      });
+      if (url.pathname === '/api/errors' && request.method === 'POST') return await postErrorReport(request, env, ctx);
+      const eventMatch = url.pathname.match(/^\/api\/public\/events\/([a-z0-9-]+)$/);
+      if (eventMatch && request.method === 'GET') return await getPublicEvent(request, env, eventMatch[1]);
+      if (url.pathname === '/api/public/guests' && request.method === 'POST') return await postPublicGuest(request, env);
+      if (url.pathname === '/api/sync/guests' && request.method === 'POST') return await postStaffGuest(request, env);
+      if (url.pathname.startsWith('/api/public/media/') && request.method === 'GET') return await getPublicMedia(request, env, decodeURIComponent(url.pathname.slice('/api/public/media/'.length)));
+      if (url.pathname.startsWith('/api/media/') && request.method === 'GET') return await getPrivateMedia(request, env, decodeURIComponent(url.pathname.slice('/api/media/'.length)));
+      const uploadMatch = url.pathname.match(/^\/api\/media\/events\/([0-9a-f-]+)\/(cover|profiles\/[0-9a-f-]+)$/i);
+      if (uploadMatch && request.method === 'POST') return await uploadMedia(request, env, uploadMatch[1], uploadMatch[2]);
+      if (url.pathname === '/api/media' && request.method === 'DELETE') return await deleteMedia(request, env);
+      return respond(request, env, 404, { error: 'Endpoint tidak ditemukan.' });
+    } catch (error) {
+      if (error instanceof HttpError) return respond(request, env, error.status, { error: error.message });
+      return respond(request, env, 500, { error: 'Layanan sedang mengalami kendala. Silakan coba kembali.' });
+    }
+  },
+
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(purgeDueAccounts(env));
+  },
+} satisfies ExportedHandler<Env>;

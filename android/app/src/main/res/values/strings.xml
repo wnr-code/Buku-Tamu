@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">BukuTamu</string>
+    <string name="title_activity_main">BukuTamu</string>
+    <string name="package_name">id.bukutamu.app</string>
+    <string name="custom_url_scheme">id.bukutamu.app</string>
+</resources>

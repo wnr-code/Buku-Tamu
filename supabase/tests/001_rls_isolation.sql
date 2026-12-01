@@ -1,0 +1,55 @@
+-- Run with a disposable local Supabase database: supabase db test
+-- These tests use two independent owners, staff, and an anonymous role.
+begin;
+select plan(17);
+
+select tests.create_supabase_user('owner_a', 'owner-a@example.com');
+select tests.create_supabase_user('owner_b', 'owner-b@example.com');
+select tests.create_supabase_user('staff_a', 'staff-a@example.com');
+
+select tests.authenticate_as('owner_a');
+insert into public.events(id, name, event_type, starts_at, public_slug)
+values ('10000000-0000-0000-0000-000000000001', 'Acara A', 'Lainnya', now(), 'acara-a-test');
+insert into public.events(id, name, event_type, starts_at, public_slug)
+values ('10000000-0000-0000-0000-000000000002', 'Acara A Kedua', 'Lainnya', now(), 'acara-a-kedua-test');
+insert into public.event_staff(event_id, user_id, invited_email, status, can_manage_guests, can_export)
+values ('10000000-0000-0000-0000-000000000001', tests.get_supabase_uid('staff_a'), 'staff-a@example.com', 'active', true, false);
+insert into public.guests(id, event_id, idempotency_key, guest_name, attendee_count, input_method)
+values ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'Tamu A', 2, 'staff');
+
+select tests.authenticate_as('owner_b');
+insert into public.events(id, name, event_type, starts_at, public_slug)
+values ('40000000-0000-0000-0000-000000000001', 'Acara B', 'Lainnya', now(), 'acara-b-test');
+insert into public.guests(id, event_id, idempotency_key, guest_name, attendee_count, input_method)
+values ('50000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000001', '60000000-0000-0000-0000-000000000001', 'Tamu B', 4, 'staff');
+
+select results_eq('select count(*)::int from public.events', 'select 1::int', 'Owner B sees only their own event');
+select results_eq('select count(*)::int from public.guests', 'select 1::int', 'Owner B sees only their own guest list');
+select is((select count(*) from public.events where id = '10000000-0000-0000-0000-000000000001')::int, 0, 'Owner B cannot read Owner A event by id');
+select is((select count(*) from public.guests where id = '20000000-0000-0000-0000-000000000001')::int, 0, 'Owner B cannot read Owner A guest by id');
+select results_eq('with attempted as (update public.events set name = ''Dibajak'' where id = ''10000000-0000-0000-0000-000000000001'' returning id) select count(*)::int from attempted', 'select 0::int', 'Cross-tenant event update affects zero rows');
+select throws_ok('insert into public.guests(event_id, idempotency_key, guest_name, attendee_count, input_method) values (''10000000-0000-0000-0000-000000000001'', gen_random_uuid(), ''Penyusup'', 1, ''staff'')', null, null, 'Cross-tenant guest insert must fail');
+
+select tests.authenticate_as('staff_a');
+select results_eq('select count(*)::int from public.events', 'select 1::int', 'Staff sees exactly the invited event');
+select results_eq('select count(*)::int from public.guests', 'select 1::int', 'Staff sees guests only on invited event');
+select is((select public.can_export_event('10000000-0000-0000-0000-000000000001')), false, 'Staff export permission is false');
+select is((select public.can_manage_event_guests('10000000-0000-0000-0000-000000000002')), false, 'Staff cannot manage another event of same owner');
+
+select tests.authenticate_as('owner_a');
+select throws_ok('update public.profiles set is_platform_admin = true where id = tests.get_supabase_uid(''owner_a'')', null, null, 'Normal owner cannot elevate platform admin through profile update');
+
+reset role;
+set role anon;
+select is((select count(*) from public.events)::int, 0, 'Anonymous cannot list events');
+select is((select count(*) from public.guests)::int, 0, 'Anonymous cannot list guests');
+select throws_ok('insert into public.guests(event_id, idempotency_key, guest_name, attendee_count, input_method, created_by) values (''10000000-0000-0000-0000-000000000001'', gen_random_uuid(), ''Anon'', 1, ''self'', null)', null, null, 'Anonymous direct guest insert is forbidden; Worker is required');
+reset role;
+
+select tests.authenticate_as('owner_a');
+select is((select public.can_manage_event_guests('10000000-0000-0000-0000-000000000001')), true, 'Owner can manage their guests');
+select is((select public.can_export_event('10000000-0000-0000-0000-000000000001')), true, 'Owner can export their event');
+select results_eq('select guest_name, attendee_count from public.guests where id = ''20000000-0000-0000-0000-000000000001''', 'select ''Tamu A''::text, 2::int', 'Owner reads intact original entry');
+
+select * from finish();
+rollback;

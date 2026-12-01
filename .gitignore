@@ -1,0 +1,38 @@
+# Dependencies and builds
+node_modules/
+dist/
+dist-ssr/
+build/
+coverage/
+.vite/
+.cache/
+*.tsbuildinfo
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.jks
+*.keystore
+
+# Platform generated files
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+ios/DerivedData/
+
+# Supabase / Wrangler local state
+supabase/.branches/
+supabase/.temp/
+.wrangler/
+.dev.vars
+**/.dev.vars
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.log
