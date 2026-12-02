@@ -12,7 +12,7 @@ npx supabase@3.4.0 db reset
 npx supabase@3.4.0 db test
 ```
 
-`db reset` menjalankan migrasi dari `supabase/migrations`. `db test` menjalankan pgTAP di `supabase/tests`: helper Auth lokal pada `000_test_helpers.sql`, isolasi dua tenant, lifecycle suspend/reactivate/purge pada `002_account_lifecycle.sql`, 18 assertion tema/entitlement/error pada `003_themes_entitlements_reporting.sql`, serta delapan assertion kategori instansi dan `visit_purpose` pada `004_universal_guest_form.sql`. Helper hanya untuk database sekali pakai dan tidak berada dalam migrasi production. Sandbox tidak menyediakan Docker/Postgres; migrasi `0001`–`0006` telah lulus pada baseline GitHub Actions, sedangkan `0007`–`0008` wajib dibuktikan oleh run CI PR terbaru. Ini tetap bukan pengujian production.
+`db reset` menjalankan migrasi dari `supabase/migrations`. `db test` menjalankan pgTAP di `supabase/tests`: helper Auth lokal pada `000_test_helpers.sql`, isolasi dua tenant, lifecycle suspend/reactivate/purge pada `002_account_lifecycle.sql`, 18 assertion tema/entitlement/error pada `003_themes_entitlements_reporting.sql`, serta delapan assertion kategori instansi dan `visit_purpose` pada `004_universal_guest_form.sql`. Helper hanya untuk database sekali pakai dan tidak berada dalam migrasi production. Sandbox tidak menyediakan Docker/Postgres; migrasi `0001`–`0008` dan job `Supabase pgTAP` telah lulus pada CI PR #15 run [`46824056627`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46824056627). Gunakan run CI terbaru setelah perubahan berikutnya sebagai bukti; ini tetap bukan pengujian production.
 
 Jangan menjalankan `db reset` pada database berisi data yang ingin dipertahankan.
 
