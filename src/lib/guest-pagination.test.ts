@@ -22,6 +22,20 @@ describe('guest keyset pagination', () => {
     expect(loadPage.mock.calls.map(([afterId]) => afterId)).toEqual([null, 'b']);
   });
 
+  it('loads more than the legacy 5,000-row limit using the production page size', async () => {
+    const source = Array.from({ length: (GUEST_PAGE_SIZE * 5) + 1 }, (_, index) => row(String(index).padStart(6, '0')));
+    const loadPage = vi.fn(async (afterId: string | null, pageSize: number) => {
+      const start = afterId === null ? 0 : source.findIndex((item) => item.id === afterId) + 1;
+      return source.slice(start, start + pageSize);
+    });
+
+    const result = await fetchAllGuestRows(loadPage);
+    expect(result).toHaveLength(5001);
+    expect(result[0].id).toBe('000000');
+    expect(result[5000].id).toBe('005000');
+    expect(loadPage).toHaveBeenCalledTimes(6);
+  });
+
   it('returns an empty complete snapshot without inventing rows', async () => {
     const loadPage = vi.fn(async () => []);
     await expect(fetchAllGuestRows(loadPage)).resolves.toEqual([]);
