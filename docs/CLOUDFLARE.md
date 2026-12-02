@@ -1,6 +1,6 @@
 # Cloudflare Worker, R2, dan KV
 
-Konfigurasi deploy utama adalah **`wrangler.jsonc` pada root repository**. Satu Worker **`buku-tamu`** melayani Web/PWA dari `dist` dan API dari `cloudflare/worker.ts`. Production deploy otomatis dijalankan oleh `.github/workflows/deploy-production.yml` hanya setelah commit masuk ke branch `main`: workflow memeriksa kode, membangun aset dengan `VITE_APP_MODE=production`, melakukan dry-run, menjalankan `npx wrangler deploy --config wrangler.jsonc`, lalu memanggil smoke Chromium read-only dengan data production. GitHub Environment `production` harus memiliki secret `CLOUDFLARE_API_TOKEN`; jangan pernah menaruh token di repository atau chat. Branch PR tidak otomatis dideploy ke production. Integrasi Cloudflare Workers Builds adalah jalur terpisah dan tidak boleh melakukan deployment production duplikat. Perintah pembuatan namespace/domain/deploy hanya panduan setelah approval.
+Konfigurasi deploy utama adalah **`wrangler.jsonc` pada root repository**. Satu Worker **`buku-tamu`** melayani Web/PWA dari `dist` dan API dari `cloudflare/worker.ts`. Production deploy otomatis dilakukan oleh integrasi **Cloudflare Workers Builds yang sudah terhubung ke GitHub**; Cloudflare mengelola autentikasi integrasi, sehingga jalur ini tidak memerlukan secret `CLOUDFLARE_API_TOKEN` di GitHub Actions. GitHub Actions di repository hanya menjalankan CI dan smoke manual read-only. Perintah pembuatan namespace/domain/deploy hanya panduan setelah approval.
 
 ## 1. Arsitektur API
 
@@ -150,17 +150,21 @@ VITE_APP_MODE=production npm run worker:deploy
 # Setara dengan: npm run build && npx wrangler deploy --config wrangler.jsonc
 ```
 
-Rilis otomatis memakai GitHub Environment `production` dan secret `CLOUDFLARE_API_TOKEN`. Workflow tidak menjalankan deploy untuk pull request. Build/release dari Cloudflare Workers Builds tidak boleh menjadi jalur production kedua.
+## 8. Cloudflare Workers Builds yang terhubung ke GitHub
 
-## 8. Cloudflare Workers Builds dan GitHub Actions
+Build Cloudflare terbaru untuk branch `arena/0fe48ef3-buku-tamu` menunjukkan `Build command: None` dan `Deploy command: npx wrangler preview`, lalu gagal pada tahap Deploying. Ini adalah konfigurasi build Cloudflare, bukan pengaturan pada GitHub. `npx wrangler preview` bukan perintah deploy production, dan tanpa build command folder `dist/` yang diperlukan `wrangler.jsonc` tidak dibuat.
 
-Build Cloudflare `d0835757-431f-49ea-9fa3-c260fde6025e` pada 3 Desember 2026 menampilkan `Build command: None` dan `Deploy command: npx wrangler preview`, lalu gagal pada tahap Deploying. Itu bukan deployment production. `wrangler.jsonc` memakai `assets.directory: ./dist`, sedangkan `dist/` tidak disimpan di Git; Vite harus dijalankan sebelum deploy.
+Untuk deployment production otomatis melalui integrasi Cloudflare–GitHub, pengaturan service `buku-tamu` harus memakai:
 
-Jalur production sekarang adalah GitHub Actions `.github/workflows/deploy-production.yml`: hanya branch `main` yang memicu deploy; langkahnya menjalankan pemeriksaan, build production dengan `VITE_APP_MODE=production`, deploy lewat `wrangler deploy --config wrangler.jsonc`, lalu smoke Chromium read-only terhadap acara production. Secret `CLOUDFLARE_API_TOKEN` harus ditambahkan secara aman ke GitHub Environment `production`. Pull request tidak dideploy ke production.
+1. Production branch: `main`.
+2. Root directory: `/`.
+3. Build command: `npm run build`.
+4. Deploy command: `npx wrangler deploy --config wrangler.jsonc`.
+5. Build variable `VITE_APP_MODE=production`.
 
-Setelah GitHub Actions aktif, matikan atau nonaktifkan deployment production melalui Cloudflare Workers Builds agar tidak ada dua jalur deploy. Jangan menjalankan ulang build dengan command `npx wrangler preview` sebagai pengganti production deployment. Pertahankan binding dan secrets Worker yang sudah ada; deploy hanya mengunggah Worker/assets dan tidak boleh mengganti resource tanpa approval.
+Jangan mengaktifkan deployment preview untuk kebutuhan production. Cloudflare menggunakan otorisasi integrasinya sendiri; tidak perlu menaruh `CLOUDFLARE_API_TOKEN` di GitHub Actions. Pertahankan secrets dan bindings Worker yang sudah ada. Setelah build production sukses, jalankan workflow smoke manual untuk memverifikasi acara production tanpa write.
 
-Pemeriksaan lokal/CI yang relevan adalah `npm run lint`, `npm test`, `npm run worker:check`, `npm run worker:dry-run`, dan smoke production setelah deploy. Dry-run atau check GitHub yang hijau saja bukan bukti deployment; workflow harus menunjukkan deploy sukses dan smoke PASS.
+GitHub CI dan dry-run tetap berguna sebagai pemeriksaan kode/config, tetapi bukan bukti deployment. Bukti deployment harus berasal dari Cloudflare Build production yang sukses di branch `main`, disusul smoke Chromium dengan data production.
 
 ## 9. Verifikasi setelah deploy
 

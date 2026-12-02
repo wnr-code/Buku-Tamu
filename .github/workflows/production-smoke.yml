@@ -1,15 +1,7 @@
 name: Production read-only smoke
 
 on:
-  # Reusable by the production deployment workflow so the smoke always runs
-  # after a successful deploy, never concurrently with it.
-  workflow_call:
-    inputs:
-      public_slugs:
-        description: Comma-separated active, public production event slugs
-        required: false
-        default: ja-far-iklimah,desa-wanasigra
-        type: string
+  # Manual read-only verification after Cloudflare's connected GitHub build finishes.
   workflow_dispatch:
     inputs:
       public_slugs:
