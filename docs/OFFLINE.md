@@ -74,7 +74,7 @@ Logout online ditolak dengan peringatan jika outbox akun masih memiliki perubaha
 
 SQLite adalah **lapisan pemulihan native**, bukan satu-satunya sumber kebenaran dan bukan pengganti server. Web/PWA tetap memakai IndexedDB dan tidak diklaim sebagai SQLite. Database native saat ini memakai mode `no-encryption` di penyimpanan privat aplikasi; perlindungan perangkat/full-disk encryption tetap diperlukan. Enkripsi field/backup terkelola dapat ditambahkan sebagai hardening lanjutan.
 
-`cap sync` membuktikan plugin dikenali dan aset disalin. Sandbox lokal tidak memiliki JDK/perangkat, tetapi CI PR #21 [`46909878896`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46909878896) berhasil compile APK debug dan memverifikasi parity aset. Database native aktual, process death, dan restore perangkat tetap berstatus **NOT TESTED**.
+`cap sync` membuktikan plugin dikenali dan aset disalin. Sandbox lokal tidak memiliki JDK/perangkat, tetapi CI PR #21 [`46914995813`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46914995813) berhasil compile APK debug dan memverifikasi parity aset. Database native aktual, process death, dan restore perangkat tetap berstatus **NOT TESTED**.
 
 ## 8. Registrasi service worker
 
@@ -102,7 +102,7 @@ Status pelaksanaan pengujian ada di [PENGUJIAN.md](PENGUJIAN.md).
 
 ## 11. Status verifikasi dan gerbang rilis
 
-- **PR #21, belum dimerge/dideploy**: CI [`46909878896`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46909878896) PASS untuk 26 file/132 test, 59 browser assertion, Supabase/pgTAP, Android debug, dan APK parity. Tidak ada migrasi atau mutasi data production.
+- **PR #21, belum dimerge/dideploy**: CI [`46914995813`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46914995813) PASS untuk 26 file/132 test, 65 browser assertion, Supabase/pgTAP, Android debug, dan APK parity. Tidak ada migrasi atau mutasi data production.
 - **Production tetap PR #20**: aset PR #20 telah terverifikasi aktif. Main CI PR #20 PASS, tetapi smoke production terbaru terblokir 403 Managed Challenge. Check Cloudflare Workers Build PR #21 tetap FAILURE tanpa log yang dapat dibaca.
 - **Tetap belum**: resolver three-way merge, incremental/delta sync, server reconnect production, process death perangkat, dan backup/restore native.
 - Sebelum rilis tetap wajib: reconnect dua perangkat dengan data nyata, uji update/rollback service worker, cabut akses dengan antrean tersimpan, ekspor/pemulihan JSON, dan audit daftar outbox sebelum deploy perubahan scope.
