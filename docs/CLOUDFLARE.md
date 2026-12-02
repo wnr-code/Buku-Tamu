@@ -1,6 +1,6 @@
 # Cloudflare Worker, R2, dan KV
 
-Konfigurasi deploy utama adalah **`wrangler.jsonc` pada root repository**. Satu Worker **`buku-tamu`** melayani Web/PWA dari `dist` dan API dari `cloudflare/worker.ts`. Workflow GitHub Actions tidak melakukan deployment. Integrasi eksternal seperti Cloudflare Workers Builds memiliki trigger dan kredensial sendiri; konfigurasinya harus diverifikasi pemilik resource. Perintah pembuatan namespace/domain/deploy hanya panduan setelah approval.
+Konfigurasi deploy utama adalah **`wrangler.jsonc` pada root repository**. Satu Worker **`buku-tamu`** melayani Web/PWA dari `dist` dan API dari `cloudflare/worker.ts`. Production deploy otomatis dijalankan oleh `.github/workflows/deploy-production.yml` hanya setelah commit masuk ke branch `main`: workflow memeriksa kode, membangun aset dengan `VITE_APP_MODE=production`, melakukan dry-run, menjalankan `npx wrangler deploy --config wrangler.jsonc`, lalu memanggil smoke Chromium read-only dengan data production. GitHub Environment `production` harus memiliki secret `CLOUDFLARE_API_TOKEN`; jangan pernah menaruh token di repository atau chat. Branch PR tidak otomatis dideploy ke production. Integrasi Cloudflare Workers Builds adalah jalur terpisah dan tidak boleh melakukan deployment production duplikat. Perintah pembuatan namespace/domain/deploy hanya panduan setelah approval.
 
 ## 1. Arsitektur API
 
@@ -143,28 +143,24 @@ VITE_APP_MODE=production
 
 `config/public-runtime.json` memuat URL project, **publishable key**, dan origin API production untuk fallback build native. Nilai tersebut memang publik dan tetap dilindungi RLS; jangan pernah menggantinya dengan service-role/secret key. Build Android CI menetapkan `VITE_APP_MODE=production` secara eksplisit agar tidak jatuh ke data demo.
 
-Deploy production hanya setelah approval:
+Deploy lokal production hanya untuk operator yang sudah terautentikasi:
 
 ```bash
-npm run worker:deploy
+VITE_APP_MODE=production npm run worker:deploy
 # Setara dengan: npm run build && npx wrangler deploy --config wrangler.jsonc
 ```
 
-## 8. Cloudflare Workers Builds dari GitHub
+Rilis otomatis memakai GitHub Environment `production` dan secret `CLOUDFLARE_API_TOKEN`. Workflow tidak menjalankan deploy untuk pull request. Build/release dari Cloudflare Workers Builds tidak boleh menjadi jalur production kedua.
 
-Build production `ba8dffc0-720d-4871-b5e2-854ab69be2b0` pada 2 Desember 2026 menunjukkan bahwa npm dan build Vite berhasil, tetapi API Cloudflare menolak versi Worker karena `_redirects` line 1 membentuk infinite loop (`100324`). Log yang sama menunjukkan Wrangler membuat `wrangler.jsonc` sementara karena root config belum ada. Auto-setup tersebut juga akan mengubah compatibility date/observability dan menghapus binding remote `BukuTamu` pada bucket `cloud`.
+## 8. Cloudflare Workers Builds dan GitHub Actions
 
-Perbaikan di repository kini menyediakan root config eksplisit untuk Worker gabungan `buku-tamu`, mempertahankan R2/KV/cron, memakai `keep_vars=true`, dan menghapus `_redirects`. Sebelum menjalankan ulang build, pemilik perlu memeriksa pada Cloudflare Dashboard:
+Build Cloudflare `d0835757-431f-49ea-9fa3-c260fde6025e` pada 3 Desember 2026 menampilkan `Build command: None` dan `Deploy command: npx wrangler preview`, lalu gagal pada tahap Deploying. Itu bukan deployment production. `wrangler.jsonc` memakai `assets.directory: ./dist`, sedangkan `dist/` tidak disimpan di Git; Vite harus dijalankan sebelum deploy.
 
-1. Service adalah **`buku-tamu`** dengan custom domain yang sudah ada; jangan mengganti nama atau menghapus service.
-2. Working/root directory adalah root repository (`.`), build command `npm run build`, dan output directory `dist` bila field tersebut diminta.
-3. Deploy command adalah **`npx wrangler deploy --config wrangler.jsonc`**. Perintah lama `npx wrangler deploy` juga akan menemukan root config, tetapi perintah eksplisit memudahkan audit log.
-4. Environment build memuat URL Supabase dan anon/publishable key pada `VITE_*`; `VITE_PUBLIC_API_URL` harus kosong dan `VITE_APP_MODE=production`. Jangan memasukkan service-role/secret ke variabel `VITE_*`.
-5. Secrets `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` berada pada Worker target. Secret opsional lain hanya diaktifkan sesuai fitur yang benar-benar digunakan.
-6. Binding `RATE_LIMIT`, `APP_CONFIG`, dan `BukuTamu` mengarah ke resource yang disetujui. Dry-run membuktikan deklarasi config, bukan akses runtime.
-7. Pull request hanya boleh menghasilkan preview, bukan deployment production. Production tetap mengikuti merge dan approval pemilik.
+Jalur production sekarang adalah GitHub Actions `.github/workflows/deploy-production.yml`: hanya branch `main` yang memicu deploy; langkahnya menjalankan pemeriksaan, build production dengan `VITE_APP_MODE=production`, deploy lewat `wrangler deploy --config wrangler.jsonc`, lalu smoke Chromium read-only terhadap acara production. Secret `CLOUDFLARE_API_TOKEN` harus ditambahkan secara aman ke GitHub Environment `production`. Pull request tidak dideploy ke production.
 
-Pemeriksaan lokal/CI yang relevan adalah `npm run build`, `test ! -f dist/_redirects`, dan `npm run worker:dry-run`. Setelah dashboard diperbaiki, tinjau log build sampai selesai. Dry-run atau check GitHub yang hijau tidak boleh menggantikan verifikasi deployment dan runtime cloud.
+Setelah GitHub Actions aktif, matikan atau nonaktifkan deployment production melalui Cloudflare Workers Builds agar tidak ada dua jalur deploy. Jangan menjalankan ulang build dengan command `npx wrangler preview` sebagai pengganti production deployment. Pertahankan binding dan secrets Worker yang sudah ada; deploy hanya mengunggah Worker/assets dan tidak boleh mengganti resource tanpa approval.
+
+Pemeriksaan lokal/CI yang relevan adalah `npm run lint`, `npm test`, `npm run worker:check`, `npm run worker:dry-run`, dan smoke production setelah deploy. Dry-run atau check GitHub yang hijau saja bukan bukti deployment; workflow harus menunjukkan deploy sukses dan smoke PASS.
 
 ## 9. Verifikasi setelah deploy
 

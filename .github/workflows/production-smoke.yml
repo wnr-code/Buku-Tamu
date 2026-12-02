@@ -1,10 +1,15 @@
 name: Production read-only smoke
 
 on:
-  # Run after deployment/WAF verification; a Managed Challenge is an environment
-  # blocker and must not make unrelated source PRs look like application failures.
-  push:
-    branches: [main]
+  # Reusable by the production deployment workflow so the smoke always runs
+  # after a successful deploy, never concurrently with it.
+  workflow_call:
+    inputs:
+      public_slugs:
+        description: Comma-separated active, public production event slugs
+        required: false
+        default: ja-far-iklimah,desa-wanasigra
+        type: string
   workflow_dispatch:
     inputs:
       public_slugs:
