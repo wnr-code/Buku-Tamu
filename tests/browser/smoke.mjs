@@ -77,7 +77,12 @@ try {
     const focusable = Array.from(document.querySelectorAll('.modal a[href], .modal button:not([disabled])')).filter((element) => element.getClientRects().length > 0);
     return document.activeElement === focusable[0];
   }), 'Tab wraps from the last dialog control to the first');
-  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.down('Shift');
+  try {
+    await page.keyboard.press('Tab');
+  } finally {
+    await page.keyboard.up('Shift');
+  }
   assert(await page.evaluate(() => {
     const focusable = Array.from(document.querySelectorAll('.modal a[href], .modal button:not([disabled])')).filter((element) => element.getClientRects().length > 0);
     return document.activeElement === focusable[focusable.length - 1];
