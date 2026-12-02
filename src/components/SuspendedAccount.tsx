@@ -1,4 +1,4 @@
-import { LockKeyhole } from 'lucide-react';
+import { LockKeyhole } from '../icons';
 import { Link, useNavigate } from 'react-router-dom';
 import { Logo } from './Logo';
 import { Button } from './UI';

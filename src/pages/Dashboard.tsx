@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpenCheck, CalendarDays, CheckCircle2, Clock3, ExternalLink, Eye, Link2, MapPin, MessageSquareText, MoreHorizontal, QrCode, Smartphone, TrendingUp, UserCheck, Users, UsersRound } from 'lucide-react';
+import { ArrowRight, BookOpenCheck, CalendarDays, CheckCircle2, Clock3, ExternalLink, Eye, Link2, MapPin, MessageSquareText, MoreHorizontal, QrCode, Smartphone, TrendingUp, UserCheck, Users, UsersRound } from '../icons';
 import { useMemo, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Link, useOutletContext } from 'react-router-dom';

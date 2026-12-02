@@ -1,4 +1,4 @@
-import { Check, CheckCircle2, ChevronRight, Crown, Filter, LockKeyhole, Palette, QrCode, ShieldCheck, Smartphone, Sparkles } from 'lucide-react';
+import { Check, CheckCircle2, ChevronRight, Crown, Filter, LockKeyhole, Palette, QrCode, ShieldCheck, Smartphone, Sparkles } from '../icons';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ThemePreview } from '../components/ThemePreview';

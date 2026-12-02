@@ -2,6 +2,7 @@ import '@fontsource-variable/plus-jakarta-sans';
 import '@fontsource/dm-serif-display/400.css';
 import { StrictMode } from 'react';
 import { Capacitor } from '@capacitor/core';
+import { IconContext } from '@phosphor-icons/react/dist/lib/context';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
@@ -19,6 +20,7 @@ import './styles/reporting.css';
 import './styles/payments.css';
 import './styles/accessibility.css';
 import './styles/native.css';
+import './styles/redesign.css';
 
 document.documentElement.dataset.appPlatform = Capacitor.isNativePlatform() ? Capacitor.getPlatform() : 'web';
 initializeErrorReporting();
@@ -28,12 +30,14 @@ if (import.meta.env.PROD) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AppErrorBoundary>
-      <BrowserRouter>
-        <AppProvider>
-          <App />
-        </AppProvider>
-      </BrowserRouter>
-    </AppErrorBoundary>
+    <IconContext.Provider value={{ weight: Capacitor.isNativePlatform() ? 'duotone' : 'regular' }}>
+      <AppErrorBoundary>
+        <BrowserRouter>
+          <AppProvider>
+            <App />
+          </AppProvider>
+        </BrowserRouter>
+      </AppErrorBoundary>
+    </IconContext.Provider>
   </StrictMode>,
 );

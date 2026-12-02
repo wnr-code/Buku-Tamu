@@ -1,4 +1,4 @@
-import { BookOpenCheck, ChevronLeft, ChevronRight, Download, Edit3, Filter, MoreHorizontal, Plus, Search, Smartphone, Trash2, UserCheck, Users, UsersRound, X } from 'lucide-react';
+import { BookOpenCheck, ChevronLeft, ChevronRight, Download, Edit3, Filter, MoreHorizontal, Plus, Search, Smartphone, Trash2, UserCheck, Users, UsersRound, X } from '../icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import type { AppOutletContext } from '../components/AppLayout';

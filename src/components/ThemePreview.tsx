@@ -1,4 +1,4 @@
-import { BookOpenCheck, Check, CheckCircle2, ChevronRight, Heart, MapPin, QrCode, Search, ShieldCheck, Sparkles, UsersRound } from 'lucide-react';
+import { BookOpenCheck, Check, CheckCircle2, ChevronRight, Heart, MapPin, QrCode, Search, ShieldCheck, Sparkles, UsersRound } from '../icons';
 import { QRCodeCanvas } from 'qrcode.react';
 import { themeVariables, type ThemeDefinition, type ThemePreviewMode } from '../lib/themes';
 

@@ -1,4 +1,4 @@
-import { BarChart3, Bell, BookOpenCheck, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, CloudOff, Command, ExternalLink, LayoutDashboard, LogOut, Menu, Palette, Plus, RefreshCw, Search, Settings, Sparkles, UsersRound, Wifi, X } from 'lucide-react';
+import { BarChart3, Bell, BookOpenCheck, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, CloudOff, Command, ExternalLink, LayoutDashboard, LogOut, Menu, Palette, Plus, RefreshCw, Search, Settings, Sparkles, UsersRound, Wifi, X } from '../icons';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
@@ -82,7 +82,7 @@ export function AppLayout() {
       </div>
       <nav className="sidebar__nav" aria-label="Navigasi utama">
         <span className="nav-label">MENU UTAMA</span>
-        {mainNav.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => isActive ? 'active' : ''}><Icon size={19} /><span>{label}</span>{label === 'Buku tamu' && pending > 0 && <i className="nav-count">{pending}</i>}</NavLink>)}
+        {mainNav.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => isActive ? 'active' : ''}>{({ isActive }) => <><Icon size={20} weight={isActive ? 'fill' : 'regular'} /><span>{label}</span>{label === 'Buku tamu' && pending > 0 && <i className="nav-count">{pending}</i>}</>}</NavLink>)}
         <span className="nav-label nav-label--second">PENGELOLAAN</span>
         {managementNav.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} className={({ isActive }) => isActive ? 'active' : ''}><Icon size={19} /><span>{label}</span></NavLink>)}
       </nav>
@@ -113,7 +113,7 @@ export function AppLayout() {
       </header>
       <div className="page-content"><Outlet context={{ openGuestModal } satisfies AppOutletContext} /></div>
     </main>
-    <nav className="mobile-bottom-nav" aria-label="Navigasi seluler">{mainNav.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end}><Icon size={20} /><span>{label === 'Acara saya' ? 'Acara' : label === 'Buku tamu' ? 'Tamu' : label}</span></NavLink>)}<button onClick={openGuestModal} className="mobile-add" aria-label="Catat tamu" disabled={!canManageGuests}><Plus size={22} /><span className="mobile-add__label">Catat</span></button></nav>
+    <nav className="mobile-bottom-nav" aria-label="Navigasi seluler">{mainNav.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => isActive ? 'active' : ''}>{({ isActive }) => <><Icon size={22} weight={isActive ? 'fill' : 'regular'} /><span>{label === 'Acara saya' ? 'Acara' : label === 'Buku tamu' ? 'Tamu' : label}</span></>}</NavLink>)}<button onClick={openGuestModal} className="mobile-add" aria-label="Catat tamu" disabled={!canManageGuests}><Plus size={22} weight="bold" /><span className="mobile-add__label">Catat</span></button></nav>
     <GuestFormModal open={guestModal} onClose={() => setGuestModal(false)} />
     {selectedEvent && <Link className="floating-public-link" to={`/e/${selectedEvent.publicSlug}`} target="_blank" title="Buka halaman publik"><ExternalLink size={17} /></Link>}
   </div>;

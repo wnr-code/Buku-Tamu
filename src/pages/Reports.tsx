@@ -1,4 +1,4 @@
-import { ArrowDownToLine, BarChart3, BookOpenCheck, CalendarDays, Clock3, Download, FileText, PieChart, Printer, Smartphone, TrendingUp, UserCheck, UsersRound } from 'lucide-react';
+import { ArrowDownToLine, BarChart3, BookOpenCheck, CalendarDays, Clock3, Download, FileText, PieChart, Printer, Smartphone, TrendingUp, UserCheck, UsersRound } from '../icons';
 import { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Avatar, Button, EmptyState, Select } from '../components/UI';

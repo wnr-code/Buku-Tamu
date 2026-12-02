@@ -1,4 +1,4 @@
-import { AlertTriangle, Bell, Check, ChevronRight, Cloud, ExternalLink, FileText, ImagePlus, Info, Link2, Mail, Save, ShieldCheck, Smartphone, Sparkles, Trash2, UserRound } from 'lucide-react';
+import { AlertTriangle, Bell, Check, ChevronRight, Cloud, ExternalLink, FileText, ImagePlus, Info, Link2, Mail, Save, ShieldCheck, Smartphone, Sparkles, Trash2, UserRound } from '../icons';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { QrModal } from '../components/EventModals';

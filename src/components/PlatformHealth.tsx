@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, CheckCircle2, CircleGauge, Cloud, Database, RefreshCw, Server, Settings, ShieldCheck } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, CircleGauge, Cloud, Database, RefreshCw, Server, Settings, ShieldCheck } from '../icons';
 import { useEffect, useState } from 'react';
 import { formatDate } from '../lib/format';
 import { parsePlatformHealth, type HealthServiceKey, type PlatformHealth, type ServiceHealth } from '../lib/health';

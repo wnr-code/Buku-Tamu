@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpenCheck, Check, CheckCircle2, CloudOff, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowRight, BookOpenCheck, Check, CheckCircle2, CloudOff, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Sparkles } from '../icons';
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Logo } from '../components/Logo';

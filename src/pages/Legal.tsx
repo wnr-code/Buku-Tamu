@@ -1,4 +1,4 @@
-import { ArrowLeft, FileText, Mail, ShieldCheck, Trash2 } from 'lucide-react';
+import { ArrowLeft, FileText, Mail, ShieldCheck, Trash2 } from '../icons';
 import { Link } from 'react-router-dom';
 import { Logo } from '../components/Logo';
 

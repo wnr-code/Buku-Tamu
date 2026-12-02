@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Edit3, Mail, MoreHorizontal, ShieldCheck, Trash2, UserCheck, UserPlus, UsersRound, X } from 'lucide-react';
+import { Check, ChevronRight, Edit3, Mail, MoreHorizontal, ShieldCheck, Trash2, UserCheck, UserPlus, UsersRound, X } from '../icons';
 import { useState } from 'react';
 import { Avatar, Badge, Button, EmptyState, Field, Input, Modal, Select } from '../components/UI';
 import { useApp } from '../context/AppContext';

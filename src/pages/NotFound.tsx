@@ -1,4 +1,4 @@
-import { ArrowLeft, BookOpenCheck } from 'lucide-react';
+import { ArrowLeft, BookOpenCheck } from '../icons';
 import { Link } from 'react-router-dom';
 import { Logo } from '../components/Logo';
 

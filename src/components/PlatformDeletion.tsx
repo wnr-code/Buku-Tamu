@@ -1,4 +1,4 @@
-import { AlertTriangle, CalendarDays, CheckCircle2, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarDays, CheckCircle2, RefreshCw, Trash2 } from '../icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatDate } from '../lib/format';
 import { supabase, workerApiError, workerApiFetch } from '../lib/supabase';
