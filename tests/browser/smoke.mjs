@@ -56,11 +56,40 @@ try {
   await page.click('button[aria-label="Tampilkan QR acara"]');
   await page.waitForSelector('.qr-modal');
   assert(await page.$eval('.qr-code', (qr) => qr.dataset.qrValue?.endsWith('/e/nadia-bima#formulir')), 'QR code links directly to the guest form anchor');
+  const modalA11y = await page.$eval('.modal', (modal) => {
+    const titleId = modal.getAttribute('aria-labelledby') || '';
+    const descriptionId = modal.getAttribute('aria-describedby') || '';
+    return {
+      title: document.getElementById(titleId)?.textContent,
+      description: document.getElementById(descriptionId)?.textContent,
+      uniqueTitle: titleId !== 'modal-title' && document.querySelectorAll(`[id="${titleId}"]`).length === 1,
+    };
+  });
+  assert(modalA11y.title === 'Bagikan buku tamu' && modalA11y.description === 'Tamu dapat mengisi tanpa membuat akun.' && modalA11y.uniqueTitle, 'Modal exposes a unique accessible title and description');
+  await page.waitForFunction(() => document.querySelector('.modal')?.contains(document.activeElement));
+  assert(await page.$eval('.modal', (modal) => modal.contains(document.activeElement)), 'Modal moves keyboard focus inside the dialog');
+  await page.evaluate(() => {
+    const focusable = Array.from(document.querySelectorAll('.modal a[href], .modal button:not([disabled])')).filter((element) => element.getClientRects().length > 0);
+    focusable[focusable.length - 1]?.focus();
+  });
+  await page.keyboard.press('Tab');
+  assert(await page.evaluate(() => {
+    const focusable = Array.from(document.querySelectorAll('.modal a[href], .modal button:not([disabled])')).filter((element) => element.getClientRects().length > 0);
+    return document.activeElement === focusable[0];
+  }), 'Tab wraps from the last dialog control to the first');
+  await page.keyboard.press('Shift+Tab');
+  assert(await page.evaluate(() => {
+    const focusable = Array.from(document.querySelectorAll('.modal a[href], .modal button:not([disabled])')).filter((element) => element.getClientRects().length > 0);
+    return document.activeElement === focusable[focusable.length - 1];
+  }), 'Shift+Tab wraps from the first dialog control to the last');
   await page.keyboard.press('Escape');
   await page.waitForSelector('.modal', { hidden: true });
+  assert(await page.$eval('button[aria-label="Tampilkan QR acara"]', (button) => document.activeElement === button), 'Closing a modal restores focus to its opener');
 
   await page.click('.topbar-add');
   await page.waitForSelector('.modal form');
+  await page.waitForFunction(() => document.activeElement?.matches('.modal input[placeholder*="Keluarga Bapak"]'));
+  assert(await page.$eval('.modal input[placeholder*="Keluarga Bapak"]', (input) => document.activeElement === input), 'Form modal preserves its explicit initial field focus');
   await page.type('.modal input[placeholder*="Keluarga Bapak"]', 'Tamu Uji Browser');
   await page.click('.number-stepper button:last-child');
   await page.click('.modal form button[type="submit"]');

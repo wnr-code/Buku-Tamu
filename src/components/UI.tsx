@@ -1,5 +1,5 @@
 import { AlertCircle, Check, CheckCircle2, ChevronDown, Info, LoaderCircle, Search, X } from 'lucide-react';
-import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import { getInitials } from '../lib/format';
@@ -45,21 +45,81 @@ export function Select({ children, className = '', ...props }: React.SelectHTMLA
   return <span className={`select-wrap ${className}`}><select className="input select" {...props}>{children}</select><ChevronDown size={16} /></span>;
 }
 
+const MODAL_FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+
+function modalFocusableElements(dialog: HTMLElement): HTMLElement[] {
+  return Array.from(dialog.querySelectorAll<HTMLElement>(MODAL_FOCUSABLE))
+    .filter((element) => element.tabIndex >= 0 && !element.matches(':disabled') && element.getAttribute('aria-hidden') !== 'true' && element.getClientRects().length > 0);
+}
+
 export function Modal({ open, onClose, title, description, children, size = 'md' }: {
   open: boolean; onClose: () => void; title: string; description?: string; children: ReactNode; size?: 'sm' | 'md' | 'lg';
 }) {
+  const titleId = useId();
+  const descriptionId = useId();
+  const dialogRef = useRef<HTMLElement>(null);
+  const closeRef = useRef(onClose);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+
+  // Capture the opener before commit: React autoFocus in a form can otherwise
+  // move focus into the new portal before an effect gets to save the opener.
+  if (open && !wasOpenRef.current && typeof document !== 'undefined') {
+    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+  wasOpenRef.current = open;
+
+  useEffect(() => { closeRef.current = onClose; }, [onClose]);
   useEffect(() => {
     if (!open) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', onKey);
-    const previous = document.body.style.overflow;
+    const dialog = dialogRef.current;
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = previous; };
-  }, [open, onClose]);
+
+    if (dialog && !dialog.contains(document.activeElement)) {
+      const initial = dialog.querySelector<HTMLElement>('[data-modal-initial-focus]') || modalFocusableElements(dialog)[0] || dialog;
+      initial.focus();
+    }
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeRef.current();
+        return;
+      }
+      if (event.key !== 'Tab' || !dialog) return;
+      const focusable = modalFocusableElements(dialog);
+      if (!focusable.length) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      const outsideDialog = !dialog.contains(active) || active === dialog;
+      if (event.shiftKey && (outsideDialog || active === first)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (outsideDialog || active === last)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+      const returnFocus = returnFocusRef.current;
+      if (returnFocus?.isConnected) returnFocus.focus();
+    };
+  }, [open]);
+
   if (!open) return null;
   return createPortal(<div className="modal-layer" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <section className={`modal modal--${size}`} role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <header className="modal__header"><div><h2 id="modal-title">{title}</h2>{description && <p>{description}</p>}</div><button className="icon-button" onClick={onClose} aria-label="Tutup dialog"><X size={20} /></button></header>
+    <section ref={dialogRef} className={`modal modal--${size}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} tabIndex={-1}>
+      <header className="modal__header"><div><h2 id={titleId}>{title}</h2>{description && <p id={descriptionId}>{description}</p>}</div><button className="icon-button" onClick={onClose} aria-label="Tutup dialog"><X size={20} /></button></header>
       <div className="modal__body">{children}</div>
     </section>
   </div>, document.body);
