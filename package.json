@@ -15,7 +15,9 @@
     "android:open": "cap open android",
     "android:build": "cd android && ./gradlew assembleDebug",
     "worker:check": "tsc -p cloudflare/tsconfig.json --noEmit",
-    "worker:dev": "wrangler dev --config cloudflare/wrangler.toml --port 8787",
+    "worker:dev": "wrangler dev --port 8787",
+    "worker:dry-run": "wrangler deploy --dry-run",
+    "worker:deploy": "npm run build && wrangler deploy",
     "db:start": "supabase start",
     "db:test": "supabase db test"
   },

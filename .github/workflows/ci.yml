@@ -25,6 +25,8 @@ jobs:
       - run: npm test
       - run: npm run worker:check
       - run: npm run build
+      - run: test ! -f dist/_redirects
+      - run: npm run worker:dry-run
       - uses: actions/upload-artifact@v4
         with:
           name: web-pwa-dist

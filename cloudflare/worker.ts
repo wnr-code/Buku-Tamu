@@ -27,6 +27,7 @@ class HttpError extends Error {
 function allowedOrigin(request: Request, env: Env): string | null {
   const origin = request.headers.get('Origin');
   if (!origin) return null;
+  if (origin === new URL(request.url).origin) return origin;
   const allowed = (env.ALLOWED_ORIGINS || 'http://localhost:5173').split(',').map((value) => value.trim());
   return allowed.includes(origin) ? origin : null;
 }

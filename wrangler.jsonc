@@ -1,0 +1,42 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "buku-tamu",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "keep_vars": true,
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "kv_namespaces": [
+    {
+      "binding": "RATE_LIMIT",
+      "id": "96a1b860c52a4a3098cad314bd08a712"
+    },
+    {
+      "binding": "APP_CONFIG",
+      "id": "96a1b860c52a4a3098cad314bd08a712"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BukuTamu",
+      "bucket_name": "cloud"
+    }
+  ],
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  },
+  "vars": {
+    "GITHUB_ISSUE_OWNER": "wnr-code",
+    "GITHUB_ISSUE_REPO": "Buku-Tamu"
+  },
+  "observability": {
+    "enabled": false,
+    "logs": {
+      "enabled": false
+    }
+  }
+}

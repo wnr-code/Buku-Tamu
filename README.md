@@ -52,6 +52,7 @@ npm run lint          # ESLint
 npm test              # Unit test
 npm run worker:check  # TypeScript Cloudflare Worker
 npm run build         # TypeScript + Web/PWA production build
+npm run worker:dry-run # Validasi bundle Worker + assets, tanpa deploy
 npx cap sync android # Sinkronisasi Web build ke proyek Android
 
 # Opsional, dependency browser test terpisah:
@@ -74,16 +75,16 @@ Isi hanya URL dan **anon/publishable key** pada environment frontend:
 ```dotenv
 VITE_SUPABASE_URL=https://PROJECT.supabase.co
 VITE_SUPABASE_ANON_KEY=PUBLISHABLE_KEY
-VITE_PUBLIC_API_URL=https://API_DOMAIN_ANDA
+VITE_PUBLIC_API_URL=
 ```
 
-`VITE_PUBLIC_API_URL` boleh dikosongkan jika Worker diproxy pada `/api` di origin yang sama. **Jangan pernah** memakai `SUPABASE_SERVICE_ROLE_KEY` pada variabel `VITE_*`, Android, GitHub Pages, atau kode browser.
+Deployment gabungan memakai satu Worker `buku-tamu` untuk Web/PWA dan `/api`, sehingga `VITE_PUBLIC_API_URL` dikosongkan. Isi dengan origin API HTTPS hanya jika sengaja memakai Worker API terpisah. **Jangan pernah** memakai `SUPABASE_SERVICE_ROLE_KEY` pada variabel `VITE_*`, Android, GitHub Pages, atau kode browser.
 
 Ikuti:
 
 1. [Arsitektur dan batas implementasi](docs/ARSITEKTUR.md)
 2. [Panduan Supabase dan bootstrap admin](docs/SUPABASE.md)
-3. [Panduan Cloudflare Worker/Pages](docs/CLOUDFLARE.md)
+3. [Panduan Cloudflare Worker + Web/PWA](docs/CLOUDFLARE.md)
 4. [Offline, outbox, dan konflik](docs/OFFLINE.md)
 5. [Backup dan pemulihan](docs/BACKUP-PEMULIHAN.md)
 6. [Tema, entitlement, feature flags, dan error reporting](docs/TEMA-ENTITLEMENT.md)
@@ -105,6 +106,7 @@ supabase/
 cloudflare/
   worker.ts       Public/staff sync, R2 media API, scheduled purge
   purge.ts        Verifikasi dan retry penghapusan Supabase/R2
+wrangler.jsonc    Satu Worker buku-tamu untuk Web/PWA, API, KV/R2, dan cron
 android/          Satu pembungkus aplikasi Android publik
 .github/workflows CI Web/Android/database/security
 docs/             Dokumentasi Bahasa Indonesia

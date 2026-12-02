@@ -1,6 +1,6 @@
 # Cloudflare Worker, R2, dan KV
 
-Workflow GitHub Actions pada repository ini tidak melakukan deployment. Integrasi eksternal seperti Cloudflare Workers Builds memiliki trigger dan kredensial sendiri; konfigurasinya harus diverifikasi pemilik resource. Perintah pembuatan namespace/domain/deploy hanya panduan setelah approval.
+Konfigurasi deploy utama adalah **`wrangler.jsonc` pada root repository**. Satu Worker **`buku-tamu`** melayani Web/PWA dari `dist` dan API dari `cloudflare/worker.ts`. Workflow GitHub Actions tidak melakukan deployment. Integrasi eksternal seperti Cloudflare Workers Builds memiliki trigger dan kredensial sendiri; konfigurasinya harus diverifikasi pemilik resource. Perintah pembuatan namespace/domain/deploy hanya panduan setelah approval.
 
 ## 1. Arsitektur API
 
@@ -21,12 +21,12 @@ Service-role key hanya ada di Worker. Request sinkronisasi petugas memakai JWT p
 
 ## 2. R2: bucket `cloud`, prefix `bukutamu/`
 
-`wrangler.toml` mendeklarasikan binding:
+`wrangler.jsonc` mendeklarasikan binding:
 
-```toml
-[[r2_buckets]]
-binding = "BukuTamu"
-bucket_name = "cloud"
+```json
+"r2_buckets": [
+  { "binding": "BukuTamu", "bucket_name": "cloud" }
+]
 ```
 
 User melaporkan binding dashboard sudah dipasang, tetapi hal itu **belum diverifikasi oleh sandbox** dan tidak menggantikan ID namespace/secrets/deployment yang benar. Seluruh object baru memakai key:
@@ -54,44 +54,42 @@ Konfigurasi saat ini memakai namespace yang diberikan pemilik resource untuk ked
 Buat namespace baru hanya bila memang diperlukan melalui akun berwenang:
 
 ```bash
-cd cloudflare
-npx wrangler kv namespace create RATE_LIMIT
-npx wrangler kv namespace create RATE_LIMIT --preview
-npx wrangler kv namespace create APP_CONFIG
-npx wrangler kv namespace create APP_CONFIG --preview
+npx wrangler kv namespace create RATE_LIMIT --config wrangler.jsonc
+npx wrangler kv namespace create RATE_LIMIT --preview --config wrangler.jsonc
+npx wrangler kv namespace create APP_CONFIG --config wrangler.jsonc
+npx wrangler kv namespace create APP_CONFIG --preview --config wrangler.jsonc
 ```
 
-ID aktual sudah dicatat pada `wrangler.toml`, tetapi dry-run tidak membuktikan akses runtime. KV bukan database tamu dan tidak menyimpan secret. Penghitung KV tidak transaksional secara global; untuk risiko abuse tinggi gunakan Durable Object atau Cloudflare rate-limiting rule yang atomik.
+ID aktual sudah dicatat pada `wrangler.jsonc`, tetapi dry-run tidak membuktikan akses runtime. KV bukan database tamu dan tidak menyimpan secret. Penghitung KV tidak transaksional secara global; untuk risiko abuse tinggi gunakan Durable Object atau Cloudflare rate-limiting rule yang atomik.
 
 Batas awal: 20 request/menit/IP umum, 5 submit/menit/IP/acara, 120 sinkronisasi/menit/user, 60 upload/menit/user, serta 120 pembacaan media/menit/user atau IP publik. Pengiriman/media gagal `503` bila binding proteksi tidak tersedia.
 
 ## 4. Secrets dan origin
 
 ```bash
-cd cloudflare
-cp .dev.vars.example .dev.vars
-npx wrangler secret put SUPABASE_URL
-npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+cp cloudflare/.dev.vars.example .dev.vars
+npx wrangler secret put SUPABASE_URL --config wrangler.jsonc
+npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --config wrangler.jsonc
 # Opsional untuk Android/internal reporter:
-npx wrangler secret put ERROR_REPORTER_SECRET
+npx wrangler secret put ERROR_REPORTER_SECRET --config wrangler.jsonc
 # Wajib hanya untuk mengaktifkan pembuatan issue GitHub:
-npx wrangler secret put GITHUB_ISSUE_TOKEN
+npx wrangler secret put GITHUB_ISSUE_TOKEN --config wrangler.jsonc
 ```
 
-`GITHUB_ISSUE_OWNER` dan `GITHUB_ISSUE_REPO` adalah konfigurasi non-secret pada `wrangler.toml`. Tanpa token, endpoint tetap dapat menyimpan laporan tetapi status issue harus `not_configured`; tidak boleh diklaim aktif. Web/PWA memakai origin allowlist + validasi/rate limit tanpa secret di bundle. Android/internal memakai reporter secret. Kuota global awal adalah 20 issue baru/hari; fingerprint dicari sebelum create untuk mencegah duplikasi.
+`GITHUB_ISSUE_OWNER` dan `GITHUB_ISSUE_REPO` adalah konfigurasi non-secret pada `wrangler.jsonc`. Tanpa token, endpoint tetap dapat menyimpan laporan tetapi status issue harus `not_configured`; tidak boleh diklaim aktif. Web/PWA memakai validasi origin, payload, dan rate limit tanpa secret di bundle. Android/internal memakai reporter secret. Kuota global awal adalah 20 issue baru/hari; fingerprint dicari sebelum create untuk mencegah duplikasi.
 
-Jangan menaruh secret pada chat, `wrangler.toml`, `VITE_*`, screenshot, atau log. `ALLOWED_ORIGINS` berisi origin eksak yang dipisahkan koma; wildcard hanya fallback development dan tidak disarankan produksi.
+Jangan menaruh secret pada chat, `wrangler.jsonc`, `VITE_*`, screenshot, atau log. Request yang origin-nya sama dengan Worker diterima sebagai same-origin. `ALLOWED_ORIGINS` hanya diperlukan untuk origin Web/Android tambahan, berisi origin eksak yang dipisahkan koma; wildcard tidak disarankan produksi. `keep_vars=true` mempertahankan variabel dashboard yang tidak dideklarasikan di Git, dan Wrangler tidak menghapus secrets yang tidak disebutkan saat deploy.
 
 ## 5. Menjalankan lokal
 
 ```bash
-cd cloudflare
-npx wrangler dev --port 8787
+cp cloudflare/.dev.vars.example .dev.vars
+npm run worker:dev
 # terminal lain, dari root
 npm run dev
 ```
 
-Vite mem-proxy `/api` ke Worker lokal. Browser live preview tidak boleh memanggil `localhost`; produksi memakai Worker HTTPS melalui `VITE_PUBLIC_API_URL` atau proxy same-origin.
+Vite mem-proxy `/api` ke Worker lokal. Browser live preview tidak boleh memanggil `localhost`; produksi gabungan memakai `/api` pada origin yang sama sehingga `VITE_PUBLIC_API_URL` dikosongkan.
 
 ## 6. Lifecycle dan cron
 
@@ -109,38 +107,53 @@ Kegagalan salah satu tahap menyebabkan retry dengan backoff dan **tidak** memang
 
 Cron hanya berjalan setelah Worker benar-benar dideploy dengan trigger. Test unit lokal tidak membuktikan scheduler produksi.
 
-## 7. Turnstile dan Pages
+## 7. Turnstile dan Web/PWA pada Workers Assets
 
 Worker mendukung `TURNSTILE_SECRET_KEY`, tetapi widget/token frontend belum terpasang. **Jangan aktifkan secret tersebut** karena pengiriman publik akan ditolak sampai integrasi selesai.
 
-Cloudflare Pages: build `npm ci && npm run build`, output `dist`. `public/_redirects` menyediakan SPA fallback; `_headers` memuat baseline keamanan.
+`wrangler.jsonc` melayani `dist` sebagai static assets dan memakai fallback SPA bawaan:
+
+```json
+"assets": {
+  "directory": "./dist",
+  "not_found_handling": "single-page-application",
+  "run_worker_first": ["/api/*"]
+}
+```
+
+Dengan konfigurasi ini, navigasi React seperti `/app` atau `/e/:slug` dilayani oleh `index.html`, sedangkan setiap `/api/*` tetap masuk ke Worker termasuk saat dibuka sebagai navigasi browser. `public/_headers` tetap menyediakan baseline keamanan untuk static assets. **`public/_redirects` sengaja dihapus**: jangan menambahkan kembali `/* /index.html 200`, karena Workers Assets menolaknya sebagai infinite redirect loop (kode `100324`).
+
+Environment build Web/PWA:
 
 ```dotenv
 VITE_SUPABASE_URL=https://PROJECT.supabase.co
 VITE_SUPABASE_ANON_KEY=PUBLISHABLE_KEY
-VITE_PUBLIC_API_URL=https://API_DOMAIN_ANDA
+# Wajib kosong untuk arsitektur website + API pada Worker yang sama.
+VITE_PUBLIC_API_URL=
 ```
 
-Deploy hanya setelah approval:
+Deploy production hanya setelah approval:
 
 ```bash
-npx wrangler deploy --config cloudflare/wrangler.toml
-npx wrangler pages deploy dist
+npm run worker:deploy
+# Setara dengan: npm run build && npx wrangler deploy --config wrangler.jsonc
 ```
 
 ## 8. Cloudflare Workers Builds dari GitHub
 
-Pada PR #1, check eksternal **`Workers Builds: buku-tamu`** gagal, sedangkan konfigurasi repository menamai Worker **`buku-tamu-public-api`**. Arena tidak memiliki akses ke log/dashboard Cloudflare tersebut. Jangan mengganti nama Worker atau men-deploy ulang hanya untuk membuat check tampak hijau.
+Build production `ba8dffc0-720d-4871-b5e2-854ab69be2b0` pada 2 Desember 2026 menunjukkan bahwa npm dan build Vite berhasil, tetapi API Cloudflare menolak versi Worker karena `_redirects` line 1 membentuk infinite loop (`100324`). Log yang sama menunjukkan Wrangler membuat `wrangler.jsonc` sementara karena root config belum ada. Auto-setup tersebut juga akan mengubah compatibility date/observability dan menghapus binding remote `BukuTamu` pada bucket `cloud`.
 
-Pemilik perlu memeriksa pada Cloudflare Dashboard:
+Perbaikan di repository kini menyediakan root config eksplisit untuk Worker gabungan `buku-tamu`, mempertahankan R2/KV/cron, memakai `keep_vars=true`, dan menghapus `_redirects`. Sebelum menjalankan ulang build, pemilik perlu memeriksa pada Cloudflare Dashboard:
 
-1. Service yang dihubungkan ke repository memang Worker API BukuTamu yang dituju; bedakan dari Worker aplikasi lain bernama `buku-tamu`.
-2. Working/root directory adalah root repository (`.`) dan deploy command menunjuk config yang sama: `npx wrangler deploy --config cloudflare/wrangler.toml`.
-3. Build/check dapat memakai `npm ci --no-audit --no-fund && npm run worker:check`; dry-run lokal yang sudah PASS adalah `npx wrangler deploy --config cloudflare/wrangler.toml --dry-run`.
-4. Pull request tidak boleh memicu deploy production. Deploy production hanya dari branch dan approval yang disepakati.
-5. KV/R2/secrets dipasang pada service target yang sama, tanpa menyalin nilainya ke Git atau chat.
+1. Service adalah **`buku-tamu`** dengan custom domain yang sudah ada; jangan mengganti nama atau menghapus service.
+2. Working/root directory adalah root repository (`.`), build command `npm run build`, dan output directory `dist` bila field tersebut diminta.
+3. Deploy command adalah **`npx wrangler deploy --config wrangler.jsonc`**. Perintah lama `npx wrangler deploy` juga akan menemukan root config, tetapi perintah eksplisit memudahkan audit log.
+4. Environment build memuat URL Supabase dan anon/publishable key pada `VITE_*`; `VITE_PUBLIC_API_URL` harus kosong. Jangan memasukkan service-role/secret ke variabel `VITE_*`.
+5. Secrets `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` berada pada Worker target. Secret opsional lain hanya diaktifkan sesuai fitur yang benar-benar digunakan.
+6. Binding `RATE_LIMIT`, `APP_CONFIG`, dan `BukuTamu` mengarah ke resource yang disetujui. Dry-run membuktikan deklarasi config, bukan akses runtime.
+7. Pull request hanya boleh menghasilkan preview, bukan deployment production. Production tetap mengikuti merge dan approval pemilik.
 
-Setelah konfigurasi diperbaiki, jalankan ulang check dari dashboard dan tinjau log build. Check yang masih gagal harus tetap diperlakukan sebagai gerbang deployment Worker, meskipun GitHub Actions Web/Worker typecheck dan Wrangler dry-run sudah PASS.
+Pemeriksaan lokal/CI yang relevan adalah `npm run build`, `test ! -f dist/_redirects`, dan `npm run worker:dry-run`. Setelah dashboard diperbaiki, tinjau log build sampai selesai. Dry-run atau check GitHub yang hijau tidak boleh menggantikan verifikasi deployment dan runtime cloud.
 
 ## 9. Verifikasi setelah deploy
 
