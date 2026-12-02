@@ -80,6 +80,12 @@ npx wrangler secret put GITHUB_ISSUE_TOKEN --config wrangler.jsonc
 
 Jangan menaruh secret pada chat, `wrangler.jsonc`, `VITE_*`, screenshot, atau log. Request yang origin-nya sama dengan Worker diterima sebagai same-origin. Origin Capacitor HTTPS `https://localhost` diterima agar APK dapat memakai API production; `ALLOWED_ORIGINS` hanya diperlukan untuk origin Web tambahan, berisi origin eksak yang dipisahkan koma. Wildcard tidak disarankan produksi. `keep_vars=true` mempertahankan variabel dashboard yang tidak dideklarasikan di Git, dan Wrangler tidak menghapus secrets yang tidak disebutkan saat deploy.
 
+### Managed Challenge pada API
+
+Production smoke run `46875307596` menemukan hostname mengembalikan **403 Cloudflare Managed Challenge** pada `GET /api/public/events/ja-far-iklimah` dari runner GitHub. Ini bukan respons JSON aplikasi dan menghalangi automation/API client; WebView native juga tidak boleh bergantung pada challenge browser.
+
+Pada Cloudflare Security/WAF, tinjau rule yang men-challenge hostname. Untuk route API yang sah, gunakan rule sempit untuk melewati **Managed Challenge/Browser Integrity Check** saja, bukan mematikan seluruh WAF/security. Pertahankan managed rules yang relevan, Cloudflare Rate Limiting, serta validasi/CORS/rate limit di Worker. Jangan memberi skip global pada hostname atau menonaktifkan proteksi admin. Setelah perubahan, buktikan `/api/public/events/...` menghasilkan JSON 200/404 aplikasi, request tamu tetap dibatasi, dan origin attacker tetap ditolak Worker. Masalah WAF ini terpisah dari Cloudflare **Workers Builds** yang gagal; log build tetap diperlukan untuk diagnosis deploy.
+
 ## 5. Menjalankan lokal
 
 ```bash
