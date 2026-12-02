@@ -62,7 +62,7 @@ reset role;
 set role service_role;
 select lives_ok('select public.mark_account_media_purged((select owner_id from deletion_fixture))', 'Worker can record verified empty media');
 select lives_ok('select public.complete_account_purge((select owner_id from deletion_fixture))', 'Verified lifecycle completes the account purge');
-select is((select count(*) from auth.users where id = (select owner_id from deletion_fixture))::int, 0, 'Supabase Auth user is actually deleted');
+select ok(tests.get_supabase_user('deletion_owner') is null, 'Supabase Auth user is actually deleted');
 select is((select count(*) from public.profiles where id = (select owner_id from deletion_fixture))::int, 0, 'Profile and dependent tenant data are actually deleted');
 select is((select status from public.account_deletions where user_id = (select owner_id from deletion_fixture))::text, 'completed', 'Non-identifying deletion tombstone records completion');
 select ok(exists(select 1 from public.audit_logs where action = 'platform.account_purge_scheduled' and entity_id = (select owner_id from deletion_fixture)::text), 'Platform purge audit survives target account erasure');
