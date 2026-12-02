@@ -19,7 +19,7 @@ public class MainActivity extends BridgeActivity {
 
     private void configureSecureReadableWebView() {
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
-        getWindow().setStatusBarColor(Color.parseColor("#173F35"));
+        getWindow().setStatusBarColor(Color.parseColor("#08295F"));
         getWindow().setNavigationBarColor(Color.WHITE);
         WindowInsetsControllerCompat insets = new WindowInsetsControllerCompat(getWindow(), getWindow().getDecorView());
         insets.setAppearanceLightStatusBars(false);

@@ -16,6 +16,10 @@ export default function Dashboard() {
   const [qrOpen, setQrOpen] = useState(false);
   const [chartMetric, setChartMetric] = useState<'entries' | 'attendees'>('attendees');
   const [selectedGuest, setSelectedGuest] = useState<GuestEntry | null>(null);
+  const isNativeAndroid = typeof document !== 'undefined'
+    && document.documentElement.dataset.appPlatform === 'android';
+  const chartAccent = isNativeAndroid ? '#08a9bd' : '#3b866b';
+  const chartStroke = isNativeAndroid ? '#087b9e' : '#2c7358';
   const eventGuests = useMemo(() => guests.filter((guest) => guest.eventId === selectedEvent?.id), [guests, selectedEvent?.id]);
   const stats = useMemo(() => calculateEventStats(eventGuests), [eventGuests]);
   const hourly = useMemo(() => calculateHourlyStats(eventGuests), [eventGuests]);
@@ -46,12 +50,12 @@ export default function Dashboard() {
         <div className="chart-summary"><div><strong>{formatNumber(chartMetric === 'attendees' ? stats.attendeeCount : stats.entryCount)}</strong><span>{chartMetric === 'attendees' ? 'orang hadir' : 'total entri'}</span></div><Badge tone="green"><Clock3 size={12} />Puncak {peak?.hour || '—'}</Badge></div>
         <div className="attendance-chart" role="img" aria-label="Grafik kedatangan tamu per jam">
           <ResponsiveContainer width="100%" height="100%"><AreaChart data={hourly} margin={{ top: 12, right: 8, left: -20, bottom: 0 }}>
-            <defs><linearGradient id="attendanceFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3b866b" stopOpacity={0.3} /><stop offset="100%" stopColor="#3b866b" stopOpacity={0.015} /></linearGradient></defs>
+            <defs><linearGradient id="attendanceFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={chartAccent} stopOpacity={0.3} /><stop offset="100%" stopColor={chartAccent} stopOpacity={0.015} /></linearGradient></defs>
             <CartesianGrid vertical={false} stroke="#e9ede8" strokeDasharray="4 4" />
             <XAxis dataKey="hour" axisLine={false} tickLine={false} tick={{ fill: '#8a948f', fontSize: 11 }} interval={1} dy={8} />
             <YAxis axisLine={false} tickLine={false} tick={{ fill: '#8a948f', fontSize: 11 }} allowDecimals={false} />
-            <Tooltip cursor={{ stroke: '#c8d8ce', strokeDasharray: '4 4' }} contentStyle={{ borderRadius: 12, border: '1px solid #e3e9e4', boxShadow: '0 8px 30px rgba(20,60,45,.12)', fontSize: 12 }} formatter={(value) => [Number(value), chartMetric === 'attendees' ? 'Orang hadir' : 'Entri tamu']} labelStyle={{ fontWeight: 700, color: '#173f35', marginBottom: 4 }} />
-            <Area type="monotone" dataKey={chartMetric} stroke="#2c7358" strokeWidth={2.5} fill="url(#attendanceFill)" activeDot={{ r: 5, strokeWidth: 3, stroke: '#fff', fill: '#2c7358' }} dot={{ r: 2.5, fill: '#2c7358', strokeWidth: 0 }} animationDuration={600} />
+            <Tooltip cursor={{ stroke: isNativeAndroid ? '#b6dce8' : '#c8d8ce', strokeDasharray: '4 4' }} contentStyle={{ borderRadius: 12, border: `1px solid ${isNativeAndroid ? '#d9eaf2' : '#e3e9e4'}`, boxShadow: '0 8px 30px rgba(20,60,45,.12)', fontSize: 12 }} formatter={(value) => [Number(value), chartMetric === 'attendees' ? 'Orang hadir' : 'Entri tamu']} labelStyle={{ fontWeight: 700, color: isNativeAndroid ? '#0b316f' : '#173f35', marginBottom: 4 }} />
+            <Area type="monotone" dataKey={chartMetric} stroke={chartStroke} strokeWidth={2.5} fill="url(#attendanceFill)" activeDot={{ r: 5, strokeWidth: 3, stroke: '#fff', fill: chartStroke }} dot={{ r: 2.5, fill: chartStroke, strokeWidth: 0 }} animationDuration={600} />
           </AreaChart></ResponsiveContainer>
         </div>
         <footer className="chart-footer"><span><i className="legend-dot" />{chartMetric === 'attendees' ? 'Jumlah orang hadir' : 'Jumlah entri tamu'}</span><span>Data diperbarui dari catatan terbaru</span></footer>
