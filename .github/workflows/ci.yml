@@ -27,6 +27,25 @@ jobs:
       - run: npm run build
       - run: test ! -f dist/_redirects
       - run: npm run worker:dry-run
+      - run: npm ci --no-audit --no-fund
+        working-directory: tests/browser
+      - name: Run demo browser smoke against the production Web build
+        shell: bash
+        env:
+          AWS_EXECUTION_ENV: nodejs22.x
+        run: |
+          npm run preview -- --host 0.0.0.0 --port 4173 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ > /dev/null
+          npm run test:browser
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-smoke-failure
+          path: .cache/browser-check
+          retention-days: 7
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: web-pwa-dist

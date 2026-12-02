@@ -673,6 +673,62 @@ async function postErrorReport(request: Request, env: Env, ctx: ExecutionContext
   return respond(request, env, 202, { ok: true, github: githubConfiguration(env) ? 'queued' : 'not_configured' });
 }
 
+interface ServiceHealth {
+  operational: boolean;
+  latencyMs: number;
+}
+
+async function healthProbe(check: () => Promise<boolean>): Promise<ServiceHealth> {
+  const startedAt = Date.now();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const deadline = new Promise<boolean>((resolve) => { timeout = setTimeout(() => resolve(false), 4000); });
+    const operational = await Promise.race([check(), deadline]);
+    return { operational, latencyMs: Date.now() - startedAt };
+  } catch {
+    return { operational: false, latencyMs: Date.now() - startedAt };
+  } finally {
+    if (timeout !== undefined) clearTimeout(timeout);
+  }
+}
+
+/** Detailed, read-only probes are admin-only to avoid unauthenticated service amplification. */
+async function getPlatformHealth(request: Request, env: Env): Promise<Response> {
+  await requirePlatformAdmin(request, env);
+  const [postgres, auth, storage, config, rateLimit] = await Promise.all([
+    healthProbe(async () => Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY)
+      && (await supabaseRest(env, '/profiles?select=id&limit=1')).ok),
+    healthProbe(async () => {
+      if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return false;
+      const response = await fetch(`${supabaseBase(env)}/auth/v1/health`, { headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY } });
+      return response.ok;
+    }),
+    healthProbe(async () => {
+      if (!env.BukuTamu) return false;
+      await env.BukuTamu.list({ prefix: 'bukutamu/health-check/', limit: 1 });
+      return true;
+    }),
+    healthProbe(async () => {
+      if (!env.APP_CONFIG) return false;
+      await env.APP_CONFIG.get('config:public');
+      return true;
+    }),
+    healthProbe(async () => {
+      if (!env.RATE_LIMIT) return false;
+      await env.RATE_LIMIT.get('health:read-only-probe');
+      return true;
+    }),
+  ]);
+  const services = { postgres, auth, worker: { operational: true, latencyMs: 0 }, storage, config, rateLimit };
+  return respond(request, env, 200, {
+    ok: Object.values(services).every((service) => service.operational),
+    checkedAt: new Date().toISOString(),
+    services,
+    bindings: { rateLimit: Boolean(env.RATE_LIMIT), config: Boolean(env.APP_CONFIG), r2: Boolean(env.BukuTamu) },
+    reporting: { web: true, android: true, github: githubConfiguration(env) },
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -687,12 +743,14 @@ export default {
     if (request.headers.get('Origin') && !allowedOrigin(request, env)) return respond(request, env, 403, { error: 'Origin tidak diizinkan.' });
     try {
       if (url.pathname === '/api/health' && request.method === 'GET') return respond(request, env, 200, {
+        check: 'bindings-only',
         ok: Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY && env.RATE_LIMIT && env.APP_CONFIG && env.BukuTamu),
         bindings: { rateLimit: Boolean(env.RATE_LIMIT), config: Boolean(env.APP_CONFIG), r2: Boolean(env.BukuTamu) },
         reporting: { web: true, android: true, github: githubConfiguration(env) },
       });
       if (url.pathname === '/api/errors' && request.method === 'POST') return await postErrorReport(request, env, ctx);
       if (url.pathname === '/api/webhooks/trakteer' && request.method === 'POST') return await postTrakteerWebhook(request, env);
+      if (url.pathname === '/api/platform/health' && request.method === 'GET') return await getPlatformHealth(request, env);
       if (url.pathname === '/api/platform/payments' && request.method === 'GET') return await getPaymentProviders(request, env);
       if (url.pathname === '/api/platform/payments' && request.method === 'PUT') return await setPaymentProvider(request, env);
       const eventMatch = url.pathname.match(/^\/api\/public\/events\/([a-z0-9-]+)$/);

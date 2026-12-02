@@ -4,11 +4,12 @@ import { DEMO_EVENTS, DEMO_GUESTS, DEMO_STAFF, DEMO_USER } from '../lib/demo-dat
 import { deleteMediaOnWorker, resolveEventMedia, uploadMediaToR2 } from '../lib/media';
 import { getNativePersistenceStatus, initializeNativePersistence, persistNativeSnapshotNow, scheduleNativeSnapshot } from '../lib/native-sqlite';
 import { canCreateEvents, deriveEventPermissions, type EventPermissions } from '../lib/permissions';
+import { getSyncFailureNotificationsEnabled } from '../lib/preferences';
 import { stopPlatformPreview } from '../lib/platform-access';
 import { DEFAULT_FEATURE_FLAGS, FREE_ENTITLEMENT, normalizeEntitlement, normalizeFeatureFlags, parseCachedEntitlement, type Entitlement, type FeatureFlags } from '../lib/entitlement';
 import { canApplyTheme, getDefaultTheme, getTheme, resolveEventTheme } from '../lib/themes';
 import { isSupabaseConfigured, mapGuestRow, pushOutboxItem, supabase } from '../lib/supabase';
-import { queueGuest, syncPending } from '../lib/sync';
+import { queueGuest, syncPending, type SyncResult } from '../lib/sync';
 import { slugify } from '../lib/validation';
 import type { AppUser, AuditLog, EventItem, EventType, GuestDraft, GuestEntry, StaffMember } from '../types';
 
@@ -142,6 +143,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const dismissToast = useCallback((id: number) => {
     setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
+
+  const notifyBackgroundFailure = useCallback((accountId: string, result: SyncResult) => {
+    if (result.failed > 0 && getSyncFailureNotificationsEnabled(accountId)) {
+      notify('Pengiriman latar belakang belum berhasil', `${result.failed} perubahan tetap tersimpan di perangkat. Buka Offline & sinkronisasi untuk mencoba kembali.`, 'error');
+    }
+  }, [notify]);
 
   const loadEntitlement = useCallback(async (accountId: string): Promise<Entitlement> => {
     if (isDemo || !supabase) {
@@ -327,7 +334,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await loadLocal(appUser.id);
         if (mounted) setLoading(false);
         if (appUser.accountStatus !== 'suspended') {
-          await syncPending(appUser.id, pushOutboxItem, navigator.onLine);
+          const initialSync = await syncPending(appUser.id, pushOutboxItem, navigator.onLine);
+          notifyBackgroundFailure(appUser.id, initialSync);
           await refreshData();
         }
       } else if (mounted) setLoading(false);
@@ -343,7 +351,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setIsOnline(true);
       const currentUser = userRef.current;
       if (!isDemo && currentUser && currentUser.accountStatus !== 'suspended') {
-        void syncPending(currentUser.id, pushOutboxItem, true).then(() => refreshData());
+        void syncPending(currentUser.id, pushOutboxItem, true).then((result) => {
+          notifyBackgroundFailure(currentUser.id, result);
+          return refreshData();
+        });
       }
     };
     const offline = () => setIsOnline(false);
@@ -356,7 +367,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('offline', offline);
       window.removeEventListener('bukutamu:native-persistence-error', nativeWarning);
     };
-  }, [isDemo, notify, refreshData]);
+  }, [isDemo, notify, notifyBackgroundFailure, refreshData]);
 
   const setSelectedEventId = useCallback((id: string) => {
     setSelectedEventIdState(id);
@@ -421,10 +432,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       await db.guests.update(entry.id, { syncStatus: 'SYNCED' });
       await loadLocal(currentUser.id);
     } else if (navigator.onLine) {
-      void syncPending(currentUser.id, pushOutboxItem).then(() => loadLocal(currentUser.id));
+      void syncPending(currentUser.id, pushOutboxItem).then((result) => {
+        notifyBackgroundFailure(currentUser.id, result);
+        return loadLocal(currentUser.id);
+      });
     }
     return entry;
-  }, [assertEventPermission, isDemo, loadLocal]);
+  }, [assertEventPermission, isDemo, loadLocal, notifyBackgroundFailure]);
 
   const updateGuest = useCallback(async (id: string, changes: Partial<GuestEntry>) => {
     const currentUser = userRef.current;
