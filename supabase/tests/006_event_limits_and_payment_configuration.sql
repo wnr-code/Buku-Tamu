@@ -1,6 +1,6 @@
 -- Disposable pgTAP coverage for event quota and payment fail-closed rules.
 begin;
-select plan(19);
+select plan(20);
 
 select tests.create_supabase_user('quota_free', 'quota-free@example.com');
 select tests.create_supabase_user('quota_other', 'quota-other@example.com');
