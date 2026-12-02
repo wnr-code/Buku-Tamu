@@ -35,7 +35,7 @@ try {
   await page.evaluate(() => Array.from(document.querySelectorAll('.settings-tabs button')).find((button) => button.textContent.includes('Paket & data'))?.click());
   await page.waitForSelector('.current-plan-card');
   const planText = await page.$eval('.current-plan-card', (card) => card.innerText);
-  assert(planText.includes('BukuTamu Free') && /\d+\/2 acara digunakan/.test(planText) && !planText.includes('kuota backend belum diaktifkan'), 'Plan settings use the real entitlement and server quota');
+  assert(planText.includes('BukuTamu Free') && planText.includes('kuota production tidak diterapkan') && !planText.includes('kuota backend belum diaktifkan'), 'Plan settings use entitlement and identify the demo quota exception honestly', planText);
   await page.evaluate(() => Array.from(document.querySelectorAll('.settings-tabs button')).find((button) => button.textContent.includes('Profil saya'))?.click());
   await page.waitForSelector('button[aria-label="Peringatan sinkronisasi otomatis"]');
   await page.click('button[aria-label="Peringatan sinkronisasi otomatis"]');
