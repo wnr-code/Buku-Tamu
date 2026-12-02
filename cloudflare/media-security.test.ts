@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountMediaPrefix, createMediaKey, parseMediaKey, validateImageBytes } from './media-security';
+import { accountMediaPrefix, createMediaKey, eventMediaPrefix, parseMediaKey, validateImageBytes } from './media-security';
 
 const owner = '10000000-0000-4000-8000-000000000001';
 const event = '20000000-0000-4000-8000-000000000002';
@@ -12,6 +12,7 @@ describe('R2 media key security', () => {
     expect(key).toBe(`bukutamu/tenants/${owner}/events/${event}/profiles/${profile}/${object}.webp`);
     expect(parseMediaKey(key)).toEqual({ ownerId: owner, eventId: event, kind: 'profile', profileId: profile });
     expect(accountMediaPrefix(owner)).toBe(`bukutamu/tenants/${owner}/`);
+    expect(eventMediaPrefix(owner, event)).toBe(`bukutamu/tenants/${owner}/events/${event}/`);
   });
 
   it('rejects traversal, wrong roots, and malformed identifiers', () => {

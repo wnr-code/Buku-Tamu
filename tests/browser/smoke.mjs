@@ -17,6 +17,9 @@ const browser = await puppeteer.launch({
   defaultViewport: { width: 1440, height: 1000, deviceScaleFactor: 1 },
 });
 const page = await browser.newPage();
+// Keep the dashboard fixture deterministic after the second active demo event
+// was introduced; time-based auto-selection otherwise changes throughout the day.
+await page.evaluateOnNewDocument(() => localStorage.setItem('bukutamu.selected-event.demo-owner-rani', 'demo-event-nadia-bima'));
 page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
 page.on('console', (message) => { if (message.type() === 'error' && !message.text().includes('ERR_INTERNET_DISCONNECTED')) errors.push(`console: ${message.text()}`); });
 
@@ -141,6 +144,32 @@ try {
   await sleep(400);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Mobile Super Admin has no horizontal page overflow');
   await page.screenshot({ path: '.cache/browser-check/platform-mobile.png', fullPage: true });
+  await page.evaluate(() => Array.from(document.querySelectorAll('.platform-sidebar nav button')).find((button) => button.textContent.includes('Acara pengguna'))?.click());
+  await page.waitForSelector('.platform-events-panel');
+  await page.click('.admin-heading .button--secondary');
+  await page.waitForSelector('.platform-event-table tbody tr');
+  await page.waitForFunction(() => document.querySelector('.admin-toolbar')?.textContent?.includes('2 acara ditampilkan'));
+  await page.type('.admin-toolbar input', 'desa');
+  assert(await page.$$eval('.platform-event-table tbody tr', (rows) => rows.length) === 1, 'Super Admin can search user events');
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Mobile event administration stays inside the viewport');
+  await page.click('.platform-events-panel .admin-delete-button');
+  await page.waitForSelector('.admin-deletion-warning');
+  assert(await page.$eval('.modal .button--danger', (button) => button.disabled), 'Irreversible event deletion requires typed confirmation');
+  await page.type('.modal input[placeholder="HAPUS"]', 'HAPUS');
+  assert(!(await page.$eval('.modal .button--danger', (button) => button.disabled)), 'Typed HAPUS enables explicit event deletion');
+  await page.screenshot({ path: '.cache/browser-check/platform-delete-event-mobile.png', fullPage: true });
+  await page.click('.modal button[aria-label="Tutup dialog"]');
+  await page.evaluate(() => Array.from(document.querySelectorAll('.platform-sidebar nav button')).find((button) => button.textContent.includes('Pengguna & paket'))?.click());
+  await page.waitForSelector('.admin-user-table');
+  const accountDelete = await page.$('.admin-user-table .admin-delete-button:not([disabled])');
+  assert(Boolean(accountDelete), 'Eligible user account has an explicit delete control');
+  await accountDelete.click();
+  await page.waitForSelector('.admin-deletion-warning');
+  assert((await page.$eval('.modal', (modal) => modal.innerText)).includes('Auth user') && (await page.$eval('.modal', (modal) => modal.innerText)).includes('tidak dapat dibatalkan'), 'Account deletion explains Auth and irreversible data removal');
+  assert(await page.$eval('.modal .button--danger', (button) => button.disabled), 'Account deletion also requires HAPUS');
+  await page.screenshot({ path: '.cache/browser-check/platform-delete-account-mobile.png', fullPage: true });
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.modal', { hidden: true });
   await page.setViewport({ width: 1440, height: 1000, deviceScaleFactor: 1 });
   await page.goto(`${base}/app`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.admin-kpis', { timeout: 20000 });

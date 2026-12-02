@@ -7,16 +7,17 @@ Tanggal pemeriksaan perubahan terbaru: **2 Desember 2026**. Baseline `main` sete
 | Area | Status | Bukti / batas |
 | --- | --- | --- |
 | ESLint | PASS | `npm run lint` selesai tanpa error/warning. |
-| Unit/contract test | PASS | `npm test`: **17 file, 83 test** lulus pada pemeriksaan lokal Universal Guestbook. Meliputi form adaptif seluruh kategori, validasi tujuan, ID replay publik, outbox, payload Worker, CSV, izin, cache, R2, kontrak Web+API, akses admin, purge, SQLite revision, tema, entitlement, dan sanitasi diagnostik. |
+| Unit/contract test | PASS (lokal branch kerja) | `npm test`: **17 file, 87 test** lulus. Termasuk otorisasi endpoint hapus acara, canonical prefix R2, penghentian sebelum RPC saat verifikasi media gagal, urutan pembersihan R2/legacy sebelum database, dan trigger purge oleh admin. |
 | TypeScript Web/PWA | PASS | Bagian dari `npm run build` / `tsc -b`. |
 | TypeScript Cloudflare Worker | PASS | `npm run worker:check`. |
 | Production build Web/PWA | PASS | Manifest, service worker, dan lazy chunks dihasilkan; 54 entry precache, sekitar 1,51 MiB. |
-| Wrangler dry-run | PASS | 43,01 KiB / gzip 10,77 KiB; 56 static asset terbaca. Root config menggabungkan Web+API pada `buku-tamu`, `/api/*` Worker-first, fallback SPA native, serta binding KV/R2/cron tetap terbaca. Tidak ada auto-setup, deploy, atau runtime cloud test dari perintah ini. |
+| Wrangler dry-run | PASS | 46,25 KiB / gzip 11,25 KiB; 56 static asset terbaca. Root config menggabungkan Web+API pada `buku-tamu`, `/api/*` Worker-first, fallback SPA native, serta binding KV/R2/cron tetap terbaca. Tidak ada auto-setup, deploy, atau runtime cloud test dari perintah ini. |
 | Workers Assets routing lokal | PASS (simulasi lokal) | `/app` menghasilkan React `index.html`; `/api/health` menghasilkan JSON dengan binding R2 lokal; `/api/*` tidak dikenal menghasilkan JSON 404; manifest PWA 200. Wrangler `--local` dihentikan setelah pemeriksaan; bukan runtime cloud. |
 | Dependency production audit | PASS | `npm audit --omit=dev`: **0 vulnerability** dilaporkan. |
 | CI secret scan | PASS | TruffleHog pada commit upstream yang dipin lulus pada security run `46824056496` untuk commit `b59d50c`. Dependency Review di-skip sampai Dependency Graph dan `DEPENDENCY_REVIEW_ENABLED=true` diaktifkan pemilik repository. |
 | Capacitor sync | PASS | `npm run android:sync`: build disalin, `@capacitor-community/sqlite@7.0.3` ditemukan. Build APK dibuktikan terpisah oleh CI di bawah. |
-| Browser smoke production | PASS | **38/38 assertion**, tanpa runtime/page error. Source: `tests/browser/smoke.mjs`; dijalankan pada production build lokal. |
+| Browser smoke production | PASS (build lokal) | **45/45 assertion**, tanpa runtime/page error. Source: `tests/browser/smoke.mjs`; mencakup pencarian acara admin, dialog hapus acara/pengguna, konfirmasi `HAPUS`, mobile 390 px, dan seluruh regresi offline/PWA. |
+| Kontrol penghapusan Super Admin `0009` | PASS (lokal unit + demo browser) / MENUNGGU CI (pgTAP) / NOT DEPLOYED | Migrasi menambah daftar/hapus acara dan purge akun segera. pgTAP `005` memiliki 25 assertion untuk otorisasi, self/admin protection, cascade, Auth deletion, tombstone, dan audit. Docker tidak tersedia di sandbox; belum ada migrasi, penghapusan akun/acara, atau deploy production untuk perubahan ini. |
 | Universal Guestbook mobile-first | PASS (unit + demo browser) / NOT TESTED (production cloud) | Form dua langkah, satu kolom, petunjuk/contoh, pilihan tujuan per kategori, layar 320/390 px, tombol ≥52 px, QR `#formulir`, konfirmasi, serta alur pernikahan dan kantor desa lulus. Profil sekolah/pesantren/perusahaan/hotel diuji pada konfigurasi unit; alur online production tetap belum diuji. |
 | Pemisahan pengguna/Super Admin | PASS (unit + demo browser) | Menu pengguna tidak memiliki tautan admin; pengguna demo biasa dialihkan ke `/platform/access`, bukan portal; preview admin memerlukan aksi eksplisit; `/app` terkunci selama preview; keluar preview membersihkan sesi dan memulihkan workspace pengguna. Role Supabase production tetap NOT TESTED. |
 | Registry dan tier tema | PASS (unit + browser) | Tepat 15 tema, ID unik, 4 Free + 11 Premium, empat preview, kategori/universal fallback. |
@@ -31,15 +32,15 @@ Tanggal pemeriksaan perubahan terbaru: **2 Desember 2026**. Baseline `main` sete
 | Error boundary/reporter frontend | PASS (unit terbatas) | Sanitasi credential/JWT/query dan batas ukuran diuji. Pengiriman browser ke Worker production belum diuji. |
 | Cache acara publik | PASS (unit) | Round-trip, expiry tujuh hari, malformed data, eviction di atas 10 acara, dan removal setelah 403/404. |
 | Isolasi RLS dua owner | PASS (pgTAP CI) | 17 assertion lulus pada database lokal CI dengan dua owner, staff, dan anon. PostgREST production dengan dua token nyata tetap NOT TESTED. |
-| Migrasi `0001`–`0006` | PASS (database lokal CI baseline) / BELUM DIVERIFIKASI (production) | Migrasi baseline berhasil diterapkan oleh `supabase db start` pada CI `main` run `46812243119`; enum `Acara formal` dipisahkan ke `0005`. Isi database production belum diverifikasi. |
-| Migrasi universal `0007`–`0008` + pgTAP baru | PASS (database lokal CI) / BELUM DIVERIFIKASI (production) | Menambahkan lima kategori instansi dan `guests.visit_purpose` opsional beserta batas 120 karakter. Job **Supabase migrations and RLS isolation** lulus pada CI PR #15 run [`46824056627`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46824056627), termasuk langkah `Supabase pgTAP`. Delapan assertion universal berada pada `004_universal_guest_form.sql`. `supabase db start` tidak dapat dijalankan di sandbox karena Docker service tidak tersedia; database CI bersifat lokal dan bukan production. |
+| Migrasi `0001`–`0006` | PASS (database lokal CI baseline) / BELUM DIVERIFIKASI (production) | Migrasi baseline berhasil diterapkan oleh `supabase db start` pada CI `main` run `46812243119`; seluruh `0001`–`0008` juga terverifikasi terdaftar di production. Perilaku data plane production tetap belum diuji menyeluruh. |
+| Migrasi universal `0007`–`0008` + pgTAP | PASS (database lokal CI) / TERDAFTAR (production) | Menambahkan lima kategori instansi dan `guests.visit_purpose` opsional beserta batas 120 karakter. Job **Supabase migrations and RLS isolation** lulus pada CI PR #15 run [`46824056627`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46824056627), termasuk langkah `Supabase pgTAP`. Delapan assertion universal berada pada `004_universal_guest_form.sql`. `supabase db start` tidak dapat dijalankan di sandbox karena Docker service tidak tersedia; database CI bersifat lokal dan bukan production. |
 | pgTAP lifecycle/tema | PASS (database lokal CI baseline) | 1 setup helper, 14 assertion lifecycle, dan 18 assertion tema/entitlement/reporting lulus. CI juga menemukan dan membuktikan perbaikan guard direct-theme-write untuk JWT user. |
-| Registrasi/login/reset email | NOT TESTED | Memerlukan project Auth BukuTamu dan provider email. Mode demo bukan auth nyata. |
-| Bootstrap akun developer | BELUM DILAKUKAN | Target yang disetujui `bukutamu` (`gicdhnetxwnsptjicxpu`, `ap-northeast-1`). PR #1 sudah merged dan Supabase GitHub App memberi success, tetapi migration history/skema production belum diverifikasi. Tidak ada password yang disimpan atau perubahan Auth oleh agent. |
+| Registrasi/login/reset email | SEBAGIAN | Registrasi dan email konfirmasi Supabase Auth production telah terbukti; satu akun target email-confirmed. Login Control Center, reset, redirect Site URL production, dan refresh token belum diverifikasi menyeluruh. Mode demo bukan auth nyata. |
+| Bootstrap akun developer | PASS (SQL + read-back) / LOGIN UI BELUM DIVERIFIKASI | Satu akun yang dipilih pengguna pada project `bukutamu` (`gicdhnetxwnsptjicxpu`, `ap-northeast-1`) telah memiliki email confirmed, profil, dan `is_platform_admin=true`. Tidak ada kredensial yang disimpan/diubah. Login nyata `/platform` tetap perlu verifikasi terpisah. |
 | GitHub issue otomatis | BELUM AKTIF | Token backend belum tersedia; tidak ada issue nyata yang dibuat. Dashboard menampilkan `not_configured`. Tidak ada klaim auto-fix Arena. |
-| Public API/CORS/KV/R2/Turnstile cloud | SEBAGIAN / NOT TESTED | `/api/health` production merespons dan melaporkan KV/config/R2 `true`, tetapi `ok:false` karena konfigurasi Supabase runtime belum lengkap. Sinkronisasi, CORS lintas-origin, media, dan Turnstile end-to-end belum diuji. |
-| Cloudflare Workers Builds | PASS (deploy baseline lama) / FAIL (PR #15) | Build production baseline `51e2bf75-eb03-44e2-b111-0c9c8a10472c` SUCCESS. Build PR terbaru `192e72c2-ac96-4e91-8056-c9bcac915e07` FAILURE tanpa error text pada check GitHub; dashboard memerlukan akses pemilik. `https://bukutamu.cgs.my.id/app` dan `/api/health` telah diperiksa pada baseline; frontend masih menampilkan data contoh sampai variabel Supabase build/runtime dilengkapi. |
-| Sinkronisasi Supabase/Worker production | NOT TESTED | Supabase GitHub App success pada `main`, tetapi migration history/skema production belum diperiksa. Health Worker masih `ok:false` dan end-to-end Supabase/Worker belum diuji. |
+| Public API/CORS/KV/R2/Turnstile cloud | SEBAGIAN / NOT TESTED | `/api/health` production terakhir merespons `ok:true` dengan KV/config/R2 `true`; ini bukan deep database check. Sinkronisasi, CORS lintas-origin, media, dan Turnstile end-to-end belum diuji. |
+| Cloudflare Workers Builds | PASS (`main` PR #15) / FAIL historis (PR) | Build production `main` `25f66cfc-f5bf-4d87-84ca-112999cc81e6` SUCCESS setelah merge PR #15. Kegagalan check PR sebelumnya tetap tercatat sebagai histori, bukan status `main` terbaru. Belum ada build untuk kontrol penghapusan `0009`. |
+| Sinkronisasi Supabase/Worker production | NOT TESTED (data plane) | Migrasi `0001`–`0008` terverifikasi terdaftar dan health Worker terakhir `ok:true`, tetapi submission tamu, PostgREST/RLS dua token, media, dan lifecycle production belum diuji end-to-end. |
 | Build APK/AAB | PASS (debug APK CI) / NOT TESTED (AAB) | `testDebugUnitTest assembleDebug` dan upload `app-debug.apk` lulus pada CI PR #15 run [`46824056627`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46824056627) untuk perubahan Universal Guestbook. AAB release, signing, dan perangkat belum diuji. |
 | Native crash capture | PASS (compile CI) / NOT TESTED (perangkat) | Plugin Java ikut compile pada build CI; process death, penyimpanan crash, dan pengiriman nyata belum diuji pada perangkat. |
 | SQLite native/process death | NOT TESTED | Source dan `cap sync` lulus; perlu APK, emulator/perangkat, dan restore drill. |
@@ -47,9 +48,9 @@ Tanggal pemeriksaan perubahan terbaru: **2 Desember 2026**. Baseline `main` sete
 | Backup/pemulihan/purge produksi | NOT TESTED | Runbook tersedia; tidak ada restore drill atau penghapusan resource nyata. |
 | Pembayaran/Google Play | BELUM DIIMPLEMENTASIKAN / NOT TESTED | Hanya model grant satu kali. Checkout/payment sengaja belum dibuat sebelum kebijakan entitlement dan Google Play ditetapkan. |
 
-Rangkaian Web lokal di atas lulus. pgTAP universal tidak dapat dijalankan di sandbox karena Docker service tidak tersedia, tetapi job database PR #15 run `46824056627` telah lulus; begitu pula Web/PWA/Worker dan Android debug. **Production build `main` sebelumnya SUCCESS, tetapi health Supabase masih `ok:false`. Check Cloudflare PR #15 `192e72c2-ac96-4e91-8056-c9bcac915e07` FAIL tanpa error text yang dapat diakses; dependency review dan Supabase Preview juga tetap SKIPPED. Kegagalan dan batas ini tidak disamarkan sebagai PASS.** Persistensi browser diverifikasi langsung pada IndexedDB, bukan hanya screenshot.
+Rangkaian Web lokal branch kerja di atas lulus. pgTAP `0009` belum dapat dijalankan di sandbox karena Docker service tidak tersedia dan harus dibuktikan oleh CI database sekali pakai. **Migrasi `0001`–`0008` terdaftar di production, bootstrap admin terverifikasi, dan health terakhir `ok:true`; ini tidak membuktikan data plane production atau kontrol penghapusan baru. Tidak ada migration/deploy/penghapusan production untuk `0009`.** Persistensi browser diverifikasi langsung pada IndexedDB, bukan hanya screenshot.
 
-## Browser smoke: 38 assertion
+## Browser smoke: 45 assertion
 
 1. Dashboard demo termuat.
 2. Menu akun pengguna tidak memiliki tautan Super Admin.
@@ -77,18 +78,25 @@ Rangkaian Web lokal di atas lulus. pgTAP universal tidak dapat dijalankan di san
 24. Pengguna demo biasa tidak dapat membuka portal admin secara langsung.
 25. Portal Super Admin demo terpisah termuat setelah aksi eksplisit.
 26. Control Center Super Admin mobile tidak memiliki horizontal page overflow.
-27. Preview admin aktif mengunci akses ke workspace `/app`.
-28. Portal menampilkan status GitHub `not_configured` secara jujur.
-29. Keluar preview admin membersihkan sesi dan memulihkan workspace pengguna.
-30. Bottom navigation mobile terlihat.
-31. Dashboard mobile tidak overflow.
-32. Galeri ukuran Android tidak overflow.
-33. App shell PWA dan IndexedDB termuat offline.
-34. Galeri dan tema aktif tetap tersedia offline.
-35. Browser terverifikasi benar-benar offline sebelum pengiriman publik.
-36. Tamu publik dapat menyelesaikan form dan mendapat konfirmasi antrean offline.
-37. Outbox IndexedDB menyimpan status PENDING, ID replay yang sama, dan tujuan terstruktur.
-38. Tidak ada runtime/page error browser.
+27. Super Admin dapat mencari acara pengguna.
+28. Administrasi acara mobile tetap berada dalam viewport.
+29. Penghapusan acara yang tidak dapat dibatalkan memerlukan konfirmasi ketik.
+30. Mengetik HAPUS mengaktifkan konfirmasi eksplisit hapus acara.
+31. Akun pengguna eligible memiliki kontrol hapus eksplisit.
+32. Dialog akun menjelaskan penghapusan Auth dan sifat tidak dapat dibatalkan.
+33. Penghapusan akun juga memerlukan konfirmasi HAPUS.
+34. Preview admin aktif mengunci akses ke workspace `/app`.
+35. Portal menampilkan status GitHub `not_configured` secara jujur.
+36. Keluar preview admin membersihkan sesi dan memulihkan workspace pengguna.
+37. Bottom navigation mobile terlihat.
+38. Dashboard mobile tidak overflow.
+39. Galeri ukuran Android tidak overflow.
+40. App shell PWA dan IndexedDB termuat offline.
+41. Galeri dan tema aktif tetap tersedia offline.
+42. Browser terverifikasi benar-benar offline sebelum pengiriman publik.
+43. Tamu publik dapat menyelesaikan form dan mendapat konfirmasi antrean offline.
+44. Outbox IndexedDB menyimpan status PENDING, ID replay yang sama, dan tujuan terstruktur.
+45. Tidak ada runtime/page error browser.
 
 ## Perintah reproduksi
 

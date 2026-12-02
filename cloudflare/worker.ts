@@ -1,6 +1,6 @@
 import { getRuntimeConfig, type Env } from './env';
-import { createMediaKey, MAX_MEDIA_BYTES, mediaExtension, parseMediaKey, validateImageBytes } from './media-security';
-import { purgeDueAccounts } from './purge';
+import { createMediaKey, eventMediaPrefix, MAX_MEDIA_BYTES, mediaExtension, parseMediaKey, validateImageBytes } from './media-security';
+import { emptyLegacySupabaseEventMedia, emptyR2Prefix, purgeDueAccounts } from './purge';
 
 interface GuestPayload {
   eventId: string;
@@ -98,6 +98,17 @@ async function requireUser(request: Request, env: Env): Promise<{ id: string; to
   const user = await result.json() as { id?: string };
   if (!user.id || !UUID.test(user.id)) throw new HttpError(401, 'Identitas sesi tidak valid.');
   return { id: user.id.toLowerCase(), token };
+}
+
+async function requirePlatformAdmin(request: Request, env: Env): Promise<{ id: string; token: string }> {
+  const user = await requireUser(request, env);
+  const result = await supabaseRest(env, `/profiles?id=eq.${user.id}&select=account_status,is_platform_admin&limit=1`);
+  if (!result.ok) throw new HttpError(502, 'Hak admin belum dapat diverifikasi.');
+  const rows = await result.json() as Array<{ account_status: string; is_platform_admin: boolean }>;
+  if (rows[0]?.account_status !== 'active' || rows[0]?.is_platform_admin !== true) {
+    throw new HttpError(403, 'Hanya Super Admin aktif yang dapat menjalankan tindakan ini.');
+  }
+  return user;
 }
 
 async function isActiveOwner(env: Env, ownerId: string): Promise<boolean> {
@@ -419,6 +430,41 @@ async function deleteMedia(request: Request, env: Env): Promise<Response> {
   return respond(request, env, 200, { ok: true });
 }
 
+async function deletePlatformEvent(request: Request, env: Env, eventId: string): Promise<Response> {
+  const admin = await requirePlatformAdmin(request, env);
+  if (!UUID.test(eventId)) return respond(request, env, 400, { error: 'ID acara tidak valid.' });
+  eventId = eventId.toLowerCase();
+  const limited = await mediaRateLimit(request, env, `admin-event-delete:${admin.id}`, 20);
+  if (limited) return limited;
+  const eventResult = await supabaseRest(env, `/events?id=eq.${eventId}&select=id,owner_id&limit=1`);
+  if (!eventResult.ok) return respond(request, env, 502, { error: 'Acara belum dapat diverifikasi.' });
+  const events = await eventResult.json() as Array<{ id: string; owner_id: string }>;
+  const event = events[0];
+  if (!event) return respond(request, env, 404, { error: 'Acara tidak ditemukan.' });
+
+  try {
+    // Never remove the database row before every media prefix is verified empty.
+    await emptyR2Prefix(env, eventMediaPrefix(event.owner_id, eventId));
+    await emptyLegacySupabaseEventMedia(env, eventId);
+  } catch {
+    return respond(request, env, 502, { error: 'Media acara belum dapat dibersihkan. Data acara tetap tersimpan; silakan coba lagi.' });
+  }
+
+  const deletion = await supabaseAsUser(env, admin.token, '/rest/v1/rpc/delete_platform_event', {
+    method: 'POST', body: JSON.stringify({ p_event_id: eventId }),
+  });
+  if (!deletion.ok) return respond(request, env, 502, { error: 'Media sudah bersih, tetapi penghapusan database belum selesai. Silakan coba lagi.' });
+  return respond(request, env, 200, { ok: true, eventId });
+}
+
+async function runPlatformPurge(request: Request, env: Env): Promise<Response> {
+  const admin = await requirePlatformAdmin(request, env);
+  const limited = await mediaRateLimit(request, env, `admin-purge:${admin.id}`, 10);
+  if (limited) return limited;
+  const summary = await purgeDueAccounts(env, 10);
+  return respond(request, env, 200, { ok: true, summary });
+}
+
 interface ErrorReportInput {
   fingerprint: string;
   errorName: string;
@@ -586,6 +632,9 @@ export default {
       if (eventMatch && request.method === 'GET') return await getPublicEvent(request, env, eventMatch[1]);
       if (url.pathname === '/api/public/guests' && request.method === 'POST') return await postPublicGuest(request, env);
       if (url.pathname === '/api/sync/guests' && request.method === 'POST') return await postStaffGuest(request, env);
+      const platformEventMatch = url.pathname.match(/^\/api\/platform\/events\/([0-9a-f-]+)$/i);
+      if (platformEventMatch && request.method === 'DELETE') return await deletePlatformEvent(request, env, platformEventMatch[1]);
+      if (url.pathname === '/api/platform/purge' && request.method === 'POST') return await runPlatformPurge(request, env);
       if (url.pathname.startsWith('/api/public/media/') && request.method === 'GET') return await getPublicMedia(request, env, decodeURIComponent(url.pathname.slice('/api/public/media/'.length)));
       if (url.pathname.startsWith('/api/media/') && request.method === 'GET') return await getPrivateMedia(request, env, decodeURIComponent(url.pathname.slice('/api/media/'.length)));
       const uploadMatch = url.pathname.match(/^\/api\/media\/events\/([0-9a-f-]+)\/(cover|profiles\/[0-9a-f-]+)$/i);

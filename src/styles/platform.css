@@ -226,3 +226,25 @@
   .admin-settings-list > div { flex-wrap: wrap; }
   .admin-settings-list > div > .button { margin-left: 52px; }
 }
+
+.admin-row-actions { display: flex; align-items: center; gap: 8px; min-width: 118px; }
+.admin-delete-button { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 11px; color: #b42335; background: #fff5f5; border: 1px solid #efc4ca; border-radius: 8px; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.admin-delete-button:hover:not(:disabled) { color: #8f1727; background: #ffe9ec; border-color: #df9da8; }
+.admin-delete-button:disabled { opacity: .42; cursor: not-allowed; }
+.platform-events-panel { overflow: hidden; }
+.platform-event-name { display: flex; align-items: center; gap: 10px; min-width: 240px; }
+.platform-event-name > svg { flex: 0 0 auto; color: #7c3aed; }
+.platform-event-name strong, .platform-event-name small { display: block; }
+.platform-event-name strong { color: #29354a; font-size: 11px; }
+.platform-event-name small { margin-top: 4px; color: #8290a5; font-size: 9px; }
+.admin-deletion-warning { display: flex; align-items: flex-start; gap: 12px; padding: 15px; color: #b42335; background: #fff5f5; border: 1px solid #efc4ca; border-radius: 12px; }
+.admin-deletion-warning > svg { flex: 0 0 auto; margin-top: 1px; }
+.admin-deletion-warning strong { display: block; color: #8f1727; font-size: 12px; }
+.admin-deletion-warning p { margin-top: 6px; color: #8e4b55; font-size: 11px; line-height: 1.65; }
+.admin-empty-row { min-height: 120px; display: flex; align-items: center; justify-content: center; gap: 9px; padding: 24px; color: #758297; font-size: 12px; }
+@media (max-width: 640px) {
+  .platform-event-table { min-width: 720px; }
+  .admin-row-actions { min-width: 116px; }
+  .admin-delete-button { min-height: 42px; }
+  .admin-deletion-warning { padding: 13px; }
+}

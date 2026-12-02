@@ -69,6 +69,20 @@ async function listLegacyFiles(env: Env, prefix: string): Promise<string[]> {
   }
 }
 
+export async function emptyLegacySupabaseEventMedia(env: Env, eventId: string): Promise<number> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId)) throw new Error('INVALID_EVENT_UUID');
+  const keys = await listLegacyFiles(env, `${eventId}/`);
+  for (let index = 0; index < keys.length; index += 1000) {
+    const remove = await serviceRequest(env, '/storage/v1/object/event-media', {
+      method: 'DELETE', body: JSON.stringify({ prefixes: keys.slice(index, index + 1000) }),
+    });
+    if (!remove.ok) throw new Error('LEGACY_STORAGE_DELETE_FAILED');
+  }
+  const remaining = await listLegacyFiles(env, `${eventId}/`);
+  if (remaining.length) throw new Error('LEGACY_STORAGE_VERIFICATION_FAILED');
+  return keys.length;
+}
+
 /** Remove files created by the former Supabase Storage integration as well. */
 export async function emptyLegacySupabaseMedia(env: Env, ownerId: string): Promise<number> {
   let deleted = 0;
@@ -77,18 +91,7 @@ export async function emptyLegacySupabaseMedia(env: Env, ownerId: string): Promi
     const response = await serviceRequest(env, `/rest/v1/events?owner_id=eq.${ownerId}&select=id&order=id.asc&limit=1000&offset=${offset}`);
     if (!response.ok) throw new Error('LEGACY_EVENT_LIST_FAILED');
     const events = await response.json() as Array<{ id: string }>;
-    for (const event of events) {
-      const keys = await listLegacyFiles(env, `${event.id}/`);
-      for (let index = 0; index < keys.length; index += 1000) {
-        const remove = await serviceRequest(env, '/storage/v1/object/event-media', {
-          method: 'DELETE', body: JSON.stringify({ prefixes: keys.slice(index, index + 1000) }),
-        });
-        if (!remove.ok) throw new Error('LEGACY_STORAGE_DELETE_FAILED');
-      }
-      deleted += keys.length;
-      const remaining = await listLegacyFiles(env, `${event.id}/`);
-      if (remaining.length) throw new Error('LEGACY_STORAGE_VERIFICATION_FAILED');
-    }
+    for (const event of events) deleted += await emptyLegacySupabaseEventMedia(env, event.id);
     if (events.length < 1000) return deleted;
     offset += events.length;
   }
