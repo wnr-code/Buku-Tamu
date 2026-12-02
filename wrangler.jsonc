@@ -33,12 +33,6 @@
     "GITHUB_ISSUE_OWNER": "wnr-code",
     "GITHUB_ISSUE_REPO": "Buku-Tamu"
   },
-  "previews": {
-    "vars": {
-      "GITHUB_ISSUE_OWNER": "wnr-code",
-      "GITHUB_ISSUE_REPO": "Buku-Tamu"
-    }
-  },
   "observability": {
     "enabled": false,
     "logs": {
