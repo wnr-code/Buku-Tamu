@@ -26,7 +26,8 @@ Route penting:
 | `/app/reports` | Rekap entri vs orang hadir |
 | `/app/themes` | 15 tema (4 Free + 11 Premium), empat preview, filter, dan apply per acara |
 | `/app/team` | Undangan dan izin petugas per acara |
-| `/platform` | Portal Super Admin terpisah |
+| `/platform/access` | Gerbang admin terpisah; satu-satunya jalan masuk preview admin demo |
+| `/platform` | Control Center Super Admin; pengguna biasa ditolak, termasuk dalam mode demo |
 | `/e/nadia-bima` | Contoh halaman publik tamu |
 | `/login` | Login/registrasi/pemulihan |
 

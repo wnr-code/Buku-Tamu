@@ -4,6 +4,7 @@ import { DEMO_EVENTS, DEMO_GUESTS, DEMO_STAFF, DEMO_USER } from '../lib/demo-dat
 import { deleteMediaOnWorker, resolveEventMedia, uploadMediaToR2 } from '../lib/media';
 import { getNativePersistenceStatus, initializeNativePersistence, persistNativeSnapshotNow, scheduleNativeSnapshot } from '../lib/native-sqlite';
 import { canCreateEvents, deriveEventPermissions, type EventPermissions } from '../lib/permissions';
+import { stopPlatformPreview } from '../lib/platform-access';
 import { DEFAULT_FEATURE_FLAGS, FREE_ENTITLEMENT, normalizeEntitlement, normalizeFeatureFlags, parseCachedEntitlement, type Entitlement, type FeatureFlags } from '../lib/entitlement';
 import { canApplyTheme, getDefaultTheme, getTheme, resolveEventTheme } from '../lib/themes';
 import { isSupabaseConfigured, mapGuestRow, pushOutboxItem, supabase } from '../lib/supabase';
@@ -621,6 +622,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     if (isDemo) {
+      stopPlatformPreview();
       sessionStorage.setItem('demo.logged-out', '1');
       setUser(null);
       return;
@@ -638,6 +640,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [isDemo]);
 
   const loginDemo = useCallback(() => {
+    stopPlatformPreview();
     sessionStorage.removeItem('demo.logged-out');
     userRef.current = DEMO_USER;
     setUser(DEMO_USER);

@@ -27,6 +27,10 @@ try {
   const dashboardText = await page.$eval('body', (body) => body.innerText);
   assert(dashboardText.includes('Pernikahan Nadia & Bima') && dashboardText.includes('Total entri tamu'), 'Dashboard demo renders');
   await page.screenshot({ path: '.cache/browser-check/dashboard.png', fullPage: true });
+  await page.click('.sidebar-user');
+  await page.waitForSelector('.user-menu');
+  assert(await page.$('.user-menu a[href="/platform"]') === null, 'User menu has no Super Admin entry');
+  await page.click('.sidebar-user');
 
   await page.click('.topbar-add');
   await page.waitForSelector('.modal form');
@@ -91,12 +95,27 @@ try {
   assert((await page.$eval('.guest-book-panel', (panel) => panel.innerText)).includes('Tamu Uji Browser'), 'Theme changes preserve guest records');
 
   await page.goto(`${base}/platform`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.platform-access__card', { timeout: 20000 });
+  assert(await page.evaluate(() => location.pathname === '/platform/access' && !document.querySelector('.admin-kpis')), 'Ordinary demo user cannot open Super Admin directly');
+  await page.screenshot({ path: '.cache/browser-check/platform-access.png', fullPage: true });
+  await page.click('.platform-access__primary');
   await page.waitForSelector('.admin-kpis', { timeout: 20000 });
-  assert((await page.$eval('body', (body) => body.innerText)).includes('DATA DEMO'), 'Separate Super Admin demo portal');
+  assert((await page.$eval('body', (body) => body.innerText)).includes('DATA DEMO') && (await page.$eval('body', (body) => body.innerText)).includes('CONTROL CENTER'), 'Separate Super Admin demo portal');
   await page.screenshot({ path: '.cache/browser-check/platform.png', fullPage: true });
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
+  await sleep(400);
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Mobile Super Admin has no horizontal page overflow');
+  await page.screenshot({ path: '.cache/browser-check/platform-mobile.png', fullPage: true });
+  await page.setViewport({ width: 1440, height: 1000, deviceScaleFactor: 1 });
+  await page.goto(`${base}/app`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.admin-kpis', { timeout: 20000 });
+  assert(await page.evaluate(() => location.pathname === '/platform'), 'Active admin preview locks the user workspace');
   await page.evaluate(() => Array.from(document.querySelectorAll('.platform-sidebar nav button')).find((button) => button.textContent.includes('Error & issue'))?.click());
   await page.waitForSelector('.admin-error-card');
   assert((await page.$eval('.admin-error-card', (card) => card.innerText)).includes('GitHub: belum dikonfigurasi'), 'Developer portal reports GitHub status honestly');
+  await page.click('.platform-exit');
+  await page.waitForSelector('.stats-grid', { timeout: 20000 });
+  assert(await page.evaluate(() => location.pathname === '/app' && sessionStorage.getItem('demo.platform-admin-preview') === null), 'Exiting admin preview restores the user workspace');
 
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
   await page.goto(`${base}/app`, { waitUntil: 'domcontentloaded' });

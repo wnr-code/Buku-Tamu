@@ -44,6 +44,7 @@ RLS dan security-definer helpers mengevaluasi akses di server. Filter frontend t
 
 - `/app` dilindungi sesi. Pemilik/petugas memperoleh acara sesuai RLS; izin catat/edit/hapus/ekspor diturunkan per acara, termasuk saat satu akun menjadi owner pada satu acara dan petugas pada acara lain.
 - `/platform` memerlukan `profiles.is_platform_admin` pada mode online. Ringkasan/pengguna dimuat lewat RPC yang memeriksa ulang admin. Akun Super Admin produksi diarahkan keluar dari `/app`, dan inisialisasi portal tidak memuat bulk data tenant ke cache workspace.
+- Mode demo tidak lagi memberi role admin kepada pengguna biasa. Tidak ada tautan admin pada menu pengguna. Preview admin hanya dapat dimulai eksplisit melalui `/platform/access`; selama preview aktif `/app` tidak dapat dibuka sampai pengguna memilih **Keluar preview admin**. Login/logout pengguna demo membersihkan sesi preview tersebut. Semua data preview tetap contoh dan tidak membuktikan hak admin server.
 - `/e/:slug` tidak memerlukan akun dan hanya menerima metadata acara yang disanitasi Worker.
 - Tidak ada fitur impersonasi pelanggan pada portal admin.
 - Mode demo boleh memperlihatkan seluruh tampilan, tetapi diberi label demo dan tidak menjadi bukti otorisasi server.
