@@ -7,6 +7,13 @@ export interface Env {
   GITHUB_ISSUE_TOKEN?: string;
   GITHUB_ISSUE_OWNER?: string;
   GITHUB_ISSUE_REPO?: string;
+  TRAKTEER_WEBHOOK_TOKEN?: string;
+  XENDIT_SECRET_KEY?: string;
+  XENDIT_WEBHOOK_TOKEN?: string;
+  MIDTRANS_SERVER_KEY?: string;
+  MIDTRANS_SIGNATURE_SECRET_KEY?: string;
+  GOOGLE_PLAY_PACKAGE_NAME?: string;
+  GOOGLE_PLAY_SERVICE_ACCOUNT_JSON?: string;
   RATE_LIMIT: KVNamespace;
   APP_CONFIG: KVNamespace;
   BukuTamu: R2Bucket;

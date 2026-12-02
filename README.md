@@ -2,7 +2,7 @@
 
 **Buku Tamu Digital — Universal Guestbook.** Platform multi-tenant untuk acara, kantor desa, sekolah, pesantren, perusahaan, hotel, petugas, dan pengunjung—melalui **Web/PWA** dan satu aplikasi **Android** publik. Mobile-first, formulir adaptif, tanpa login untuk pengunjung, dan antrean offline.
 
-> **Status:** fondasi produk dan mode pratinjau lokal. Belum dinyatakan siap produksi, aman untuk rilis, offline-ready di semua target, atau siap Google Play. Lihat [laporan pengujian](docs/PENGUJIAN.md).
+> **Status:** fondasi produk dan mode pratinjau lokal. Versi `1.1.0` menambahkan kuota dua acara Free yang divalidasi database, konfigurasi pembayaran fail-closed, serta perbaikan tipografi/Android. Belum dinyatakan siap produksi, siap Google Play, multilingual penuh, Nearby-ready, atau memiliki modul VIP/seating/souvenir/doorprize. Lihat [matriks spesifikasi](docs/SPESIFIKASI-FINAL.md) dan [laporan pengujian](docs/PENGUJIAN.md).
 
 ## Menjalankan pratinjau
 
@@ -43,7 +43,8 @@ Form pengunjung menampilkan satu kolom, petunjuk dan contoh pada setiap pertanya
 - **SQLite native Android** — salinan pemulihan cache/outbox melalui `@capacitor-community/sqlite`; bukan label untuk IndexedDB.
 - **Supabase PostgreSQL/Auth/RLS** — sumber kebenaran online; migrasi tersedia di `supabase/migrations`.
 - **Cloudflare Worker + KV + R2** — sinkronisasi, public API, rate limit/config, media pada bucket `cloud/bukutamu/`, diagnostik/error issue opsional, dan lifecycle purge; tanpa service-role/GitHub key di frontend.
-- **Tema & entitlement backend** — 15 tema presentasi, Free/Pro/Premium, grant satu kali untuk masa depan, feature flags, fallback offline, tanpa payment integration.
+- **Tema & entitlement backend** — 15 tema presentasi, Free/Pro/Premium, grant admin, feature flags, fallback offline. Free dibatasi dua acara melalui RPC transaksional, bukan hanya tombol UI.
+- **Konfigurasi pembayaran fail-closed** — panel Super Admin dan webhook Trakteer terverifikasi/deduplikasi tanpa menyimpan PII; belum ada checkout atau grant otomatis. Xendit/Midtrans/Play Billing belum dapat diaktifkan. Lihat [panduan pembayaran](docs/PEMBAYARAN.md).
 - **Capacitor Android** — satu `applicationId`: `id.bukutamu.app`.
 - **Vitest + fake-indexeddb** — unit test validasi, statistik, CSV, dan outbox.
 
@@ -93,7 +94,9 @@ Ikuti:
 5. [Backup dan pemulihan](docs/BACKUP-PEMULIHAN.md)
 6. [Tema, entitlement, feature flags, dan error reporting](docs/TEMA-ENTITLEMENT.md)
 7. [Status pengujian PASS / FAIL / NOT TESTED](docs/PENGUJIAN.md)
-8. [Checklist publikasi](docs/PUBLIKASI.md)
+8. [Konfigurasi pembayaran dan sumber resmi](docs/PEMBAYARAN.md)
+9. [Matriks spesifikasi final dan gap](docs/SPESIFIKASI-FINAL.md)
+10. [Checklist publikasi](docs/PUBLIKASI.md)
 
 ## Struktur
 

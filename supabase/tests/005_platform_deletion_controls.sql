@@ -23,8 +23,7 @@ select throws_ok('select public.delete_platform_event(''90000000-0000-0000-0000-
 select throws_ok('select public.schedule_platform_account_purge(''90000000-0000-0000-0000-000000000009'')', 'P0001', 'NOT_AUTHORIZED', 'Regular user cannot schedule account purge');
 
 select tests.authenticate_as('deletion_owner');
-insert into public.events(id, name, event_type, starts_at, public_slug)
-values ('90000000-0000-0000-0000-000000000001', 'Acara Hapus Admin', 'Lainnya', now(), 'acara-hapus-admin');
+select public.create_owned_event('90000000-0000-0000-0000-000000000001', 'Acara Hapus Admin', 'Lainnya', 'Penyelenggara', now(), '', '', 'acara-hapus-admin', true, 'clean-ivory');
 insert into public.guests(id, event_id, idempotency_key, guest_name, attendee_count, input_method, created_by)
 values ('90000000-0000-0000-0000-000000000002', '90000000-0000-0000-0000-000000000001',
   '90000000-0000-0000-0000-000000000003', 'Tamu Hapus', 1, 'staff', auth.uid());

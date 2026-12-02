@@ -22,6 +22,14 @@ describe('server entitlement normalization', () => {
     expect(parseCachedEntitlement(value, now + 8 * 86_400_000)?.premium).toBe(false);
   });
 
+  it('enforces two Free events and only accepts unlimited paid quota from a null server value', () => {
+    expect(normalizeEntitlement({ plan: 'free', premium: false, status: 'active', eventLimit: 2 })).toMatchObject({ eventLimit: 2, planName: 'Free' });
+    expect(normalizeEntitlement({ plan: 'pro', premium: false, status: 'active', eventLimit: null })).toMatchObject({ eventLimit: null, planName: 'Pro', premium: false });
+    expect(normalizeEntitlement({ plan: 'premium', premium: true, status: 'active', eventLimit: null })).toMatchObject({ eventLimit: null, planName: 'Pro / Premium' });
+    expect(normalizeEntitlement({ plan: 'premium', premium: true, status: 'cancelled', eventLimit: null })).toMatchObject({ eventLimit: 2, planName: 'Free' });
+    expect(normalizeEntitlement({ plan: 'free', premium: false, status: 'active', eventLimit: 999999999 }).eventLimit).toBe(10000);
+  });
+
   it('fails closed for malformed cache and defaults missing feature flags safely', () => {
     expect(parseCachedEntitlement('{broken', now)).toBeNull();
     expect(normalizeFeatureFlags({ theme_gallery: false, premium_themes: 'yes' })).toMatchObject({ theme_gallery: false, premium_themes: true });

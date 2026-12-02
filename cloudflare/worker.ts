@@ -1,6 +1,7 @@
 import { getRuntimeConfig, type Env } from './env';
 import { createMediaKey, eventMediaPrefix, MAX_MEDIA_BYTES, mediaExtension, parseMediaKey, validateImageBytes } from './media-security';
 import { emptyLegacySupabaseEventMedia, emptyR2Prefix, purgeDueAccounts } from './purge';
+import { parseTrakteerReceipt, paymentProviderRuntime, readBoundedRequestText, verifyWebhookToken, type PaymentProvider } from './payments';
 
 interface GuestPayload {
   eventId: string;
@@ -583,6 +584,77 @@ async function syncGithubIssue(env: Env, report: Record<string, unknown>): Promi
   }
 }
 
+interface PaymentProviderRow {
+  provider: PaymentProvider;
+  enabled: boolean;
+  public_config: Record<string, unknown>;
+  updated_at: string;
+}
+
+async function getPaymentProviders(request: Request, env: Env): Promise<Response> {
+  await requirePlatformAdmin(request, env);
+  const [settingsResult, receiptsResult] = await Promise.all([
+    supabaseRest(env, '/payment_provider_settings?select=provider,enabled,public_config,updated_at&order=provider.asc'),
+    supabaseRest(env, '/payment_webhook_events?select=provider,external_id,status,detail,received_at,processed_at&order=received_at.desc&limit=30'),
+  ]);
+  if (!settingsResult.ok || !receiptsResult.ok) throw new HttpError(502, 'Konfigurasi pembayaran belum dapat dimuat.');
+  const settings = await settingsResult.json() as PaymentProviderRow[];
+  const runtime = paymentProviderRuntime(env);
+  return respond(request, env, 200, {
+    providers: settings.map((setting) => ({ ...setting, public_config: setting.public_config, serverConfigured: runtime[setting.provider]?.configured === true, checkoutImplemented: runtime[setting.provider]?.checkoutImplemented === true, operational: setting.enabled && runtime[setting.provider]?.configured === true && (setting.provider === 'trakteer' || runtime[setting.provider]?.checkoutImplemented === true) })),
+    receipts: await receiptsResult.json(),
+  });
+}
+
+async function setPaymentProvider(request: Request, env: Env): Promise<Response> {
+  const admin = await requirePlatformAdmin(request, env);
+  const length = Number(request.headers.get('Content-Length') || 0);
+  if (length > 10_000) throw new HttpError(413, 'Konfigurasi terlalu besar.');
+  let body: { provider?: PaymentProvider; enabled?: boolean; publicConfig?: Record<string, unknown> };
+  try { body = await request.json() as typeof body; } catch { throw new HttpError(400, 'Konfigurasi tidak valid.'); }
+  if (!body || !['trakteer', 'xendit', 'midtrans', 'google_play'].includes(body.provider || '') || typeof body.enabled !== 'boolean' || !body.publicConfig || typeof body.publicConfig !== 'object' || Array.isArray(body.publicConfig)) throw new HttpError(400, 'Konfigurasi tidak valid.');
+  const provider = body.provider as PaymentProvider;
+  const allowedKeys = ['profileUrl', 'note'];
+  if (Object.keys(body.publicConfig).some((key) => !allowedKeys.includes(key)) || Object.values(body.publicConfig).some((value) => typeof value !== 'string' || value.length > 1000)) throw new HttpError(400, 'Hanya URL profil dan catatan publik yang dapat disimpan. Secret wajib melalui Cloudflare.');
+  if (body.enabled && provider !== 'trakteer') throw new HttpError(409, 'Checkout provider ini belum diimplementasikan; status aktif tidak diizinkan.');
+  const runtime = paymentProviderRuntime(env)[provider];
+  if (body.enabled && !runtime.configured) throw new HttpError(409, 'Secret server belum lengkap. Provider tetap nonaktif.');
+  const result = await supabaseAsUser(env, admin.token, '/rest/v1/rpc/set_payment_provider_setting', {
+    method: 'POST', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ p_provider: body.provider, p_enabled: body.enabled, p_public_config: body.publicConfig }),
+  });
+  if (!result.ok) throw new HttpError(502, 'Konfigurasi ditolak database dan tidak dianggap tersimpan.');
+  return getPaymentProviders(request, env);
+}
+
+async function postTrakteerWebhook(request: Request, env: Env): Promise<Response> {
+  if (!env.RATE_LIMIT) throw new HttpError(503, 'Penerimaan webhook belum dikonfigurasi.');
+  const limited = await checkRateLimit(env, `payment:trakteer:${request.headers.get('CF-Connecting-IP') || 'unknown'}`, 60, 60);
+  if (!limited.allowed) throw new HttpError(429, 'Terlalu banyak webhook.');
+  const receivedToken = request.headers.get('X-Webhook-Token') || '';
+  if (!await verifyWebhookToken(receivedToken, env.TRAKTEER_WEBHOOK_TOKEN)) throw new HttpError(401, 'Webhook tidak diizinkan.');
+  let raw: string;
+  try { raw = await readBoundedRequestText(request); } catch { throw new HttpError(413, 'Payload webhook terlalu besar.'); }
+  const enabledResult = await supabaseRest(env, '/payment_provider_settings?provider=eq.trakteer&select=enabled&limit=1');
+  const enabledRows = enabledResult.ok ? await enabledResult.json() as Array<{ enabled: boolean }> : [];
+  if (enabledRows[0]?.enabled !== true) throw new HttpError(409, 'Integrasi Trakteer sedang nonaktif.');
+  const receipt = await parseTrakteerReceipt(raw);
+  if (!receipt) throw new HttpError(400, 'Receipt webhook tidak valid.');
+  const inserted = await supabaseRest(env, '/payment_webhook_events?on_conflict=provider,external_id', {
+    method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
+    body: JSON.stringify({ provider: 'trakteer', external_id: receipt.transactionId, payload_sha256: receipt.payloadHash, status: 'review_required', detail: 'Token valid; pembayaran menunggu pencocokan order. Tidak ada entitlement otomatis.', processed_at: new Date().toISOString() }),
+  });
+  if (!inserted.ok) throw new HttpError(502, 'Receipt belum dapat disimpan; pengirim dapat mencoba kembali.');
+  const rows = await inserted.json() as Array<{ id: string }>;
+  if (!rows.length) {
+    const existing = await supabaseRest(env, `/payment_webhook_events?provider=eq.trakteer&external_id=eq.${encodeURIComponent(receipt.transactionId)}&select=payload_sha256&limit=1`);
+    const hashes = existing.ok ? await existing.json() as Array<{ payload_sha256: string }> : [];
+    if (hashes[0]?.payload_sha256 !== receipt.payloadHash) throw new HttpError(409, 'ID receipt sudah digunakan untuk payload berbeda.');
+    return respond(request, env, 200, { ok: true, duplicate: true, entitlementGranted: false });
+  }
+  return respond(request, env, 202, { ok: true, duplicate: false, status: 'review_required', entitlementGranted: false });
+}
+
 async function postErrorReport(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   if (!env.RATE_LIMIT || !env.SUPABASE_SERVICE_ROLE_KEY) return respond(request, env, 503, { error: 'Pelaporan belum dikonfigurasi.' });
   const limited = await checkRateLimit(env, `errors:${request.headers.get('CF-Connecting-IP') || 'unknown'}`, 30, 60);
@@ -628,6 +700,9 @@ export default {
         reporting: { web: true, android: Boolean(env.ERROR_REPORTER_SECRET), github: githubConfiguration(env) },
       });
       if (url.pathname === '/api/errors' && request.method === 'POST') return await postErrorReport(request, env, ctx);
+      if (url.pathname === '/api/webhooks/trakteer' && request.method === 'POST') return await postTrakteerWebhook(request, env);
+      if (url.pathname === '/api/platform/payments' && request.method === 'GET') return await getPaymentProviders(request, env);
+      if (url.pathname === '/api/platform/payments' && request.method === 'PUT') return await setPaymentProvider(request, env);
       const eventMatch = url.pathname.match(/^\/api\/public\/events\/([a-z0-9-]+)$/);
       if (eventMatch && request.method === 'GET') return await getPublicEvent(request, env, eventMatch[1]);
       if (url.pathname === '/api/public/guests' && request.method === 'POST') return await postPublicGuest(request, env);

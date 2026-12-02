@@ -1,7 +1,11 @@
 package id.bukutamu.app;
 
 import android.content.pm.PackageInfo;
+import android.graphics.Color;
 import android.os.Bundle;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -10,6 +14,20 @@ public class MainActivity extends BridgeActivity {
         installCrashCapture();
         registerPlugin(NativeErrorReporterPlugin.class);
         super.onCreate(savedInstanceState);
+        configureSecureReadableWebView();
+    }
+
+    private void configureSecureReadableWebView() {
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
+        getWindow().setStatusBarColor(Color.parseColor("#173F35"));
+        getWindow().setNavigationBarColor(Color.WHITE);
+        WindowInsetsControllerCompat insets = new WindowInsetsControllerCompat(getWindow(), getWindow().getDecorView());
+        insets.setAppearanceLightStatusBars(false);
+        insets.setAppearanceLightNavigationBars(true);
+        WebSettings settings = getBridge().getWebView().getSettings();
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setMediaPlaybackRequiresUserGesture(true);
+        // Do not force textZoom: Android system font accessibility remains effective.
     }
 
     private void installCrashCapture() {

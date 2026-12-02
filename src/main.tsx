@@ -16,6 +16,8 @@ import './styles/public.css';
 import './styles/platform.css';
 import './styles/themes.css';
 import './styles/reporting.css';
+import './styles/payments.css';
+import './styles/accessibility.css';
 
 document.documentElement.dataset.appPlatform = Capacitor.isNativePlatform() ? Capacitor.getPlatform() : 'web';
 initializeErrorReporting();
