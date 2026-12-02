@@ -1,10 +1,19 @@
+import { Capacitor } from '@capacitor/core';
 import { createClient } from '@supabase/supabase-js';
 import type { GuestEntry, OutboxItem, PublicEventPayload } from '../types';
+import { resolveRuntimeConfig } from './runtime-config';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
-export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
-export const publicApiUrl = (import.meta.env.VITE_PUBLIC_API_URL || '').replace(/\/$/, '');
+const runtime = resolveRuntimeConfig({
+  mode: import.meta.env.VITE_APP_MODE,
+  nativeAndroid: Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android',
+  supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
+  supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+  publicApiUrl: import.meta.env.VITE_PUBLIC_API_URL,
+});
+const supabaseUrl = runtime.supabaseUrl;
+const supabaseAnonKey = runtime.supabaseAnonKey;
+export const isSupabaseConfigured = runtime.isSupabaseConfigured;
+export const publicApiUrl = runtime.publicApiUrl;
 
 export const supabase = supabaseUrl && supabaseAnonKey
   ? createClient(supabaseUrl, supabaseAnonKey, {

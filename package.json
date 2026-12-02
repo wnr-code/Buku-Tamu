@@ -11,6 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:browser": "node tests/browser/smoke.mjs",
+    "test:production": "node tests/browser/production-readonly.mjs",
+    "test:android-apk": "node tests/android-apk-assets.mjs",
     "android:sync": "npm run build && cap sync android",
     "android:open": "cap open android",
     "android:build": "cd android && ./gradlew assembleDebug",

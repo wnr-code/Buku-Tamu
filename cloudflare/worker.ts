@@ -29,7 +29,7 @@ class HttpError extends Error {
 function allowedOrigin(request: Request, env: Env): string | null {
   const origin = request.headers.get('Origin');
   if (!origin) return null;
-  if (origin === new URL(request.url).origin) return origin;
+  if (origin === new URL(request.url).origin || origin === 'https://localhost') return origin;
   const allowed = (env.ALLOWED_ORIGINS || 'http://localhost:5173').split(',').map((value) => value.trim());
   return allowed.includes(origin) ? origin : null;
 }
@@ -477,21 +477,6 @@ interface ErrorReportInput {
   appVersion: string;
 }
 
-async function authorizedReporter(request: Request, env: Env): Promise<boolean> {
-  const expected = env.ERROR_REPORTER_SECRET || '';
-  const header = request.headers.get('Authorization') || '';
-  const supplied = header.startsWith('ErrorReporter ') ? header.slice(14) : '';
-  if (expected.length < 32 || supplied.length < 32 || expected.length > 512 || supplied.length > 512) return false;
-  const [left, right] = await Promise.all([
-    crypto.subtle.digest('SHA-256', new TextEncoder().encode(expected)),
-    crypto.subtle.digest('SHA-256', new TextEncoder().encode(supplied)),
-  ]);
-  const a = new Uint8Array(left); const b = new Uint8Array(right);
-  let difference = 0;
-  for (let index = 0; index < a.length; index += 1) difference |= a[index] ^ b[index];
-  return difference === 0;
-}
-
 function diagnosticText(value: unknown, maxLength: number, required = false): string | null {
   if (typeof value !== 'string') return null;
   const clean = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
@@ -503,8 +488,8 @@ function diagnosticText(value: unknown, maxLength: number, required = false): st
 
 async function parseErrorReport(request: Request): Promise<ErrorReportInput | null> {
   if (!request.headers.get('Content-Type')?.toLowerCase().includes('application/json')) return null;
-  const raw = await request.text();
-  if (new TextEncoder().encode(raw).byteLength > 12_000) return null;
+  const raw = await readBoundedRequestText(request, 12_000);
+  if (!raw) return null;
   let input: Record<string, unknown>;
   try { input = JSON.parse(raw) as Record<string, unknown>; } catch { return null; }
   const errorName = diagnosticText(input.errorName, 120, true);
@@ -659,10 +644,17 @@ async function postErrorReport(request: Request, env: Env, ctx: ExecutionContext
   if (!env.RATE_LIMIT || !env.SUPABASE_SERVICE_ROLE_KEY) return respond(request, env, 503, { error: 'Pelaporan belum dikonfigurasi.' });
   const limited = await checkRateLimit(env, `errors:${request.headers.get('CF-Connecting-IP') || 'unknown'}`, 30, 60);
   if (!limited.allowed) return respond(request, env, 429, { error: 'Batas pelaporan tercapai.' }, { 'Retry-After': String(limited.retryAfter) });
-  const report = await parseErrorReport(request);
+  let report: ErrorReportInput | null;
+  try { report = await parseErrorReport(request); }
+  catch (error) {
+    if (error instanceof RangeError) return respond(request, env, 413, { error: 'Laporan terlalu besar.' });
+    throw error;
+  }
   if (!report) return respond(request, env, 400, { error: 'Laporan tidak valid.' });
   if (report.platform === 'android') {
-    if (!await authorizedReporter(request, env)) return respond(request, env, 401, { error: 'Reporter Android tidak diizinkan.' });
+    // Capacitor's HTTPS WebView origin is not a secret and is never treated as
+    // authentication. This endpoint only accepts bounded, sanitized diagnostics.
+    if (request.headers.get('Origin') !== 'https://localhost') return respond(request, env, 403, { error: 'Origin Android tidak diizinkan.' });
   } else if (!allowedOrigin(request, env)) {
     return respond(request, env, 403, { error: 'Origin pelapor tidak diizinkan.' });
   }
@@ -697,7 +689,7 @@ export default {
       if (url.pathname === '/api/health' && request.method === 'GET') return respond(request, env, 200, {
         ok: Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY && env.RATE_LIMIT && env.APP_CONFIG && env.BukuTamu),
         bindings: { rateLimit: Boolean(env.RATE_LIMIT), config: Boolean(env.APP_CONFIG), r2: Boolean(env.BukuTamu) },
-        reporting: { web: true, android: Boolean(env.ERROR_REPORTER_SECRET), github: githubConfiguration(env) },
+        reporting: { web: true, android: true, github: githubConfiguration(env) },
       });
       if (url.pathname === '/api/errors' && request.method === 'POST') return await postErrorReport(request, env, ctx);
       if (url.pathname === '/api/webhooks/trakteer' && request.method === 'POST') return await postTrakteerWebhook(request, env);
