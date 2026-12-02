@@ -29,6 +29,10 @@ try {
   for (const slug of slugs) {
     const page = await browser.newPage();
     activePage = page;
+    // The first page can install the PWA service worker; bypass it for this
+    // network audit so every slug must fetch its current production API payload.
+    await page.setBypassServiceWorker(true);
+    await page.setCacheEnabled(false);
     await page.setRequestInterception(true);
     const writes = [];
     page.on('request', (request) => {
