@@ -8,6 +8,7 @@ Diperbarui untuk pekerjaan branch `arena/0fe48ef3-buku-tamu`, versi aplikasi `1.
 | --- | --- | --- |
 | Web/PWA + satu APK Android | ADA | Satu codebase React/Capacitor. APK `versionCode 2`, `1.1.0`; compile perangkat tetap melalui CI. |
 | Offline guest outbox + idempotency | ADA | IndexedDB/Dexie, salinan SQLite native, UUID replay, scoped account cleanup. Reconnect production dan process death perangkat masih NOT TESTED. |
+| Pagination tamu >5.000 baris | ADA PADA PR #21 / PRODUCTION DATASET BESAR NOT TESTED | Keyset `id` ascending, 1.000 baris/halaman; error/pagination tidak stabil menggagalkan refresh sebelum rekonsiliasi. Tujuh unit test termasuk 5.001 baris PASS. Incremental/delta sync belum ada. |
 | Registrasi service worker fail-safe | ADA PADA PR #21 / PRODUCTION NOT TESTED | Tidak membaca `registration.waiting`; listener menangani update cepat, instalasi pertama tidak reload, update reload sekali, dan rejection dilaporkan. Enam unit test + browser CI PASS; dua laporan production lama `0.1.0` belum terbukti hilang. |
 | Pemulihan outbox & persistent storage | ADA PADA PR #21 / PRODUCTION NOT TESTED | Ekspor JSON untuk antrean akses-dicabut, hapus dengan ekspor + HAPUS + validasi ulang, GC SYNCED tujuh hari, dan status/permintaan persistent storage fail-safe. Bukan backup atau auto-upload. |
 | Free maksimal dua acara | ADA / DATABASE & UI PRODUCTION | RPC `create_owned_event`, advisory lock per owner, direct insert dicabut, dan UI kuota sudah aktif. Event lama tidak dihapus. Aset kartu PR #20 aktif; sidebar entitlement diperbaiki pada PR #21 dan belum dideploy. |
@@ -33,8 +34,8 @@ Diperbarui untuk pekerjaan branch `arena/0fe48ef3-buku-tamu`, versi aplikasi `1.
 ## Hasil audit 2 Desember 2026
 
 - **PR #20 dimerge sebagai `8595b14`**; aset aktif membuktikan bundle ter-deploy, tetapi sesi production, pembayaran, dan deep health admin belum E2E.
-- **PR #21 pada `42043dc` belum dimerge/dideploy.** CI [`46904273674`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46904273674) PASS lengkap: 25 file/125 test, 59 browser assertion, Supabase/pgTAP, Android debug, dan APK parity. Tidak ada migrasi atau mutasi data production.
-- Cloudflare build `ace8991d-2d53-4d23-99a6-6067f063853a` tetap FAILURE tanpa log. Production smoke [`46897260670`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46897260670) terblokir 403 Managed Challenge.
+- **PR #21 belum dimerge/dideploy.** CI [`46909878896`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46909878896) PASS lengkap: 26 file/132 test, 59 browser assertion, Supabase/pgTAP, Android debug, dan APK parity. Tidak ada migrasi atau mutasi data production.
+- Cloudflare Workers Build PR #21 tetap FAILURE tanpa log yang dapat dibaca. Production smoke [`46897260670`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46897260670) terblokir 403 Managed Challenge.
 - `npm audit --omit=dev` 0 vulnerability; audit lengkap masih 10 temuan dev/build (4 moderate, 4 high, 2 critical). Tidak ada force major update yang diterapkan.
 - Migrasi production tetap `0001`–`0010`; Supabase saat diperiksa ACTIVE_HEALTHY. Ini bukan pengganti data-plane/device E2E.
 
