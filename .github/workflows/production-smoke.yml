@@ -44,8 +44,7 @@ jobs:
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 \
             http://127.0.0.1:4175/ > /dev/null
-          curl --fail --silent --show-error \
-            "http://127.0.0.1:4175/api/public/events/${PRODUCTION_PUBLIC_SLUGS%%,*}" > /dev/null
+          node --input-type=module -e "const slug=process.env.PRODUCTION_PUBLIC_SLUGS.split(',')[0]; const response=await fetch('http://127.0.0.1:4175/api/public/events/'+slug); const body=await response.text(); if(!response.ok){ const message=('Production API returned '+response.status+' for '+slug+': '+body).replace(/%/g,'%25').replace(/\r/g,'%0D').replace(/\n/g,'%0A'); console.error('::error::'+message); process.exit(1); }"
           npm run test:production
       - uses: actions/upload-artifact@v4
         if: always()
