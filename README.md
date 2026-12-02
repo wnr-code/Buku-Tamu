@@ -1,1 +1,118 @@
-# Buku-Tamu
+# BukuTamu
+
+Platform buku tamu digital multi-tenant untuk banyak pemilik acara, petugas, dan tamu—melalui **Web/PWA** dan satu aplikasi **Android** publik.
+
+> **Status:** fondasi produk dan mode pratinjau lokal. Belum dinyatakan siap produksi, aman untuk rilis, offline-ready di semua target, atau siap Google Play. Lihat [laporan pengujian](docs/PENGUJIAN.md).
+
+## Menjalankan pratinjau
+
+Persyaratan: Node.js 22+ dan npm.
+
+```bash
+npm ci
+cp .env.example .env
+npm run dev
+```
+
+Buka `http://localhost:5173`. Tanpa konfigurasi Supabase, aplikasi otomatis memakai **mode pratinjau lokal** dengan data contoh berlabel jelas. Perubahan disimpan di IndexedDB browser dan tidak dikirim ke server.
+
+Route penting:
+
+| Route | Tujuan |
+| --- | --- |
+| `/app` | Dashboard pemilik/petugas |
+| `/app/events` | Multi-acara dan pembuatan acara |
+| `/app/guests` | Pencarian, filter, edit, hapus, dan CSV |
+| `/app/reports` | Rekap entri vs orang hadir |
+| `/app/themes` | 15 tema (4 Free + 11 Premium), empat preview, filter, dan apply per acara |
+| `/app/team` | Undangan dan izin petugas per acara |
+| `/platform` | Portal Super Admin terpisah |
+| `/e/nadia-bima` | Contoh halaman publik tamu |
+| `/login` | Login/registrasi/pemulihan |
+
+Kredensial demo sudah terisi pada halaman login. Ini bukan autentikasi nyata.
+
+## Teknologi
+
+- **React 19, TypeScript, Vite** — satu codebase Web/PWA.
+- **Dexie/IndexedDB** — cache persisten Web/PWA, media Blob, outbox per akun/acara/perangkat.
+- **SQLite native Android** — salinan pemulihan cache/outbox melalui `@capacitor-community/sqlite`; bukan label untuk IndexedDB.
+- **Supabase PostgreSQL/Auth/RLS** — sumber kebenaran online; migrasi tersedia di `supabase/migrations`.
+- **Cloudflare Worker + KV + R2** — sinkronisasi, public API, rate limit/config, media pada bucket `cloud/bukutamu/`, diagnostik/error issue opsional, dan lifecycle purge; tanpa service-role/GitHub key di frontend.
+- **Tema & entitlement backend** — 15 tema presentasi, Free/Pro/Premium, grant satu kali untuk masa depan, feature flags, fallback offline, tanpa payment integration.
+- **Capacitor Android** — satu `applicationId`: `id.bukutamu.app`.
+- **Vitest + fake-indexeddb** — unit test validasi, statistik, CSV, dan outbox.
+
+Tidak ada Cloudflare D1 atau database utama kedua. Organisasi/tim lintas-acara sengaja belum ditambahkan sebelum aturan hak aksesnya jelas.
+
+## Pemeriksaan lokal
+
+```bash
+npm run lint          # ESLint
+npm test              # Unit test
+npm run worker:check  # TypeScript Cloudflare Worker
+npm run build         # TypeScript + Web/PWA production build
+npx cap sync android # Sinkronisasi Web build ke proyek Android
+
+# Opsional, dependency browser test terpisah:
+npm --prefix tests/browser ci
+npm run test:browser # memerlukan production preview pada port 4173
+```
+
+Build APK membutuhkan JDK 21 dan Android SDK:
+
+```bash
+npm run android:build
+# atau
+npm run android:open
+```
+
+## Konfigurasi mode online
+
+Isi hanya URL dan **anon/publishable key** pada environment frontend:
+
+```dotenv
+VITE_SUPABASE_URL=https://PROJECT.supabase.co
+VITE_SUPABASE_ANON_KEY=PUBLISHABLE_KEY
+VITE_PUBLIC_API_URL=https://API_DOMAIN_ANDA
+```
+
+`VITE_PUBLIC_API_URL` boleh dikosongkan jika Worker diproxy pada `/api` di origin yang sama. **Jangan pernah** memakai `SUPABASE_SERVICE_ROLE_KEY` pada variabel `VITE_*`, Android, GitHub Pages, atau kode browser.
+
+Ikuti:
+
+1. [Arsitektur dan batas implementasi](docs/ARSITEKTUR.md)
+2. [Panduan Supabase dan bootstrap admin](docs/SUPABASE.md)
+3. [Panduan Cloudflare Worker/Pages](docs/CLOUDFLARE.md)
+4. [Offline, outbox, dan konflik](docs/OFFLINE.md)
+5. [Backup dan pemulihan](docs/BACKUP-PEMULIHAN.md)
+6. [Tema, entitlement, feature flags, dan error reporting](docs/TEMA-ENTITLEMENT.md)
+7. [Status pengujian PASS / FAIL / NOT TESTED](docs/PENGUJIAN.md)
+8. [Checklist publikasi](docs/PUBLIKASI.md)
+
+## Struktur
+
+```text
+src/
+  components/     Layout, dialog, form acara/tamu, kontrol UI
+  context/        Sesi, data, sinkronisasi, dan aksi aplikasi
+  lib/            IndexedDB, SQLite native, outbox, media, Supabase, validasi
+  pages/          Dashboard pengguna, admin, publik, auth, legal
+  styles/         UI responsif dan print
+supabase/
+  migrations/     Skema, RLS, RPC admin/staff, lifecycle purge 30 hari
+  tests/          Uji isolasi tenant dan lifecycle (perlu Supabase lokal)
+cloudflare/
+  worker.ts       Public/staff sync, R2 media API, scheduled purge
+  purge.ts        Verifikasi dan retry penghapusan Supabase/R2
+android/          Satu pembungkus aplikasi Android publik
+.github/workflows CI Web/Android/database/security
+docs/             Dokumentasi Bahasa Indonesia
+tests/browser/    Smoke test production dan dependency Chromium terpisah
+```
+
+## Privasi dan pengelolaan data
+
+Dokumen awal tersedia pada `/legal/privacy`, `/legal/terms`, dan `/legal/data-deletion`. Dokumen tersebut perlu ditinjau oleh pengelola/penasihat hukum sebelum publikasi. Jangan memasukkan data pribadi nyata ke mode demo atau issue GitHub.
+
+Tidak ada workflow CI yang melakukan deployment atau mengubah resource cloud produksi.

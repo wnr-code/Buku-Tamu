@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Web, PWA, and Worker checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm test
+      - run: npm run worker:check
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-pwa-dist
+          path: dist
+          retention-days: 7
+          if-no-files-found: error
+
+  android:
+    name: Android debug build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      # GitHub-hosted Ubuntu runners already provide Android SDK/cmdline-tools.
+      - run: npm ci --no-audit --no-fund
+      - run: npm run android:sync
+      - run: ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
+          if-no-files-found: error
+
+  database:
+    name: Supabase migrations and RLS isolation
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - run: supabase db start
+      - run: docker pull --quiet public.ecr.aws/supabase/pg_prove:3.36
+      - name: Run Supabase pgTAP
+        shell: bash
+        run: |
+          if output=$(supabase db test 2>&1); then
+            printf '%s\n' "$output"
+          else
+            printf '%s\n' "$output"
+            # Keep failure context after normalizing Docker progress/ANSI output.
+            printf '%s\n' "$output" | tr '\r' '\n' | sed -E 's/\x1B\[[0-9;]*[[:alpha:]]//g' | tail -n 45 | while IFS= read -r line; do
+              printf '::error::%s\n' "$line"
+            done
+            exit 1
+          fi
+      - run: supabase stop --no-backup
+        if: always()

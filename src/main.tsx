@@ -1,0 +1,34 @@
+import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource/dm-serif-display/400.css';
+import { StrictMode } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter } from 'react-router-dom';
+import { registerSW } from 'virtual:pwa-register';
+import App from './App';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
+import { initializeErrorReporting, reportError } from './lib/reporting';
+import { AppProvider } from './context/AppContext';
+import './styles/base.css';
+import './styles/dashboard.css';
+import './styles/pages.css';
+import './styles/public.css';
+import './styles/platform.css';
+import './styles/themes.css';
+import './styles/reporting.css';
+
+document.documentElement.dataset.appPlatform = Capacitor.isNativePlatform() ? Capacitor.getPlatform() : 'web';
+initializeErrorReporting();
+registerSW({ immediate: true, onRegisterError(error) { void reportError(error, 'service-worker'); } });
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <AppErrorBoundary>
+      <BrowserRouter>
+        <AppProvider>
+          <App />
+        </AppProvider>
+      </BrowserRouter>
+    </AppErrorBoundary>
+  </StrictMode>,
+);
