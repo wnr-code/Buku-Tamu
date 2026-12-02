@@ -21,6 +21,7 @@ const browser = await puppeteer.launch({
 });
 const results = [];
 const failures = [];
+const httpDiagnostics = [];
 let activePage;
 let crashDiagnostics = null;
 
@@ -41,7 +42,12 @@ try {
     const httpErrors = [];
     let apiPayload;
     page.on('pageerror', (error) => errors.push(error.message));
-    page.on('response', (response) => { if (response.status() >= 400) httpErrors.push(`${response.status()} ${response.url()}`); });
+    page.on('response', (response) => {
+      if (response.status() >= 400) {
+        httpErrors.push(`${response.status()} ${response.url()}`);
+        httpDiagnostics.push({ url: response.url(), status: response.status(), cfRay: response.headers()['cf-ray'] || null });
+      }
+    });
     page.on('response', (response) => {
       if (new URL(response.url()).pathname === `/api/public/events/${slug}`) {
         void response.json().then((payload) => { apiPayload = payload; }).catch(() => undefined);
@@ -119,6 +125,7 @@ try {
     crashDiagnostics = {
       url: activePage.url(),
       text: await activePage.evaluate(() => document.body.innerText.slice(0, 1500)).catch(() => ''),
+      httpErrors: httpDiagnostics,
     };
     await activePage.screenshot({ path: `${output}/failure.png`, fullPage: true }).catch(() => undefined);
   }

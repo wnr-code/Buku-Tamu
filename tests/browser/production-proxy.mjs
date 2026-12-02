@@ -31,9 +31,11 @@ const server = createServer(async (request, response) => {
       const upstream = await fetch(new URL(`${url.pathname}${url.search}`, productionOrigin), {
         headers, signal: AbortSignal.timeout(30000),
       });
+      const cfRay = upstream.headers.get('cf-ray');
       response.writeHead(upstream.status, {
         'Content-Type': upstream.headers.get('content-type') || 'application/json',
         'Cache-Control': 'no-store',
+        ...(cfRay ? { 'CF-RAY': cfRay } : {}),
       });
       response.end(request.method === 'HEAD' ? undefined : Buffer.from(await upstream.arrayBuffer()));
       return;
