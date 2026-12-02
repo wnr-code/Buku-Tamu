@@ -42,7 +42,12 @@ jobs:
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ > /dev/null
           npm run test:browser 2>&1 | tee .cache/browser-check/browser-smoke.log || {
             status=$?
-            tail -n 25 .cache/browser-check/browser-smoke.log | while IFS= read -r line; do
+            # The JSON result tail can hide the original exception. Surface the
+            # failure itself before a short result tail without relying on artifacts.
+            grep -E 'SMOKE FAILURE|BROWSER ERRORS|TimeoutError|AssertionError' .cache/browser-check/browser-smoke.log | head -n 20 | while IFS= read -r line; do
+              printf '::error::%s\n' "${line//'%'/'%25'}"
+            done
+            tail -n 10 .cache/browser-check/browser-smoke.log | while IFS= read -r line; do
               printf '::error::%s\n' "${line//'%'/'%25'}"
             done
             exit "$status"
