@@ -67,6 +67,12 @@
 .admin-bar-chart i:last-child { background: #c7ab72; }
 .admin-bar-chart span { color: #96a199; font-size: 12px; }
 .system-health-card > header > svg { color: #7d9484; }
+.system-health-summary { display: flex; align-items: center; gap: 7px; margin: 0 20px 8px; padding: 8px 10px; border-radius: 7px; background: #f8efdc; color: #8b713f; font-size: 12px; }
+.system-health-summary i { width: 6px; height: 6px; flex: 0 0 auto; border-radius: 50%; background: #b18c4d; }
+.system-health-summary--ok { background: #eaf2eb; color: #548166; }
+.system-health-summary--ok i { background: #4c986b; }
+.system-health-error { display: flex; align-items: flex-start; gap: 7px; margin: 10px 20px; padding: 9px 10px; border-radius: 7px; background: #fbefeb; color: #a2594e; font-size: 12px; }
+.system-health-error svg { flex: 0 0 auto; }
 .health-row { display: flex; align-items: center; gap: 10px; margin: 0 20px; padding: 12px 0; border-bottom: 1px solid #edf0ec; }
 .health-row > span { width: 31px; height: 31px; border-radius: 8px; display: grid; place-items: center; background: #eef3ee; color: #65826d; }
 .health-row > div { flex: 1; }
@@ -77,7 +83,8 @@
 .health-row > svg:last-child:not(.lucide-circle-check) { color: #b18c4d; }
 .health-row > .badge { font-size: 12px; background: #f5f7f4; }
 .health-row > svg { color: #67a07a; }
-.system-health-card > footer { padding: 12px 20px; font-size: 12px; color: #9aa49d; }
+.system-health-card > footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 20px; font-size: 12px; color: #9aa49d; }
+.system-health-card > footer > span:first-child { flex: 1; min-width: 150px; }
 .system-health-card > footer button { border: 0; background: transparent; color: #50765e; font-size: 12px; }
 .admin-recent-users > header > button { display: flex; align-items: center; gap: 4px; color: #4e765d; border: 0; background: transparent; font-size: 12px; }
 .admin-user-table th:first-child, .admin-user-table td:first-child { padding-left: 20px; }

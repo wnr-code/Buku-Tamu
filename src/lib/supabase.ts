@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { createClient } from '@supabase/supabase-js';
 import type { GuestEntry, OutboxItem, PublicEventPayload } from '../types';
+import { rememberMeStorage } from './auth-storage';
 import { resolveRuntimeConfig } from './runtime-config';
 
 const runtime = resolveRuntimeConfig({
@@ -17,7 +18,7 @@ export const publicApiUrl = runtime.publicApiUrl;
 
 export const supabase = supabaseUrl && supabaseAnonKey
   ? createClient(supabaseUrl, supabaseAnonKey, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storage: rememberMeStorage },
     })
   : null;
 

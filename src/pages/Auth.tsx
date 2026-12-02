@@ -4,6 +4,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Logo } from '../components/Logo';
 import { Button, Field, Input } from '../components/UI';
 import { useApp } from '../context/AppContext';
+import { getRememberMePreference, setRememberMePreference } from '../lib/auth-storage';
 import { supabase } from '../lib/supabase';
 
 export default function Auth({ mode }: { mode: 'login' | 'register' | 'forgot' }) {
@@ -12,6 +13,7 @@ export default function Auth({ mode }: { mode: 'login' | 'register' | 'forgot' }
   const [email, setEmail] = useState(isDemo && mode === 'login' ? 'rani@demo.bukutamu.id' : '');
   const [password, setPassword] = useState(isDemo && mode === 'login' ? 'demo1234' : '');
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(getRememberMePreference);
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
@@ -36,6 +38,7 @@ export default function Auth({ mode }: { mode: 'login' | 'register' | 'forgot' }
       }
       if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
       if (mode === 'login') {
+        setRememberMePreference(rememberMe);
         const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
         if (authError) throw authError;
         window.location.assign(destination);
@@ -63,7 +66,7 @@ export default function Auth({ mode }: { mode: 'login' | 'register' | 'forgot' }
           {mode === 'register' && <Field label="Nama lengkap" required><Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Nama Anda" autoComplete="name" /></Field>}
           <Field label="Alamat email" required><div className="auth-input-icon"><Mail size={17} /><Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nama@email.com" autoComplete="email" /></div></Field>
           {mode !== 'forgot' && <Field label="Kata sandi" required><div className="auth-input-icon"><LockKeyhole size={17} /><Input type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Minimal 8 karakter" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div></Field>}
-          {mode === 'login' && <div className="auth-form-options"><label><input type="checkbox" defaultChecked /><span><Check size={11} /></span>Ingat saya</label><Link to="/forgot-password">Lupa kata sandi?</Link></div>}
+          {mode === 'login' && <div className="auth-form-options"><label title="Nonaktifkan agar sesi hanya tersimpan pada tab ini"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} /><span><Check size={11} /></span>Ingat saya</label><Link to="/forgot-password">Lupa kata sandi?</Link></div>}
           {error && <div className="auth-error" role="alert">{error}</div>}
           <Button type="submit" size="lg" loading={submitting}>{isDemo ? (mode === 'forgot' ? 'Pratinjau pemulihan' : 'Masuk ke akun demo') : mode === 'login' ? 'Masuk ke akun' : mode === 'register' ? 'Buat akun gratis' : 'Kirim tautan pemulihan'}<ArrowRight size={17} /></Button>
         </form>

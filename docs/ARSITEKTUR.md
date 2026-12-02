@@ -82,9 +82,9 @@ Suspend segera memblokir capability tenant pada RLS/UI dan membuat job purge 30 
 ## 8. Yang belum merupakan fondasi final
 
 - Workflow moderasi penyalahgunaan belum memiliki tabel/endpoint lengkap.
-- Penagihan Premium dan kuota backend belum diaktifkan.
+- Checkout/penagihan otomatis Premium belum diaktifkan; kuota dua acara Free sudah ditegakkan backend dan entitlement dapat diubah admin berdasarkan bukti server.
 - Retry dengan Distributed Lock/Durable Object untuk rate limit global yang benar-benar atomik belum diterapkan.
-- Health check produksi, observability, dan alert belum dikonfigurasi.
+- Deep health admin tersedia pada PR #20, tetapi alert, observability menyeluruh, dan verifikasi production endpoint tersebut belum dilakukan.
 - Edit/hapus offline generik untuk semua entitas belum diterapkan.
 - Organisasi lintas-acara sengaja ditunda.
 

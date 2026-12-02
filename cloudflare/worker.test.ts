@@ -221,6 +221,50 @@ describe('authenticated Worker contracts', () => {
     expect(linked?.init?.body).toContain('"p_issue_number":42');
   });
 
+  it('runs authenticated read-only service probes for the platform health panel', async () => {
+    const env = environment();
+    vi.mocked(env.BukuTamu.list).mockResolvedValue({ objects: [], truncated: false } as unknown as R2Objects);
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.includes('/rest/v1/profiles?') && url.includes('select=account_status')) return json([{ account_status: 'active', is_platform_admin: true }]);
+      if (url.endsWith('/rest/v1/profiles?select=id&limit=1')) return json([]);
+      if (url.endsWith('/auth/v1/health')) return json({ status: 'ok' });
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/platform/health', {
+      headers: { Authorization: 'Bearer admin-jwt' },
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      ok: true,
+      services: {
+        postgres: { operational: true }, auth: { operational: true }, worker: { operational: true },
+        storage: { operational: true }, config: { operational: true }, rateLimit: { operational: true },
+      },
+    });
+    expect(env.BukuTamu.list).toHaveBeenCalledWith({ prefix: 'bukutamu/health-check/', limit: 1 });
+    expect(env.APP_CONFIG.get).toHaveBeenCalledWith('config:public');
+    expect(env.RATE_LIMIT.get).toHaveBeenCalledWith('health:read-only-probe');
+  });
+
+  it('reports a failed dependency probe instead of equating bindings with availability', async () => {
+    const env = environment();
+    vi.mocked(env.BukuTamu.list).mockResolvedValue({ objects: [], truncated: false } as unknown as R2Objects);
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.includes('/rest/v1/profiles?') && url.includes('select=account_status')) return json([{ account_status: 'active', is_platform_admin: true }]);
+      if (url.endsWith('/rest/v1/profiles?select=id&limit=1')) return json([]);
+      if (url.endsWith('/auth/v1/health')) return json({ error: 'unavailable' }, 503);
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/platform/health', {
+      headers: { Authorization: 'Bearer admin-jwt' },
+    }), env, {} as ExecutionContext);
+    expect(await response.json()).toMatchObject({ ok: false, services: { auth: { operational: false }, postgres: { operational: true } } });
+  });
+
   it('rejects cross-origin browser requests and reports missing bindings honestly', async () => {
     const env = environment();
     const rejected = await worker.fetch(new Request('https://api.example.com/api/health', { headers: { Origin: 'https://attacker.example' } }), env, {} as ExecutionContext);
