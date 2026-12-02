@@ -1,10 +1,15 @@
 name: Production read-only smoke
 
 on:
-  # Run after deployment/WAF verification; a Managed Challenge is an environment
-  # blocker and must not make unrelated source PRs look like application failures.
-  push:
-    branches: [main]
+  # Reusable by the production deployment workflow so the smoke always runs
+  # after a successful deploy, never concurrently with it.
+  workflow_call:
+    inputs:
+      public_slugs:
+        description: Comma-separated active, public production event slugs
+        required: false
+        default: ja-far-iklimah,desa-wanasigra
+        type: string
   workflow_dispatch:
     inputs:
       public_slugs:
@@ -45,8 +50,26 @@ jobs:
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 \
             http://127.0.0.1:4175/ > /dev/null
-          node --input-type=module -e "const slug=process.env.PRODUCTION_PUBLIC_SLUGS.split(',')[0]; const response=await fetch('http://127.0.0.1:4175/api/public/events/'+slug); const body=await response.text(); if(!response.ok){ const message=('Production API returned '+response.status+' for '+slug+': '+body.slice(0,500)).replace(/%/g,'%25').replace(/\r/g,'%0D').replace(/\n/g,'%0A'); console.error('::error::'+message); process.exit(1); }"
+          # Exercise the real Chromium client. A separate Node preflight uses a
+          # different request fingerprint and previously hid all browser results.
+          # The audit still fails on missing/invalid payloads and HTTP/browser errors.
           npm run test:production
+      - name: Publish read-only smoke report
+        if: always()
+        shell: bash
+        run: |
+          if [ -f production-smoke/audit.json ]; then
+            {
+              echo '### Production read-only smoke report'
+              echo
+              echo '```json'
+              cat production-smoke/audit.json
+              echo
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Production smoke did not produce audit.json.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

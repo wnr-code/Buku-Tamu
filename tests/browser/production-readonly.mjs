@@ -21,6 +21,7 @@ const browser = await puppeteer.launch({
 });
 const results = [];
 const failures = [];
+const httpDiagnostics = [];
 let activePage;
 let crashDiagnostics = null;
 
@@ -28,6 +29,10 @@ try {
   for (const slug of slugs) {
     const page = await browser.newPage();
     activePage = page;
+    // The first page can install the PWA service worker; bypass it for this
+    // network audit so every slug must fetch its current production API payload.
+    await page.setBypassServiceWorker(true);
+    await page.setCacheEnabled(false);
     await page.setRequestInterception(true);
     const writes = [];
     page.on('request', (request) => {
@@ -39,16 +44,38 @@ try {
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     const errors = [];
     const httpErrors = [];
-    let apiPayload;
     page.on('pageerror', (error) => errors.push(error.message));
-    page.on('response', (response) => { if (response.status() >= 400) httpErrors.push(`${response.status()} ${response.url()}`); });
     page.on('response', (response) => {
-      if (new URL(response.url()).pathname === `/api/public/events/${slug}`) {
-        void response.json().then((payload) => { apiPayload = payload; }).catch(() => undefined);
+      if (response.status() >= 400) {
+        httpErrors.push(`${response.status()} ${response.url()}`);
+        httpDiagnostics.push({ url: response.url(), status: response.status(), cfRay: response.headers()['cf-ray'] || null });
       }
     });
+    // Register the waiter before navigation and await both the response and its
+    // JSON body. A fire-and-forget response.json() can race result construction
+    // when rendering the next event, producing a false "payload missing" failure.
+    const apiResponsePromise = page.waitForResponse((response) => {
+      try {
+        return response.request().method() === 'GET'
+          && new URL(response.url()).pathname === `/api/public/events/${slug}`;
+      } catch {
+        return false;
+      }
+    }, { timeout: 30000 })
+      .then((response) => ({ response }))
+      .catch((error) => ({ error: error instanceof Error ? error.message : String(error) }));
     await page.goto(`${base}/e/${slug}`, { waitUntil: 'networkidle0', timeout: 90000 });
     await page.waitForSelector('.public-guest-form', { timeout: 30000 });
+    const { response: apiResponse, error: apiResponseWaitError } = await apiResponsePromise;
+    let apiPayload;
+    let apiResponseJsonError = null;
+    if (apiResponse) {
+      try {
+        apiPayload = await apiResponse.json();
+      } catch (error) {
+        apiResponseJsonError = error instanceof Error ? error.message : String(error);
+      }
+    }
     await page.evaluate(async () => {
       await Promise.all(Array.from(document.images).map((image) => image.complete ? Promise.resolve() : new Promise((resolve) => {
         image.addEventListener('load', resolve, { once: true });
@@ -87,6 +114,12 @@ try {
     await page.screenshot({ path: `${output}/${slug}-320.png`, fullPage: true });
     const result = {
       slug,
+      apiResponse: {
+        observed: Boolean(apiResponse),
+        status: apiResponse?.status() ?? null,
+        url: apiResponse?.url() ?? null,
+        error: apiResponseJsonError || apiResponseWaitError || null,
+      },
       productionPayload: {
         received: Boolean(apiPayload),
         uuid: typeof apiPayload?.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(apiPayload.id),
@@ -100,13 +133,17 @@ try {
       writes,
     };
     results.push(result);
-    if (!Object.values(result.productionPayload).every(Boolean)) failures.push(`${slug}: invalid/missing production event payload`);
+    if (!result.apiResponse.observed) failures.push(`${slug}: public event API response not observed${result.apiResponse.error ? ` (${result.apiResponse.error})` : ''}`);
+    else if (result.apiResponse.status !== 200) failures.push(`${slug}: public event API returned HTTP ${result.apiResponse.status}`);
+    else if (result.apiResponse.error) failures.push(`${slug}: public event API response was not valid JSON (${result.apiResponse.error})`);
+    else if (!Object.values(result.productionPayload).every(Boolean)) failures.push(`${slug}: invalid production event payload`);
     if (!result.title || result.overflow || result.narrowOverflow) failures.push(`${slug}: missing title or horizontal overflow`);
     if (result.minFont < 12 || result.tooSmall.length) failures.push(`${slug}: text below 12px`);
     if (result.smallControls.length) failures.push(`${slug}: button below 44px`);
     if (result.inputs.some((size) => size < 16)) failures.push(`${slug}: form input below 16px`);
     if (result.brokenImages.length) failures.push(`${slug}: broken production media`);
     if (result.errors.length) failures.push(`${slug}: browser runtime errors`);
+    if (result.httpErrors.length) failures.push(`${slug}: HTTP errors: ${result.httpErrors.join(', ')}`);
     if (writes.length) failures.push(`${slug}: attempted a write request`);
     await page.close();
     activePage = undefined;
@@ -118,16 +155,29 @@ try {
     crashDiagnostics = {
       url: activePage.url(),
       text: await activePage.evaluate(() => document.body.innerText.slice(0, 1500)).catch(() => ''),
+      httpErrors: httpDiagnostics,
     };
     await activePage.screenshot({ path: `${output}/failure.png`, fullPage: true }).catch(() => undefined);
   }
-  const annotation = `${message}; ${JSON.stringify(crashDiagnostics)}`.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
-  console.error(`::error::${annotation}`);
 } finally {
-  await writeFile(`${output}/audit.json`, JSON.stringify({ base, readOnly: true, results, failures, crashDiagnostics }, null, 2));
+  await writeFile(`${output}/audit.json`, JSON.stringify({ base, readOnly: true, results, failures, httpDiagnostics, crashDiagnostics }, null, 2));
   await browser.close();
 }
 
-for (const result of results) console.log(`${result.slug}: production payload PASS; 390px/320px layout ${result.overflow || result.narrowOverflow ? 'FAIL' : 'PASS'}; media ${result.brokenImages.length ? 'FAIL' : 'PASS'}`);
-if (failures.length) throw new Error(`Production read-only audit failed:\n${failures.join('\n')}`);
+for (const result of results) {
+  const payloadPass = result.apiResponse.status === 200
+    && !result.apiResponse.error
+    && Object.values(result.productionPayload).every(Boolean);
+  const layoutPass = !result.overflow && !result.narrowOverflow;
+  const mediaPass = result.brokenImages.length === 0;
+  console.log(`${result.slug}: production payload ${payloadPass ? 'PASS' : 'FAIL'} (HTTP ${result.apiResponse.status ?? 'no response'}); 390px/320px layout ${layoutPass ? 'PASS' : 'FAIL'}; media ${mediaPass ? 'PASS' : 'FAIL'}`);
+}
+const diagnosticReport = { readOnly: true, results, failures, httpDiagnostics, crashDiagnostics };
+console.log(`PRODUCTION_SMOKE_DIAGNOSTICS=${JSON.stringify(diagnosticReport)}`);
+if (failures.length) {
+  const annotation = JSON.stringify(diagnosticReport)
+    .replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  process.stdout.write(`::error title=Production%20smoke%20diagnostics::${annotation}\n`);
+  throw new Error(`Production read-only audit failed:\n${failures.join('\n')}`);
+}
 console.log(`PASS: ${results.length} real production events rendered with no write requests.`);
