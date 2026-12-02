@@ -84,7 +84,7 @@ button { transition: background-color .18s ease, border-color .18s ease, color .
 .topbar__actions { gap: 10px; }
 .global-search { height: 40px; width: 250px; padding: 0 12px; border-radius: 12px; background: #f7f9f6; border-color: #e6ece6; }
 .global-search:focus-visible, .global-search:hover { background: #fff; border-color: #c8d8cc; }
-.global-search > span { color: #6f8075; font-size: 12px; }
+.global-search > span { color: #5f7065; font-size: 12px; }
 .sync-pill { height: 37px; border-radius: 12px; background: #eff7f1; border-color: #dfebe1; color: #397254; }
 .notification-button { width: 40px; height: 40px; border-radius: 12px; }
 .page-content { max-width: 1760px; padding: 30px 34px 52px; }
