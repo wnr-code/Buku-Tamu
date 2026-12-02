@@ -40,10 +40,10 @@ export function normalizeEntitlement(value: unknown, source: Entitlement['source
   const status = typeof row.status === 'string' ? row.status : 'active';
   const currentPeriodEndsAt = typeof row.currentPeriodEndsAt === 'string' ? row.currentPeriodEndsAt : undefined;
   const premium = plan === 'premium' && row.premium === true && isSubscriptionEffective(status, currentPeriodEndsAt, now);
-  const paid = plan === 'premium' && isSubscriptionEffective(status, currentPeriodEndsAt, now);
+  const paid = (plan === 'pro' || plan === 'premium') && isSubscriptionEffective(status, currentPeriodEndsAt, now);
   const requestedLimit = typeof row.eventLimit === 'number' && Number.isInteger(row.eventLimit) && row.eventLimit > 0 ? Math.min(row.eventLimit, 10000) : 2;
   const eventLimit = paid && row.eventLimit === null ? null : requestedLimit;
-  return { plan, premium, status, currentPeriodEndsAt, eventLimit, planName: paid ? 'Pro / Premium' : 'Free', source, verifiedAt: typeof row.verifiedAt === 'string' ? row.verifiedAt : new Date(now).toISOString() };
+  return { plan, premium, status, currentPeriodEndsAt, eventLimit, planName: paid ? (plan === 'pro' ? 'Pro' : 'Pro / Premium') : 'Free', source, verifiedAt: typeof row.verifiedAt === 'string' ? row.verifiedAt : new Date(now).toISOString() };
 }
 
 export function parseCachedEntitlement(raw: string | undefined, now = Date.now()): Entitlement | null {

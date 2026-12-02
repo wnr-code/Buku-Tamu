@@ -4,7 +4,7 @@ update public.subscriptions set event_limit = 2 where plan_code = 'free' and eve
 
 create or replace function public.has_active_paid_entitlement(p_owner_id uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
-  select exists(select 1 from public.subscriptions s where s.owner_id = p_owner_id and s.plan_code = 'premium'
+  select exists(select 1 from public.subscriptions s where s.owner_id = p_owner_id and s.plan_code in ('pro', 'premium')
       and s.status in ('active', 'trialing') and (s.current_period_ends_at is null or s.current_period_ends_at > now()))
     or exists(select 1 from public.entitlement_grants g where g.owner_id = p_owner_id and g.status = 'active'
       and g.starts_at <= now() and (g.expires_at is null or g.expires_at > now()))
@@ -21,16 +21,18 @@ begin
   where g.owner_id = auth.uid() and g.status = 'active' and g.starts_at <= now() and (g.expires_at is null or g.expires_at > now());
   v_premium := public.has_premium_entitlement(auth.uid());
   v_paid := public.has_active_paid_entitlement(auth.uid());
-  v_subscription_end := case when v_subscription.plan_code = 'premium' and v_subscription.status in ('active', 'trialing')
+  v_subscription_end := case when v_subscription.plan_code in ('pro', 'premium') and v_subscription.status in ('active', 'trialing')
     and (v_subscription.current_period_ends_at is null or v_subscription.current_period_ends_at > now())
     then v_subscription.current_period_ends_at end;
-  v_lifetime := (v_subscription.current_period_ends_at is null and v_subscription.plan_code = 'premium' and v_subscription.status in ('active', 'trialing'))
+  v_lifetime := (v_subscription.current_period_ends_at is null and v_subscription.plan_code in ('pro', 'premium') and v_subscription.status in ('active', 'trialing'))
     or exists(select 1 from public.entitlement_grants g where g.owner_id = auth.uid() and g.status = 'active'
       and g.starts_at <= now() and g.expires_at is null)
     or exists(select 1 from public.profiles p where p.id = auth.uid() and p.is_platform_admin and p.account_status = 'active');
   v_period_end := greatest(v_subscription_end, v_grant_end);
   return jsonb_build_object(
-    'plan', case when v_paid then 'premium' else coalesce(v_subscription.plan_code, 'free') end,
+    'plan', case when v_paid and v_subscription.plan_code = 'pro' and v_subscription.status in ('active', 'trialing')
+      and (v_subscription.current_period_ends_at is null or v_subscription.current_period_ends_at > now()) then 'pro'
+      when v_paid then 'premium' else coalesce(v_subscription.plan_code, 'free') end,
     'premium', v_premium,
     'status', coalesce(v_subscription.status, 'active'),
     'eventLimit', case when v_paid then null else 2 end,

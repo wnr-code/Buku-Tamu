@@ -1,6 +1,6 @@
 -- Disposable pgTAP coverage for event quota and payment fail-closed rules.
 begin;
-select plan(20);
+select plan(23);
 
 select tests.create_supabase_user('quota_free', 'quota-free@example.com');
 select tests.create_supabase_user('quota_other', 'quota-other@example.com');
@@ -19,6 +19,11 @@ select tests.authenticate_as('quota_other');
 select throws_ok('select public.create_owned_event(''a1000000-0000-4000-8000-000000000002'', ''Curi ID'', ''Lainnya'', ''Penyelenggara'', now(), '''', '''', ''curi-id'', true, ''clean-ivory'')', null, null, 'Another tenant cannot reuse an existing event ID');
 select is((select count(*) from public.events)::int, 0, 'Other tenant still cannot read quota user events');
 
+select tests.authenticate_as('quota_admin');
+select lives_ok(format('select public.set_account_entitlement(%L, %L)', tests.get_supabase_uid('quota_free'), 'pro'), 'Admin can activate Pro entitlement');
+select tests.authenticate_as('quota_free');
+select is(public.get_my_entitlement() ->> 'plan', 'pro', 'Active Pro remains a distinct plan');
+select is(jsonb_typeof(public.get_my_entitlement() -> 'eventLimit'), 'null', 'Only Free is limited to two events; Pro is unlimited');
 select tests.authenticate_as('quota_admin');
 select lives_ok(format('select public.set_account_entitlement(%L, %L)', tests.get_supabase_uid('quota_free'), 'premium'), 'Admin can activate paid entitlement');
 select lives_ok('select public.set_payment_provider_setting(''xendit'', false, ''{"note":"Disiapkan"}''::jsonb)', 'Admin can save non-secret provider metadata while disabled');
