@@ -59,6 +59,24 @@
 .table-pagination button { border: 1px solid #e2e7e2; background: white; width: 28px; height: 28px; border-radius: 6px; font-size: 12px; display: grid; place-items: center; color: #76857a; }
 .table-pagination button.active { background: var(--green-900); color: white; border-color: var(--green-900); }
 .privacy-footnote { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: #98a29b; margin-top: 14px; }
+.guest-card-list { display: none; }
+.guest-card { min-width: 0; position: relative; background: white; border: 1px solid var(--line); border-radius: 13px; padding: 14px; box-shadow: var(--shadow-sm); }
+.guest-card__header { min-width: 0; display: flex; align-items: center; gap: 10px; position: relative; }
+.guest-card__identity { min-width: 0; display: flex; flex: 1; flex-direction: column; gap: 3px; }
+.guest-card__identity strong { color: var(--ink); font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.guest-card__identity > span { color: var(--muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.guest-card__more { flex: 0 0 44px; min-width: 44px; min-height: 44px; border: 1px solid var(--line); background: #fff; border-radius: 11px; }
+.guest-card__event { margin-top: 13px; padding: 10px 11px; border-radius: 10px; background: var(--green-50); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.guest-card__event > span, .guest-card__details > div > span { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .55px; }
+.guest-card__event strong { min-width: 0; color: var(--green-900); font-size: 12px; text-align: right; overflow-wrap: anywhere; }
+.guest-card__details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 13px 1px; }
+.guest-card__details > div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.guest-card__details > div > span { font-size: 12px; }
+.guest-card__details strong { color: var(--ink); font-size: 13px; line-height: 1.35; }
+.guest-card__details small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.guest-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding-top: 11px; }
+.guest-card__menu { top: 44px; right: 0; width: 176px; }
+.guest-filters .guest-period-select { display: inline-block; }
 
 /* Reports */
 .report-filter-bar { display: flex; align-items: center; justify-content: space-between; padding: 11px 14px; background: white; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 16px; }
@@ -321,13 +339,19 @@
   .new-event-card { min-height: 210px; }
   .guest-summary-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .guest-summary-strip > i { display: none; }
-  .guest-filters { padding: 12px; }
+  .guest-filters { padding: 12px; gap: 8px; }
+  .active-filters { flex-wrap: wrap; align-items: flex-start; }
   .guest-filters > .select-wrap { flex: 1; }
   .guest-filters > .select-wrap .input { width: 100%; min-width: 0; }
-  .guest-filters > .select-wrap:last-of-type { display: none; }
-  .filter-icon-button { display: grid; place-items: center; width: 37px; height: 37px; border: 1px solid var(--line); background: white; border-radius: 8px; color: #7c8b80; }
+  .guest-filters > .guest-period-select { display: none; flex-basis: 100%; }
+  .guest-filters.guest-filters--expanded > .guest-period-select { display: inline-block; }
+  .filter-icon-button { display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 42px; border: 1px solid var(--line); background: white; border-radius: 10px; color: #7c8b80; }
+  .guests-table-wrap { display: none; }
+  .guest-card-list { display: grid; gap: 10px; padding: 12px; }
   .guests-table th:nth-child(2), .guests-table td:nth-child(2), .guests-table th:nth-child(4), .guests-table td:nth-child(4), .guests-table th:nth-child(6), .guests-table td:nth-child(6) { display: none; }
-  .table-pagination > span { font-size: 12px; }
+  .table-pagination { flex-wrap: wrap; gap: 10px; padding: 12px; }
+  .table-pagination > span { flex: 1 1 135px; font-size: 12px; }
+  .table-pagination > div { margin-left: auto; }
   .table-pagination > div button:not(:first-child):not(:last-child):not(.active) { display: none; }
   .privacy-footnote { text-align: center; line-height: 1.5; }
   .report-filter-bar { align-items: flex-start; gap: 10px; }

@@ -48,6 +48,8 @@ export function AppLayout() {
   }, [getEventPermissions, notify]);
   const page = titles[location.pathname] || { title: 'BukuTamu', eyebrow: 'Platform' };
   const pending = guests.filter((guest) => guest.syncStatus !== 'SYNCED').length;
+  const isNativeAndroid = typeof document !== 'undefined'
+    && document.documentElement.dataset.appPlatform === 'android';
 
   useEffect(() => { setSidebarOpen(false); setEventMenu(false); setUserMenu(false); }, [location.pathname]);
   useEffect(() => {
@@ -94,8 +96,12 @@ export function AppLayout() {
     </aside>
     <main className="main-shell">
       {!isOnline && <div className="offline-banner"><CloudOff size={16} /><span>Anda sedang offline. Perubahan disimpan di perangkat dan akan dikirim saat koneksi pulih.</span></div>}
-      <header className="topbar">
-        <div className="topbar__title"><button className="mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Buka menu"><Menu size={22} /></button><div><span>{page.eyebrow}</span><h1>{page.title}</h1></div></div>
+      <header className={`topbar ${isNativeAndroid ? 'topbar--android' : 'topbar--web'}`}>
+        <div className={`topbar__title ${isNativeAndroid ? 'topbar__title--android' : ''}`}>
+          <button className="mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Buka menu"><Menu size={22} /></button>
+          {isNativeAndroid && <Logo compact />}
+          <div><span>{page.eyebrow}</span><h1>{page.title}</h1></div>
+        </div>
         <div className="topbar__actions">
           <button className="global-search" onClick={() => navigate('/app/guests?focus=search')}><Search size={17} /><span>Cari tamu atau acara...</span><kbd><Command size={11} />K</kbd></button>
           <button className="sync-pill" onClick={() => void syncNow()} disabled={syncing} title={isDemo ? 'Perbarui penyimpanan lokal (mode pratinjau)' : 'Sinkronkan sekarang'}>
@@ -107,7 +113,7 @@ export function AppLayout() {
       </header>
       <div className="page-content"><Outlet context={{ openGuestModal } satisfies AppOutletContext} /></div>
     </main>
-    <nav className="mobile-bottom-nav" aria-label="Navigasi seluler">{mainNav.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end}><Icon size={20} /><span>{label === 'Acara saya' ? 'Acara' : label === 'Buku tamu' ? 'Tamu' : label}</span></NavLink>)}<button onClick={openGuestModal} className="mobile-add" aria-label="Catat tamu" disabled={!canManageGuests}><Plus size={22} /></button></nav>
+    <nav className="mobile-bottom-nav" aria-label="Navigasi seluler">{mainNav.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end}><Icon size={20} /><span>{label === 'Acara saya' ? 'Acara' : label === 'Buku tamu' ? 'Tamu' : label}</span></NavLink>)}<button onClick={openGuestModal} className="mobile-add" aria-label="Catat tamu" disabled={!canManageGuests}><Plus size={22} /><span className="mobile-add__label">Catat</span></button></nav>
     <GuestFormModal open={guestModal} onClose={() => setGuestModal(false)} />
     {selectedEvent && <Link className="floating-public-link" to={`/e/${selectedEvent.publicSlug}`} target="_blank" title="Buka halaman publik"><ExternalLink size={17} /></Link>}
   </div>;
