@@ -1,0 +1,42 @@
+/* Readability and touch refinements. Component layouts keep their own responsive rules. */
+body { font-size: 16px; line-height: 1.5; }
+button, input, select, textarea { font-size: 16px; }
+.input { font-size: 16px; }
+.field__hint, .form-note, .form-error { line-height: 1.6; }
+.form-error { overflow-wrap: anywhere; }
+.event-create-control { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; max-width: 430px; }
+.event-create-control small { color: var(--muted); font-size: 13px; font-weight: 650; }
+.event-create-control .quota-warning { color: #9a5a24; }
+.event-create-control .form-error { text-align: right; }
+.new-event-card:disabled { opacity: .75; background: #f1f3ef; }
+.new-event-card:disabled p { overflow-wrap: anywhere; }
+
+@media (pointer: coarse), (max-width: 640px) {
+  button:not(.toggle) { min-height: 44px; }
+  .button--sm { min-height: 44px; }
+  button.button--md, .input, .number-stepper { min-height: 46px; }
+  button.button--lg { min-height: 52px; }
+  button.public-submit { min-height: 54px; }
+  .icon-button, button[aria-label] { min-width: 44px; min-height: 44px; }
+  .topbar-add { width: 44px; height: 44px; min-height: 44px; }
+  .number-stepper { grid-template-columns: 46px 1fr 46px; }
+  .event-card__footer { flex-wrap: wrap; }
+  .event-create-control { width: 100%; max-width: none; align-items: stretch; }
+  .event-create-control .form-error { text-align: left; }
+}
+
+html[data-app-platform='android'] .topbar,
+html[data-app-platform='android'] .platform-topbar {
+  height: calc(70px + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+  padding-left: max(18px, env(safe-area-inset-left));
+  padding-right: max(18px, env(safe-area-inset-right));
+}
+html[data-app-platform='android'] .modal-layer { padding-top: max(16px, env(safe-area-inset-top)); }
+html[data-app-platform='android'] .mobile-bottom-nav { height: calc(68px + env(safe-area-inset-bottom)); }
+html[data-app-platform='android'] .app-content { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

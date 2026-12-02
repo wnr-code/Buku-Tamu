@@ -48,6 +48,9 @@ interface AppContextValue {
   setSelectedEventId: (id: string) => void;
   applyEventTheme: (eventId: string, themeId: string) => Promise<void>;
   canCreateEvent: boolean;
+  eventCreationBlockedReason: string | null;
+  ownedEventCount: number;
+  eventLimit: number | null;
   getEventPermissions: (eventId?: string) => EventPermissions;
   addGuest: (draft: GuestDraft) => Promise<GuestEntry>;
   updateGuest: (id: string, changes: Partial<GuestEntry>) => Promise<void>;
@@ -458,10 +461,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     notify('Catatan tamu dihapus', 'Tindakan ini telah dicatat pada riwayat lokal.', 'info');
   }, [assertEventPermission, events, isDemo, loadLocal, notify]);
 
+  const ownedEventCount = useMemo(() => events.filter((event) => event.isOwnEvent).length, [events]);
+  const eventLimit = isDemo ? null : (entitlement.eventLimit ?? null);
+  const eventCreationBlockedReason = useMemo(() => {
+    if (!user) return 'Masuk ke akun untuk membuat buku tamu.';
+    if (!canCreateEvents(user, isDemo) || (!isDemo && features.event_creation === false)) return 'Pembuatan acara tidak tersedia untuk akun atau konfigurasi saat ini.';
+    if (eventLimit !== null && ownedEventCount >= eventLimit) return `Batas ${eventLimit} acara paket ${entitlement.planName} telah tercapai. Upgrade paket untuk membuat acara baru; acara lama tetap aman.`;
+    return null;
+  }, [entitlement.planName, eventLimit, features.event_creation, isDemo, ownedEventCount, user]);
+  const canCreateEvent = eventCreationBlockedReason === null;
+
   const addEvent = useCallback(async (input: CreateEventInput) => {
     const currentUser = userRef.current;
     if (!currentUser) return;
-    if (!canCreateEvents(currentUser, isDemo) || (!isDemo && features.event_creation === false)) throw new Error('Pembuatan acara tidak tersedia untuk akun atau konfigurasi saat ini.');
+    if (eventCreationBlockedReason) throw new Error(eventCreationBlockedReason);
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     let publicSlug = slugify(input.name) || `acara-${id.slice(0, 8)}`;
@@ -475,12 +488,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
     if (!isDemo && supabase) {
       if (!navigator.onLine) throw new Error('Pembuatan acara online memerlukan koneksi. Tidak ada perubahan yang dianggap tersimpan di server.');
-      const { error } = await supabase.from('events').insert({
-        id, name: event.name, event_type: event.type, organizer: event.organizer,
-        starts_at: event.startsAt, location: event.location, description: event.description,
-        public_slug: event.publicSlug, self_service_enabled: event.selfServiceEnabled, theme_id: event.requestedThemeId,
+      const { error } = await supabase.rpc('create_owned_event', {
+        p_id: id, p_name: event.name, p_event_type: event.type, p_organizer: event.organizer,
+        p_starts_at: event.startsAt, p_location: event.location, p_description: event.description,
+        p_public_slug: event.publicSlug, p_self_service_enabled: event.selfServiceEnabled, p_theme_id: event.requestedThemeId,
       });
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(error.message.includes('FREE_EVENT_LIMIT_REACHED') ? 'Batas 2 acara Free telah tercapai. Upgrade paket untuk membuat acara baru; acara lama tetap aman.' : error.message);
       const uploadedPaths: string[] = [];
       try {
         if (event.photoMediaId) {
@@ -514,7 +527,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSelectedEventId(id);
     await loadLocal(currentUser.id);
     notify('Acara berhasil dibuat', isDemo ? 'Tersimpan di perangkat pada mode pratinjau.' : 'Acara sudah tersimpan di Supabase.');
-  }, [events, features.event_creation, isDemo, loadLocal, notify, setSelectedEventId]);
+  }, [events, eventCreationBlockedReason, isDemo, loadLocal, notify, setSelectedEventId]);
 
   const applyEventTheme = useCallback(async (eventId: string, themeId: string) => {
     const currentUser = userRef.current;
@@ -657,7 +670,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value: AppContextValue = {
     user, loading, isDemo, isOnline, syncing, events, guests, staff, selectedEvent, selectedEventId, entitlement, features,
-    setSelectedEventId, applyEventTheme, canCreateEvent: canCreateEvents(user, isDemo) && (isDemo || features.event_creation !== false), getEventPermissions, addGuest, updateGuest, deleteGuest, addEvent, updateEvent, changeEventPhoto, inviteStaff, revokeStaff,
+    setSelectedEventId, applyEventTheme, canCreateEvent, eventCreationBlockedReason, ownedEventCount, eventLimit, getEventPermissions, addGuest, updateGuest, deleteGuest, addEvent, updateEvent, changeEventPhoto, inviteStaff, revokeStaff,
     syncNow, refreshData, notify, toasts, dismissToast, logout, loginDemo,
   };
 

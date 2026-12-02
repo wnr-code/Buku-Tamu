@@ -8,8 +8,7 @@ select tests.create_supabase_user('theme_other', 'theme-other@example.com');
 update public.profiles set is_platform_admin = true where id = tests.get_supabase_uid('theme_admin');
 
 select tests.authenticate_as('theme_owner');
-insert into public.events(id, name, event_type, starts_at, public_slug)
-values ('71000000-0000-0000-0000-000000000001', 'Acara Formal Theme Test', 'Acara formal', now(), 'formal-theme-test');
+select public.create_owned_event('71000000-0000-0000-0000-000000000001', 'Acara Formal Theme Test', 'Acara formal', 'Penyelenggara', now(), '', '', 'formal-theme-test', true, 'clean-ivory');
 select throws_ok('select public.set_event_theme(''71000000-0000-0000-0000-000000000001'', ''royal-gold'')', null, null, 'A theme from another category is rejected');
 select throws_ok('select public.set_event_theme(''71000000-0000-0000-0000-000000000001'', ''black-luxury'')', null, null, 'Free owner cannot apply Premium');
 select is(public.set_event_theme('71000000-0000-0000-0000-000000000001', 'clean-ivory'), 'clean-ivory', 'Universal Free theme works without subscription');

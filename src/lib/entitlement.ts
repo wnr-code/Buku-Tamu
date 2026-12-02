@@ -5,6 +5,9 @@ export interface Entitlement {
   premium: boolean;
   status: string;
   currentPeriodEndsAt?: string;
+  /** null means unlimited; paid state is always decided by the server. */
+  eventLimit: number | null;
+  planName: string;
   source: 'server' | 'cache' | 'demo';
   verifiedAt: string;
 }
@@ -23,7 +26,7 @@ export const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
 };
 
 export const FREE_ENTITLEMENT: Entitlement = {
-  plan: 'free', premium: false, status: 'active', source: 'demo', verifiedAt: new Date(0).toISOString(),
+  plan: 'free', premium: false, status: 'active', eventLimit: 2, planName: 'Free', source: 'demo', verifiedAt: new Date(0).toISOString(),
 };
 
 export function isSubscriptionEffective(status: string, currentPeriodEndsAt: string | undefined, now = Date.now()): boolean {
@@ -37,7 +40,10 @@ export function normalizeEntitlement(value: unknown, source: Entitlement['source
   const status = typeof row.status === 'string' ? row.status : 'active';
   const currentPeriodEndsAt = typeof row.currentPeriodEndsAt === 'string' ? row.currentPeriodEndsAt : undefined;
   const premium = plan === 'premium' && row.premium === true && isSubscriptionEffective(status, currentPeriodEndsAt, now);
-  return { plan, premium, status, currentPeriodEndsAt, source, verifiedAt: typeof row.verifiedAt === 'string' ? row.verifiedAt : new Date(now).toISOString() };
+  const paid = plan === 'premium' && isSubscriptionEffective(status, currentPeriodEndsAt, now);
+  const requestedLimit = typeof row.eventLimit === 'number' && Number.isInteger(row.eventLimit) && row.eventLimit > 0 ? Math.min(row.eventLimit, 10000) : 2;
+  const eventLimit = paid && row.eventLimit === null ? null : requestedLimit;
+  return { plan, premium, status, currentPeriodEndsAt, eventLimit, planName: paid ? 'Pro / Premium' : 'Free', source, verifiedAt: typeof row.verifiedAt === 'string' ? row.verifiedAt : new Date(now).toISOString() };
 }
 
 export function parseCachedEntitlement(raw: string | undefined, now = Date.now()): Entitlement | null {
@@ -48,7 +54,7 @@ export function parseCachedEntitlement(raw: string | undefined, now = Date.now()
     const verifiedAt = new Date(normalized.verifiedAt).getTime();
     // Indefinite subscriptions still require periodic online revalidation; never trust a cache forever.
     const cacheExpired = !normalized.currentPeriodEndsAt && (!Number.isFinite(verifiedAt) || verifiedAt > now + 5 * 60_000 || verifiedAt + 7 * 86_400_000 <= now);
-    return { ...normalized, premium: normalized.premium && !cacheExpired, source: 'cache' };
+    return { ...normalized, premium: normalized.premium && !cacheExpired, eventLimit: cacheExpired ? 2 : normalized.eventLimit, planName: cacheExpired ? 'Free' : normalized.planName, source: 'cache' };
   } catch { return null; }
 }
 

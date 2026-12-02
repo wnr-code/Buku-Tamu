@@ -10,13 +10,12 @@ grant select on lifecycle_fixture to authenticated, service_role;
 update public.profiles set is_platform_admin = true where id = tests.get_supabase_uid('lifecycle_admin');
 
 select tests.authenticate_as('lifecycle_owner');
-insert into public.events(id, name, event_type, starts_at, public_slug)
-values ('70000000-0000-0000-0000-000000000001', 'Acara Lifecycle', 'Lainnya', now(), 'acara-lifecycle-test');
+select public.create_owned_event('70000000-0000-0000-0000-000000000001', 'Acara Lifecycle', 'Lainnya', 'Penyelenggara', now(), '', '', 'acara-lifecycle-test', true, 'clean-ivory');
 select ok((select public.request_account_deletion()) > now() + interval '29 days', 'Self deletion schedules at least 29 days ahead');
 select is((select account_status from public.profiles where id = (select owner_id from lifecycle_fixture)), 'suspended'::public.account_status, 'Deletion request suspends account');
 select is((select status from public.account_deletions where user_id = (select owner_id from lifecycle_fixture)), 'scheduled'::public.account_deletion_status, 'Deletion job is scheduled');
 select is((select count(*) from public.events)::int, 0, 'Suspended owner cannot read tenant events');
-select throws_ok('insert into public.events(name, event_type, starts_at, public_slug) values (''Blocked'', ''Lainnya'', now(), ''blocked-lifecycle'')', null, null, 'Suspended owner cannot create events');
+select throws_ok('select public.create_owned_event(''70000000-0000-0000-0000-000000000099'', ''Blocked'', ''Lainnya'', ''Penyelenggara'', now(), '''', '''', ''blocked-lifecycle'', true, ''clean-ivory'')', null, null, 'Suspended owner cannot create events');
 
 select tests.authenticate_as('lifecycle_admin');
 select public.set_platform_account_status((select owner_id from lifecycle_fixture), 'active');
