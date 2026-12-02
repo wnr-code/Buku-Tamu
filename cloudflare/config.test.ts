@@ -13,6 +13,11 @@ interface WorkerConfig {
   kv_namespaces: Array<{ binding: string; id: string }>;
   r2_buckets: Array<{ binding: string; bucket_name: string }>;
   triggers: { crons: string[] };
+  previews: {
+    vars: Record<string, string>;
+    kv_namespaces?: Array<{ binding: string; id: string }>;
+    r2_buckets?: Array<{ binding: string; bucket_name: string }>;
+  };
 }
 
 const config = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8')) as WorkerConfig;
@@ -35,6 +40,12 @@ describe('combined Web and API Worker deployment', () => {
     expect(config.kv_namespaces.map(({ binding }) => binding)).toEqual(['RATE_LIMIT', 'APP_CONFIG']);
     expect(config.r2_buckets).toEqual([{ binding: 'BukuTamu', bucket_name: 'cloud' }]);
     expect(config.triggers.crons).toEqual(['*/15 * * * *']);
+  });
+
+  it('configures PR previews without silently sharing production storage', () => {
+    expect(config.previews.vars).toEqual({ GITHUB_ISSUE_OWNER: 'wnr-code', GITHUB_ISSUE_REPO: 'Buku-Tamu' });
+    expect(config.previews.kv_namespaces).toBeUndefined();
+    expect(config.previews.r2_buckets).toBeUndefined();
   });
 
   it('does not reintroduce the Pages redirect rejected by Workers Assets', () => {
