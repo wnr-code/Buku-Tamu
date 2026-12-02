@@ -8,7 +8,7 @@ Diperbarui untuk pekerjaan branch `arena/0fe48ef3-buku-tamu`, versi aplikasi `1.
 | --- | --- | --- |
 | Web/PWA + satu APK Android | ADA | Satu codebase React/Capacitor. APK `versionCode 2`, `1.1.0`; compile perangkat tetap melalui CI. |
 | Offline guest outbox + idempotency | ADA | IndexedDB/Dexie, salinan SQLite native, UUID replay, scoped account cleanup. Reconnect production dan process death perangkat masih NOT TESTED. |
-| Free maksimal dua acara | DIIMPLEMENTASIKAN pada branch | RPC `create_owned_event`, advisory lock per owner, direct insert dicabut, UI menjelaskan kuota. Event lama tidak dihapus. Perlu pgTAP CI dan verifikasi production. |
+| Free maksimal dua acara | DATABASE PRODUCTION TERDEPLOY / UI MENUNGGU WORKER BUILD | RPC `create_owned_event`, advisory lock per owner, direct insert dicabut, UI menjelaskan kuota. Event lama tidak dihapus. pgTAP CI PASS; migrasi `0010` production terdaftar. Cloudflare build UI/API terbaru masih gagal dan tidak diklaim live. |
 | Tema sederhana Free | ADA | Empat tema Free dan fallback kategori; tema Premium divalidasi RPC. |
 | Keamanan/privasi dasar tidak berbayar | ADA | RLS, auth, lifecycle, rate limit, validasi, R2 verification, sanitasi. Tidak dipindahkan ke entitlement Premium. |
 | Tipografi/target sentuh | DIIMPLEMENTASIKAN | Skala 9–14 px dinaikkan, input 16 px, target sentuh ≥44 px, safe area; 45 browser assertion lulus. Audit screen reader/contrast masih diperlukan. |
