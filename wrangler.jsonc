@@ -33,6 +33,14 @@
     "GITHUB_ISSUE_OWNER": "wnr-code",
     "GITHUB_ISSUE_REPO": "Buku-Tamu"
   },
+  // Required by `wrangler preview` for pull-request builds. Production bindings
+  // above stay unchanged; do not silently point preview storage at production.
+  "previews": {
+    "vars": {
+      "GITHUB_ISSUE_OWNER": "wnr-code",
+      "GITHUB_ISSUE_REPO": "Buku-Tamu"
+    }
+  },
   "observability": {
     "enabled": false,
     "logs": {
