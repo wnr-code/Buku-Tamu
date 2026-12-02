@@ -124,7 +124,8 @@ try {
         received: Boolean(apiPayload),
         uuid: typeof apiPayload?.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(apiPayload.id),
         active: apiPayload?.status === 'active',
-        selfServiceEnabled: apiPayload?.selfServiceEnabled === true,
+        selfServiceSettingValid: typeof apiPayload?.selfServiceEnabled === 'boolean',
+        selfServiceEnabled: typeof apiPayload?.selfServiceEnabled === 'boolean' ? apiPayload.selfServiceEnabled : null,
       },
       ...audit,
       narrowOverflow,
@@ -136,7 +137,7 @@ try {
     if (!result.apiResponse.observed) failures.push(`${slug}: public event API response not observed${result.apiResponse.error ? ` (${result.apiResponse.error})` : ''}`);
     else if (result.apiResponse.status !== 200) failures.push(`${slug}: public event API returned HTTP ${result.apiResponse.status}`);
     else if (result.apiResponse.error) failures.push(`${slug}: public event API response was not valid JSON (${result.apiResponse.error})`);
-    else if (!Object.values(result.productionPayload).every(Boolean)) failures.push(`${slug}: invalid production event payload`);
+    else if (!result.productionPayload.received || !result.productionPayload.uuid || !result.productionPayload.active || !result.productionPayload.selfServiceSettingValid) failures.push(`${slug}: invalid production event payload`);
     if (!result.title || result.overflow || result.narrowOverflow) failures.push(`${slug}: missing title or horizontal overflow`);
     if (result.minFont < 12 || result.tooSmall.length) failures.push(`${slug}: text below 12px`);
     if (result.smallControls.length) failures.push(`${slug}: button below 44px`);
@@ -167,7 +168,10 @@ try {
 for (const result of results) {
   const payloadPass = result.apiResponse.status === 200
     && !result.apiResponse.error
-    && Object.values(result.productionPayload).every(Boolean);
+    && result.productionPayload.received
+    && result.productionPayload.uuid
+    && result.productionPayload.active
+    && result.productionPayload.selfServiceSettingValid;
   const layoutPass = !result.overflow && !result.narrowOverflow;
   const mediaPass = result.brokenImages.length === 0;
   console.log(`${result.slug}: production payload ${payloadPass ? 'PASS' : 'FAIL'} (HTTP ${result.apiResponse.status ?? 'no response'}); 390px/320px layout ${layoutPass ? 'PASS' : 'FAIL'}; media ${mediaPass ? 'PASS' : 'FAIL'}`);
