@@ -40,7 +40,6 @@ try {
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     const errors = [];
     const httpErrors = [];
-    let apiPayload;
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('response', (response) => {
       if (response.status() >= 400) {
@@ -48,13 +47,31 @@ try {
         httpDiagnostics.push({ url: response.url(), status: response.status(), cfRay: response.headers()['cf-ray'] || null });
       }
     });
-    page.on('response', (response) => {
-      if (new URL(response.url()).pathname === `/api/public/events/${slug}`) {
-        void response.json().then((payload) => { apiPayload = payload; }).catch(() => undefined);
+    // Register the waiter before navigation and await both the response and its
+    // JSON body. A fire-and-forget response.json() can race result construction
+    // when rendering the next event, producing a false "payload missing" failure.
+    const apiResponsePromise = page.waitForResponse((response) => {
+      try {
+        return response.request().method() === 'GET'
+          && new URL(response.url()).pathname === `/api/public/events/${slug}`;
+      } catch {
+        return false;
       }
-    });
+    }, { timeout: 30000 })
+      .then((response) => ({ response }))
+      .catch((error) => ({ error: error instanceof Error ? error.message : String(error) }));
     await page.goto(`${base}/e/${slug}`, { waitUntil: 'networkidle0', timeout: 90000 });
     await page.waitForSelector('.public-guest-form', { timeout: 30000 });
+    const { response: apiResponse, error: apiResponseWaitError } = await apiResponsePromise;
+    let apiPayload;
+    let apiResponseJsonError = null;
+    if (apiResponse) {
+      try {
+        apiPayload = await apiResponse.json();
+      } catch (error) {
+        apiResponseJsonError = error instanceof Error ? error.message : String(error);
+      }
+    }
     await page.evaluate(async () => {
       await Promise.all(Array.from(document.images).map((image) => image.complete ? Promise.resolve() : new Promise((resolve) => {
         image.addEventListener('load', resolve, { once: true });
@@ -93,6 +110,12 @@ try {
     await page.screenshot({ path: `${output}/${slug}-320.png`, fullPage: true });
     const result = {
       slug,
+      apiResponse: {
+        observed: Boolean(apiResponse),
+        status: apiResponse?.status() ?? null,
+        url: apiResponse?.url() ?? null,
+        error: apiResponseJsonError || apiResponseWaitError || null,
+      },
       productionPayload: {
         received: Boolean(apiPayload),
         uuid: typeof apiPayload?.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(apiPayload.id),
@@ -106,7 +129,10 @@ try {
       writes,
     };
     results.push(result);
-    if (!Object.values(result.productionPayload).every(Boolean)) failures.push(`${slug}: invalid/missing production event payload`);
+    if (!result.apiResponse.observed) failures.push(`${slug}: public event API response not observed${result.apiResponse.error ? ` (${result.apiResponse.error})` : ''}`);
+    else if (result.apiResponse.status !== 200) failures.push(`${slug}: public event API returned HTTP ${result.apiResponse.status}`);
+    else if (result.apiResponse.error) failures.push(`${slug}: public event API response was not valid JSON (${result.apiResponse.error})`);
+    else if (!Object.values(result.productionPayload).every(Boolean)) failures.push(`${slug}: invalid production event payload`);
     if (!result.title || result.overflow || result.narrowOverflow) failures.push(`${slug}: missing title or horizontal overflow`);
     if (result.minFont < 12 || result.tooSmall.length) failures.push(`${slug}: text below 12px`);
     if (result.smallControls.length) failures.push(`${slug}: button below 44px`);
@@ -134,7 +160,14 @@ try {
   await browser.close();
 }
 
-for (const result of results) console.log(`${result.slug}: production payload PASS; 390px/320px layout ${result.overflow || result.narrowOverflow ? 'FAIL' : 'PASS'}; media ${result.brokenImages.length ? 'FAIL' : 'PASS'}`);
+for (const result of results) {
+  const payloadPass = result.apiResponse.status === 200
+    && !result.apiResponse.error
+    && Object.values(result.productionPayload).every(Boolean);
+  const layoutPass = !result.overflow && !result.narrowOverflow;
+  const mediaPass = result.brokenImages.length === 0;
+  console.log(`${result.slug}: production payload ${payloadPass ? 'PASS' : 'FAIL'} (HTTP ${result.apiResponse.status ?? 'no response'}); 390px/320px layout ${layoutPass ? 'PASS' : 'FAIL'}; media ${mediaPass ? 'PASS' : 'FAIL'}`);
+}
 const diagnosticReport = { readOnly: true, results, failures, httpDiagnostics, crashDiagnostics };
 console.log(`PRODUCTION_SMOKE_DIAGNOSTICS=${JSON.stringify(diagnosticReport)}`);
 if (failures.length) {
