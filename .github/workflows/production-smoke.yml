@@ -44,6 +44,8 @@ jobs:
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 \
             http://127.0.0.1:4175/ > /dev/null
+          curl --fail --silent --show-error \
+            "http://127.0.0.1:4175/api/public/events/${PRODUCTION_PUBLIC_SLUGS%%,*}" > /dev/null
           npm run test:production
       - uses: actions/upload-artifact@v4
         if: always()

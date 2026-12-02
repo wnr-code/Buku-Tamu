@@ -21,10 +21,13 @@ const browser = await puppeteer.launch({
 });
 const results = [];
 const failures = [];
+let activePage;
+let crashDiagnostics = null;
 
 try {
   for (const slug of slugs) {
     const page = await browser.newPage();
+    activePage = page;
     await page.setRequestInterception(true);
     const writes = [];
     page.on('request', (request) => {
@@ -35,8 +38,10 @@ try {
     });
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     const errors = [];
+    const httpErrors = [];
     let apiPayload;
     page.on('pageerror', (error) => errors.push(error.message));
+    page.on('response', (response) => { if (response.status() >= 400) httpErrors.push(`${response.status()} ${response.url()}`); });
     page.on('response', (response) => {
       if (new URL(response.url()).pathname === `/api/public/events/${slug}`) {
         void response.json().then((payload) => { apiPayload = payload; }).catch(() => undefined);
@@ -91,6 +96,7 @@ try {
       ...audit,
       narrowOverflow,
       errors,
+      httpErrors,
       writes,
     };
     results.push(result);
@@ -103,9 +109,22 @@ try {
     if (result.errors.length) failures.push(`${slug}: browser runtime errors`);
     if (writes.length) failures.push(`${slug}: attempted a write request`);
     await page.close();
+    activePage = undefined;
   }
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error);
+  failures.push(message);
+  if (activePage) {
+    crashDiagnostics = {
+      url: activePage.url(),
+      text: await activePage.evaluate(() => document.body.innerText.slice(0, 1500)).catch(() => ''),
+    };
+    await activePage.screenshot({ path: `${output}/failure.png`, fullPage: true }).catch(() => undefined);
+  }
+  const annotation = `${message}; ${JSON.stringify(crashDiagnostics)}`.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  console.error(`::error::${annotation}`);
 } finally {
-  await writeFile(`${output}/audit.json`, JSON.stringify({ base, readOnly: true, results, failures }, null, 2));
+  await writeFile(`${output}/audit.json`, JSON.stringify({ base, readOnly: true, results, failures, crashDiagnostics }, null, 2));
   await browser.close();
 }
 
