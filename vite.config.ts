@@ -7,6 +7,9 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Registration is owned by src/lib/service-worker.ts so failures and
+      // controller changes have an explicit, tested failure path.
+      injectRegister: false,
       includeAssets: ['favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png'],
       manifest: {
         name: 'BukuTamu — Buku Tamu Digital',

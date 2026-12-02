@@ -29,6 +29,8 @@ try {
   await sleep(1200);
   const dashboardText = await page.$eval('body', (body) => body.innerText);
   assert(dashboardText.includes('Pernikahan Nadia & Bima') && dashboardText.includes('Total entri tamu'), 'Dashboard demo renders');
+  const sidebarPlan = await page.$eval('.plan-card', (card) => card.innerText);
+  assert(sidebarPlan.includes('Paket Free') && sidebarPlan.includes('Demo') && sidebarPlan.includes('kuota production tidak diterapkan'), 'Sidebar plan uses entitlement and labels demo quota honestly', sidebarPlan);
   await page.screenshot({ path: '.cache/browser-check/dashboard.png', fullPage: true });
   await page.goto(`${base}/app/settings`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.settings-page', { timeout: 20000 });
@@ -82,6 +84,49 @@ try {
   assert(downloads.length === 1, 'CSV export downloads one file');
   const csv = await readFile(`${downloadPath}/${downloads[0]}`, 'utf8');
   assert(csv.includes('Tamu Uji Browser') && !csv.includes('Bapak Aang'), 'CSV export contains only the filtered guest');
+
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('buku-tamu-local-v1');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      const now = new Date().toISOString();
+      const eventId = 'revoked-browser-event';
+      const payload = { id: 'recovery-browser-guest', eventId, ownerId: 'demo-owner-rani', idempotencyKey: 'recovery-browser-guest', guestName: 'Tamu Terisolasi Browser', origin: '', attendeeCount: 1, inputMethod: 'staff', arrivedAt: now, createdAt: now, syncStatus: 'PENDING' };
+      const write = database.transaction('outbox', 'readwrite').objectStore('outbox').add({ id: 'recovery-browser-outbox', ownerId: 'demo-owner-rani', eventId, deviceId: localStorage.getItem('bukutamu.device-id'), operation: 'guest.insert', payload, status: 'PENDING', attempts: 0, nextAttemptAt: now, createdAt: now, updatedAt: now });
+      write.onerror = () => reject(write.error);
+      write.onsuccess = () => { database.close(); resolve(true); };
+    };
+  }));
+  await page.goto(`${base}/app/settings`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.settings-page', { timeout: 20000 });
+  await page.evaluate(() => Array.from(document.querySelectorAll('.settings-tabs button')).find((button) => button.textContent.includes('Offline & sinkronisasi'))?.click());
+  await page.waitForSelector('.offline-recovery', { timeout: 15000 });
+  assert((await page.$eval('.offline-recovery', (panel) => panel.innerText)).includes('Tamu Terisolasi Browser'), 'Revoked-event outbox appears in the recovery UI');
+  assert(await page.$eval('.recovery-actions .button--danger', (button) => button.disabled), 'Quarantined queue deletion is locked before JSON export');
+  assert((await page.$eval('.storage-persistence', (panel) => panel.innerText)).includes('Perlindungan penyimpanan browser'), 'Browser persistence status is visible without assuming a guarantee');
+  await page.click('.recovery-actions .button--secondary');
+  await sleep(900);
+  const recoveryDownloads = (await readdir(downloadPath)).filter((name) => name.endsWith('.json'));
+  assert(recoveryDownloads.length === 1, 'Recovery export downloads one JSON file');
+  const recoveryJson = JSON.parse(await readFile(`${downloadPath}/${recoveryDownloads[0]}`, 'utf8'));
+  assert(recoveryJson.format === 'bukutamu.outbox-recovery' && recoveryJson.itemCount === 1 && recoveryJson.items[0].payload.guestName === 'Tamu Terisolasi Browser', 'Recovery JSON preserves the quarantined guest payload');
+  await page.click('.recovery-actions .button--danger');
+  await page.waitForSelector('.modal input[placeholder="HAPUS"]');
+  await page.type('.modal input[placeholder="HAPUS"]', 'HAPUS');
+  await page.click('.modal .button--danger');
+  await page.waitForSelector('.offline-recovery', { hidden: true, timeout: 15000 });
+  const recoveredQueue = await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('buku-tamu-local-v1');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      const read = database.transaction('outbox', 'readonly').objectStore('outbox').get('recovery-browser-outbox');
+      read.onerror = () => reject(read.error);
+      read.onsuccess = () => { database.close(); resolve(read.result || null); };
+    };
+  }));
+  assert(recoveredQueue === null, 'Explicit HAPUS removes only the approved quarantined outbox row');
 
   await page.goto(`${base}/app/themes`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.theme-card-grid', { timeout: 20000 });

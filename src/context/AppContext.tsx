@@ -3,6 +3,7 @@ import { clearAccountLocalData, db, prepareAccountSwitch, reconcileRemoteCache }
 import { DEMO_EVENTS, DEMO_GUESTS, DEMO_STAFF, DEMO_USER } from '../lib/demo-data';
 import { deleteMediaOnWorker, resolveEventMedia, uploadMediaToR2 } from '../lib/media';
 import { getNativePersistenceStatus, initializeNativePersistence, persistNativeSnapshotNow, scheduleNativeSnapshot } from '../lib/native-sqlite';
+import { collectSyncedOutbox } from '../lib/offline-recovery';
 import { canCreateEvents, deriveEventPermissions, type EventPermissions } from '../lib/permissions';
 import { getSyncFailureNotificationsEnabled } from '../lib/preferences';
 import { stopPlatformPreview } from '../lib/platform-access';
@@ -186,6 +187,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [isDemo]);
 
   const loadLocal = useCallback(async (accountId: string) => {
+    // Confirmed queue envelopes are retained for seven days, then collected.
+    // Guest rows and every unsent envelope remain untouched.
+    await collectSyncedOutbox(accountId);
     const [localEvents, localGuests, eventIds] = await Promise.all([
       db.events.where('ownerId').equals(accountId).sortBy('startsAt'),
       db.guests.where('ownerId').equals(accountId).toArray(),
