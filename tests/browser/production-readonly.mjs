@@ -129,13 +129,18 @@ try {
     };
     await activePage.screenshot({ path: `${output}/failure.png`, fullPage: true }).catch(() => undefined);
   }
-  const annotation = `${message}; ${JSON.stringify(crashDiagnostics)}`.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
-  console.error(`::error::${annotation}`);
 } finally {
-  await writeFile(`${output}/audit.json`, JSON.stringify({ base, readOnly: true, results, failures, crashDiagnostics }, null, 2));
+  await writeFile(`${output}/audit.json`, JSON.stringify({ base, readOnly: true, results, failures, httpDiagnostics, crashDiagnostics }, null, 2));
   await browser.close();
 }
 
 for (const result of results) console.log(`${result.slug}: production payload PASS; 390px/320px layout ${result.overflow || result.narrowOverflow ? 'FAIL' : 'PASS'}; media ${result.brokenImages.length ? 'FAIL' : 'PASS'}`);
-if (failures.length) throw new Error(`Production read-only audit failed:\n${failures.join('\n')}`);
+const diagnosticReport = { readOnly: true, results, failures, httpDiagnostics, crashDiagnostics };
+console.log(`PRODUCTION_SMOKE_DIAGNOSTICS=${JSON.stringify(diagnosticReport)}`);
+if (failures.length) {
+  const annotation = JSON.stringify(diagnosticReport)
+    .replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  process.stdout.write(`::error title=Production%20smoke%20diagnostics::${annotation}\n`);
+  throw new Error(`Production read-only audit failed:\n${failures.join('\n')}`);
+}
 console.log(`PASS: ${results.length} real production events rendered with no write requests.`);

@@ -49,6 +49,22 @@ jobs:
           # different request fingerprint and previously hid all browser results.
           # The audit still fails on missing/invalid payloads and HTTP/browser errors.
           npm run test:production
+      - name: Publish read-only smoke report
+        if: always()
+        shell: bash
+        run: |
+          if [ -f production-smoke/audit.json ]; then
+            {
+              echo '### Production read-only smoke report'
+              echo
+              echo '```json'
+              cat production-smoke/audit.json
+              echo
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Production smoke did not produce audit.json.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
