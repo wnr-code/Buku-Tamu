@@ -20,6 +20,16 @@ function environment(): Env {
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn()); });
 
 describe('authenticated Worker contracts', () => {
+  it('allows same-origin Web requests on the combined production Worker', async () => {
+    const env = environment();
+    delete env.ALLOWED_ORIGINS;
+    const response = await worker.fetch(new Request('https://buku.example.com/api/errors', {
+      method: 'OPTIONS', headers: { Origin: 'https://buku.example.com' },
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(204);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://buku.example.com');
+  });
+
   it('forwards staff sync with the user JWT so PostgREST RLS is enforced', async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = [];
     vi.mocked(fetch).mockImplementation(async (input, init) => {

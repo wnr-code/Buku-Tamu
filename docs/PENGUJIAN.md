@@ -1,19 +1,20 @@
 # Laporan pengujian dan kesiapan rilis
 
-Tanggal pemeriksaan final: **1 Desember 2026**. Status mencakup pemeriksaan sandbox dan GitHub Actions pada PR #1. Hasil CI terakhir yang diverifikasi: run [`46685757259`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46685757259) dan security run [`46685757399`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46685757399), commit `a10b496`. Database CI bersifat lokal/sekali pakai; status production cloud tetap dipisahkan.
+Tanggal pemeriksaan perubahan terbaru: **2 Desember 2026**. Baseline `main` setelah PR #1: CI run [`46803490746`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46803490746) PASS pada merge commit `34e1c18`; security run [`46687248543`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46687248543) PASS pada commit `0d7fe6a`. Perbaikan Cloudflare berikutnya diperiksa terpisah melalui PR dan CI-nya. Database CI bersifat lokal/sekali pakai; status production cloud tetap dipisahkan.
 
 ## Ringkasan hasil akhir
 
 | Area | Status | Bukti / batas |
 | --- | --- | --- |
 | ESLint | PASS | `npm run lint` selesai tanpa error/warning. |
-| Unit/contract test | PASS | `npm test`: **14 file, 67 test** lulus. Meliputi validasi, outbox, izin, cache, R2, Worker, purge, SQLite revision, tema, entitlement, sanitasi diagnostik, dan cache acara publik. |
+| Unit/contract test | PASS | `npm test`: **15 file, 71 test** lulus pada pemeriksaan lokal perbaikan Cloudflare. Meliputi validasi, outbox, izin, cache, R2, Worker, kontrak config Web+API, purge, SQLite revision, tema, entitlement, sanitasi diagnostik, dan cache acara publik. |
 | TypeScript Web/PWA | PASS | Bagian dari `npm run build` / `tsc -b`. |
 | TypeScript Cloudflare Worker | PASS | `npm run worker:check`. |
 | Production build Web/PWA | PASS | Manifest, service worker, dan lazy chunks dihasilkan; 52 entry precache, sekitar 1,48 MiB. |
-| Wrangler dry-run | PASS | 42,69 KiB / gzip 10,71 KiB. Binding KV yang diberikan user dan R2 `cloud` terbaca; owner/repo GitHub non-secret terbaca. Tidak ada deploy atau runtime cloud test. |
+| Wrangler dry-run | PASS | 42,79 KiB / gzip 10,73 KiB; 54 static asset terbaca. Root config menggabungkan Web+API pada `buku-tamu`, `/api/*` Worker-first, fallback SPA native, serta binding KV/R2/cron tetap terbaca. Tidak ada auto-setup, deploy, atau runtime cloud test. |
+| Workers Assets routing lokal | PASS (simulasi lokal) | `/app` menghasilkan React `index.html`; `/api/health` menghasilkan JSON dengan binding R2 lokal; `/api/*` tidak dikenal menghasilkan JSON 404; manifest PWA 200. Wrangler `--local` dihentikan setelah pemeriksaan; bukan runtime cloud. |
 | Dependency production audit | PASS | `npm audit --omit=dev`: **0 vulnerability** dilaporkan. |
-| CI secret scan | PASS | TruffleHog pada commit upstream yang dipin lulus pada security run `46685757399`. Dependency Review di-skip sampai Dependency Graph dan `DEPENDENCY_REVIEW_ENABLED=true` diaktifkan pemilik repository. |
+| CI secret scan | PASS | TruffleHog pada commit upstream yang dipin lulus pada security run `46687248543`. Dependency Review di-skip sampai Dependency Graph dan `DEPENDENCY_REVIEW_ENABLED=true` diaktifkan pemilik repository. |
 | Capacitor sync | PASS | `npm run android:sync`: build disalin, `@capacitor-community/sqlite@7.0.3` ditemukan. Build APK dibuktikan terpisah oleh CI di bawah. |
 | Browser smoke production | PASS | **21/21 assertion**, tanpa runtime/page error. Source: `tests/browser/smoke.mjs`. |
 | Registry dan tier tema | PASS (unit + browser) | Tepat 15 tema, ID unik, 4 Free + 11 Premium, empat preview, kategori/universal fallback. |
@@ -28,15 +29,15 @@ Tanggal pemeriksaan final: **1 Desember 2026**. Status mencakup pemeriksaan sand
 | Error boundary/reporter frontend | PASS (unit terbatas) | Sanitasi credential/JWT/query dan batas ukuran diuji. Pengiriman browser ke Worker production belum diuji. |
 | Cache acara publik | PASS (unit) | Round-trip, expiry tujuh hari, malformed data, eviction di atas 10 acara, dan removal setelah 403/404. |
 | Isolasi RLS dua owner | PASS (pgTAP CI) | 17 assertion lulus pada database lokal CI dengan dua owner, staff, dan anon. PostgREST production dengan dua token nyata tetap NOT TESTED. |
-| Migrasi `0001`–`0006` | PASS (database lokal CI) | Semua migrasi berhasil diterapkan oleh `supabase db start` pada run `46685757259`; enum `Acara formal` dipisahkan ke `0005`. Belum diterapkan/diverifikasi pada production. |
+| Migrasi `0001`–`0006` | PASS (database lokal CI) / BELUM DIVERIFIKASI (production) | Semua migrasi berhasil diterapkan oleh `supabase db start` pada CI `main` run `46803490746`; enum `Acara formal` dipisahkan ke `0005`. Supabase GitHub App memberi check success setelah merge, tetapi check tidak memuat log/history sehingga isi database production belum diverifikasi. |
 | pgTAP lifecycle/tema | PASS (database lokal CI) | 1 setup helper, 14 assertion lifecycle, dan 18 assertion tema/entitlement/reporting lulus. CI juga menemukan dan membuktikan perbaikan guard direct-theme-write untuk JWT user. |
 | Registrasi/login/reset email | NOT TESTED | Memerlukan project Auth BukuTamu dan provider email. Mode demo bukan auth nyata. |
-| Bootstrap akun developer | BELUM DILAKUKAN | Target yang disetujui kini `bukutamu` (`gicdhnetxwnsptjicxpu`, `ap-northeast-1`). Konektor tidak memiliki izin organisasi target; migrasi disiapkan melalui GitHub Integration. Tidak ada password yang disimpan dan belum ada perubahan Auth/cloud oleh agent. |
+| Bootstrap akun developer | BELUM DILAKUKAN | Target yang disetujui `bukutamu` (`gicdhnetxwnsptjicxpu`, `ap-northeast-1`). PR #1 sudah merged dan Supabase GitHub App memberi success, tetapi migration history/skema production belum diverifikasi. Tidak ada password yang disimpan atau perubahan Auth oleh agent. |
 | GitHub issue otomatis | BELUM AKTIF | Token backend belum tersedia; tidak ada issue nyata yang dibuat. Dashboard menampilkan `not_configured`. Tidak ada klaim auto-fix Arena. |
-| Public API/CORS/KV/R2/Turnstile cloud | NOT TESTED | Handler/typecheck/mock/dry-run lulus; tidak ada deployment atau resource nyata yang disentuh. Turnstile frontend belum terintegrasi. |
-| Cloudflare Workers Builds | FAIL (integrasi eksternal) | Check dashboard menargetkan Worker `buku-tamu`, sedangkan `cloudflare/wrangler.toml` bernama `buku-tamu-public-api`. Dry-run lokal PASS; log/build dashboard belum dapat diinspeksi dari Arena dan konfigurasi resource harus diverifikasi sebelum deploy. |
-| Sinkronisasi Supabase/Worker production | NOT TESTED | Project target sudah ditetapkan, tetapi migrasi production dan credential runtime belum tersedia untuk pengujian end-to-end. |
-| Build APK/AAB | PASS (debug APK CI) / NOT TESTED (AAB) | `testDebugUnitTest assembleDebug` dan upload `app-debug.apk` lulus pada run `46685757259`. AAB release, signing, dan perangkat belum diuji. |
+| Public API/CORS/KV/R2/Turnstile cloud | NOT TESTED | Handler/typecheck/mock/dry-run lulus, termasuk same-origin Web pada Worker gabungan. Deployment production sebelumnya gagal dan runtime cloud/resource nyata belum diuji. Turnstile frontend belum terintegrasi. |
+| Cloudflare Workers Builds | FAIL (production) / PASS (perbaikan lokal) | Log build `ba8dffc0-720d-4871-b5e2-854ab69be2b0` membuktikan error `_redirects` infinite loop (`100324`) setelah Vite berhasil. Root config kini menggabungkan Web+API pada `buku-tamu`, menghapus redirect tersebut, dan mempertahankan binding; menunggu CI dan deploy production baru untuk verifikasi. |
+| Sinkronisasi Supabase/Worker production | NOT TESTED | Supabase GitHub App success pada `main`, tetapi migration history/skema production belum diperiksa. Credential runtime Worker dan end-to-end Supabase/Worker belum diuji. |
+| Build APK/AAB | PASS (debug APK CI) / NOT TESTED (AAB) | `testDebugUnitTest assembleDebug` dan upload `app-debug.apk` lulus pada CI `main` run `46803490746`. AAB release, signing, dan perangkat belum diuji. |
 | Native crash capture | PASS (compile CI) / NOT TESTED (perangkat) | Plugin Java ikut compile pada build CI; process death, penyimpanan crash, dan pengiriman nyata belum diuji pada perangkat. |
 | SQLite native/process death | NOT TESTED | Source dan `cap sync` lulus; perlu APK, emulator/perangkat, dan restore drill. |
 | Audit aksesibilitas | NOT TESTED | Smoke visual/overflow bukan pengganti keyboard, screen reader, contrast audit, dan assistive technology. |
@@ -78,7 +79,7 @@ npm test
 npm run worker:check
 npm run build
 npx cap sync android
-npx wrangler deploy --config cloudflare/wrangler.toml --dry-run
+npm run worker:dry-run
 npm audit --omit=dev
 ```
 
