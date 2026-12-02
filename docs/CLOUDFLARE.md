@@ -1,6 +1,6 @@
 # Cloudflare Worker, R2, dan KV
 
-Konfigurasi deploy utama adalah **`wrangler.jsonc` pada root repository**. Satu Worker **`buku-tamu`** melayani Web/PWA dari `dist` dan API dari `cloudflare/worker.ts`. Production deploy otomatis dilakukan oleh integrasi **Cloudflare Workers Builds yang sudah terhubung ke GitHub**; Cloudflare mengelola autentikasi integrasi, sehingga jalur ini tidak memerlukan secret `CLOUDFLARE_API_TOKEN` di GitHub Actions. GitHub Actions di repository hanya menjalankan CI dan smoke manual read-only. Perintah pembuatan namespace/domain/deploy hanya panduan setelah approval.
+The primary deployment configuration is **`wrangler.jsonc` at the repository root**. A single **`buku-tamu`** Worker serves the Web/PWA from `dist` and the API from `cloudflare/worker.ts`. Production deployment is automated through the existing **Cloudflare Workers Builds GitHub integration**; Cloudflare manages its authorization, so GitHub Actions does not need a `CLOUDFLARE_API_TOKEN` secret. Repository GitHub Actions run CI and a manually triggered, read-only smoke test only. The namespace, domain, and deployment commands below are reference instructions and require approval before use.
 
 ## 1. Arsitektur API
 
@@ -150,11 +150,11 @@ VITE_APP_MODE=production npm run worker:deploy
 # Setara dengan: npm run build && npx wrangler deploy --config wrangler.jsonc
 ```
 
-## 8. Cloudflare Workers Builds yang terhubung ke GitHub
+## 8. Cloudflare Workers Builds connected to GitHub
 
-Deployment production dikendalikan oleh integrasi Cloudflare–GitHub. Saat commit masuk ke branch production `main`, Cloudflare Workers Builds membangun dan mendeploy Worker; otorisasi integrasi dikelola Cloudflare. Jalur ini tidak memerlukan secret `CLOUDFLARE_API_TOKEN` di GitHub Actions.
+Production deployment is handled by the Cloudflare–GitHub integration. When a commit reaches the production branch, `main`, Cloudflare Workers Builds builds and deploys the Worker. Cloudflare manages the integration's authorization; this path does not require a `CLOUDFLARE_API_TOKEN` GitHub Actions secret.
 
-Untuk service `buku-tamu`, gunakan konfigurasi production berikut:
+Use these production settings for the `buku-tamu` service:
 
 1. Production branch: `main`.
 2. Root directory: `/`.
@@ -162,11 +162,11 @@ Untuk service `buku-tamu`, gunakan konfigurasi production berikut:
 4. Deploy command: `npx wrangler deploy --config wrangler.jsonc`.
 5. Build variable: `VITE_APP_MODE=production`.
 
-Build harus menghasilkan `dist/` sebelum deploy karena `wrangler.jsonc` menunjuk ke folder tersebut. `npx wrangler preview` bukan perintah production deploy. Jangan gunakan build preview sebagai bukti deployment production. Pertahankan secrets dan bindings Worker yang sudah ada.
+The build must create `dist/` before deployment because `wrangler.jsonc` points to that directory. `npx wrangler preview` is not a production deployment command. Do not treat a preview build as proof of a production deployment. Preserve the existing Worker secrets and bindings.
 
-Setelah Cloudflare Build production untuk commit `main` sukses, jalankan workflow **Production read-only smoke** secara manual. Smoke memakai API production dan memblokir semua request selain GET/HEAD; jangan menjalankannya terhadap preview atau mock data.
+After Cloudflare reports a successful production build for the `main` commit, manually run the **Production read-only smoke** workflow. It uses the live production API and blocks requests other than GET/HEAD. Do not run it against preview or mock data.
 
-GitHub CI dan dry-run berguna untuk memeriksa kode/config, tetapi bukan bukti deployment. Verifikasi build production Cloudflare pada SHA yang tepat, lalu pastikan smoke read-only juga sukses.
+GitHub CI and dry-runs help validate code and configuration, but they do not prove deployment. Verify the Cloudflare production build for the exact SHA, then confirm the read-only smoke also succeeds.
 
 ## 9. Verifikasi setelah deploy
 
