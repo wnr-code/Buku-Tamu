@@ -107,6 +107,7 @@ try {
     if (result.inputs.some((size) => size < 16)) failures.push(`${slug}: form input below 16px`);
     if (result.brokenImages.length) failures.push(`${slug}: broken production media`);
     if (result.errors.length) failures.push(`${slug}: browser runtime errors`);
+    if (result.httpErrors.length) failures.push(`${slug}: HTTP errors: ${result.httpErrors.join(', ')}`);
     if (writes.length) failures.push(`${slug}: attempted a write request`);
     await page.close();
     activePage = undefined;

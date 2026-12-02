@@ -22,8 +22,14 @@ const server = createServer(async (request, response) => {
         response.end('Read-only production smoke proxy.');
         return;
       }
+      const headers = new Headers({ Accept: 'application/json' });
+      // Preserve the real browser client across the local proxy. Replacing its
+      // User-Agent with Node/undici changes the request evaluated by edge/WAF
+      // rules and makes this browser test fail before Chromium is exercised.
+      if (request.headers['user-agent']) headers.set('User-Agent', request.headers['user-agent']);
+      if (request.headers['accept-language']) headers.set('Accept-Language', request.headers['accept-language']);
       const upstream = await fetch(new URL(`${url.pathname}${url.search}`, productionOrigin), {
-        headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(30000),
+        headers, signal: AbortSignal.timeout(30000),
       });
       response.writeHead(upstream.status, {
         'Content-Type': upstream.headers.get('content-type') || 'application/json',
