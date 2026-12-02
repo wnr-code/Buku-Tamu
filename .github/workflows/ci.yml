@@ -52,6 +52,16 @@ jobs:
             done
             exit "$status"
           }
+          npm run test:accessibility 2>&1 | tee .cache/browser-check/accessibility.log || {
+            status=$?
+            grep -E 'ACCESSIBILITY|BROWSER ERRORS|TimeoutError' .cache/browser-check/accessibility.log | head -n 30 | while IFS= read -r line; do
+              printf '::error::%s\n' "${line//'%'/'%25'}"
+            done
+            tail -n 10 .cache/browser-check/accessibility.log | while IFS= read -r line; do
+              printf '::error::%s\n' "${line//'%'/'%25'}"
+            done
+            exit "$status"
+          }
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
