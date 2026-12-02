@@ -48,6 +48,13 @@ describe('payment receipt security', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('rejects an oversized streamed body before any database write', async () => {
+    const oversized = JSON.stringify({ transaction_id: 'tr_large', padding: 'x'.repeat(17_000) });
+    const response = await worker.fetch(webhook(oversized), environment(), {} as ExecutionContext);
+    expect(response.status).toBe(413);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('stores a verified receipt without raw supporter PII or granting entitlement', async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = [];
     vi.mocked(fetch).mockImplementation(async (input, init) => {

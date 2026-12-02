@@ -1,7 +1,7 @@
 import { getRuntimeConfig, type Env } from './env';
 import { createMediaKey, eventMediaPrefix, MAX_MEDIA_BYTES, mediaExtension, parseMediaKey, validateImageBytes } from './media-security';
 import { emptyLegacySupabaseEventMedia, emptyR2Prefix, purgeDueAccounts } from './purge';
-import { parseTrakteerReceipt, paymentProviderRuntime, verifyWebhookToken, type PaymentProvider } from './payments';
+import { parseTrakteerReceipt, paymentProviderRuntime, readBoundedRequestText, verifyWebhookToken, type PaymentProvider } from './payments';
 
 interface GuestPayload {
   eventId: string;
@@ -633,10 +633,12 @@ async function postTrakteerWebhook(request: Request, env: Env): Promise<Response
   if (!limited.allowed) throw new HttpError(429, 'Terlalu banyak webhook.');
   const receivedToken = request.headers.get('X-Webhook-Token') || '';
   if (!await verifyWebhookToken(receivedToken, env.TRAKTEER_WEBHOOK_TOKEN)) throw new HttpError(401, 'Webhook tidak diizinkan.');
+  let raw: string;
+  try { raw = await readBoundedRequestText(request); } catch { throw new HttpError(413, 'Payload webhook terlalu besar.'); }
   const enabledResult = await supabaseRest(env, '/payment_provider_settings?provider=eq.trakteer&select=enabled&limit=1');
   const enabledRows = enabledResult.ok ? await enabledResult.json() as Array<{ enabled: boolean }> : [];
   if (enabledRows[0]?.enabled !== true) throw new HttpError(409, 'Integrasi Trakteer sedang nonaktif.');
-  const receipt = await parseTrakteerReceipt(await request.text());
+  const receipt = await parseTrakteerReceipt(raw);
   if (!receipt) throw new HttpError(400, 'Receipt webhook tidak valid.');
   const inserted = await supabaseRest(env, '/payment_webhook_events?on_conflict=provider,external_id', {
     method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
