@@ -78,7 +78,7 @@ Payload hanya berisi fingerprint SHA-256, nama/pesan/stack yang disanitasi, path
 Endpoint: `POST /api/errors`.
 
 - Web/PWA: wajib origin yang diizinkan, validasi payload, rate limit 30/menit/IP, dan batas ukuran.
-- Android/internal: juga wajib `Authorization: ErrorReporter …`; secret hanya disuntikkan pada build internal terbatas, bukan Web/PWA publik.
+- Android: wajib origin WebView Capacitor `https://localhost`, tanpa reporter secret yang dapat diekstrak dari APK. Batas body 12 KiB ditegakkan saat streaming dan oversized request ditolak `413`. Origin bukan autentikasi rahasia; endpoint hanya menerima diagnostik tersanitasi dan tetap dibatasi 30/menit/IP.
 - Native crash disimpan sebagai satu file privat Android dan dikonsumsi pada peluncuran berikutnya. Crash yang mematikan proses tidak mungkin dikirim pada saat yang sama.
 - Database mendeduplikasi fingerprint dan menghitung occurrences.
 - Pembuatan issue dibatasi 20 issue baru/hari global. Pencarian fingerprint dilakukan sebelum create untuk mencegah duplikat; kegagalan pencarian tidak diikuti create buta.
@@ -94,9 +94,9 @@ Urutan yang disarankan setelah backup dan dry-run:
 1. Terapkan migrasi BukuTamu sampai `202612010005_event_formal_type.sql`, lalu `202612010006_themes_entitlements_reporting.sql` pada **project BukuTamu yang sesuai**.
 2. Jalankan `supabase db test`; `003_themes_entitlements_reporting.sql` memiliki 18 assertion tetapi belum dijalankan di sandbox.
 3. Pasang `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` pada Worker.
-4. Untuk Android, pasang `ERROR_REPORTER_SECRET`; suntikkan nilai yang sama hanya pada build Android/internal melalui `VITE_ERROR_REPORTER_SECRET` pada saat build. Semua `VITE_*` dapat diekstrak, jadi jangan menganggapnya rahasia permanen dan rotasi bila build bocor.
-5. Untuk issue otomatis, pasang `GITHUB_ISSUE_TOKEN` dengan hak minimum menulis issue pada `wnr-code/Buku-Tamu`. Owner/repo non-secret sudah ada di `wrangler.toml`.
-6. Set `ALLOWED_ORIGINS` ke domain produksi dan origin Android yang digunakan; nilai localhost di repository hanya untuk development.
+4. Untuk Android, build dengan `VITE_APP_MODE=production`; konfigurasi publik native ada di `config/public-runtime.json`. Jangan menambahkan reporter secret/service-role key ke APK.
+5. Untuk issue otomatis, pasang `GITHUB_ISSUE_TOKEN` dengan hak minimum menulis issue pada `wnr-code/Buku-Tamu`. Owner/repo non-secret sudah ada di `wrangler.jsonc`.
+6. Set `ALLOWED_ORIGINS` ke domain produksi tambahan. Origin WebView Capacitor `https://localhost` ditangani eksplisit oleh Worker; origin development Vite tetap untuk lokal.
 7. Deploy dengan approval, lalu uji error Web/PWA/Android, deduplikasi, kuota, issue nyata, pencabutan entitlement, dan fallback.
 
 Jangan menerapkan migrasi ini pada project yang memiliki skema aplikasi lain tanpa rekonsiliasi dan backup.

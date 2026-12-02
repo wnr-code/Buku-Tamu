@@ -155,12 +155,38 @@ describe('authenticated Worker contracts', () => {
     expect(recorded?.init?.body).not.toContain('private-value');
   });
 
-  it('requires the Android reporter secret and never creates an issue for an unauthenticated native report', async () => {
+  it('rejects native diagnostics without the Capacitor origin even if an extractable APK secret is supplied', async () => {
     const response = await worker.fetch(new Request('https://api.example.com/api/errors', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fingerprint: 'b'.repeat(64), errorName: 'RuntimeException', message: 'Native crash', route: '/native', platform: 'android', source: 'native-crash', appVersion: '0.1.0' }),
-    }), { ...environment(), ERROR_REPORTER_SECRET: 'a-secure-server-only-reporter-secret-12345' }, {} as ExecutionContext);
-    expect(response.status).toBe(401);
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'ErrorReporter extractable-apk-secret-that-must-not-be-used' },
+      body: JSON.stringify({ fingerprint: 'b'.repeat(64), errorName: 'RuntimeException', message: 'Native crash', route: '/native', platform: 'android', source: 'native-crash', appVersion: '1.1.0' }),
+    }), environment(), {} as ExecutionContext);
+    expect(response.status).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('accepts bounded Android diagnostics from Capacitor without embedding a reporter secret', async () => {
+    const tasks: Promise<void>[] = [];
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/rest/v1/rpc/record_error_report')) return json({ fingerprint: 'b'.repeat(64) });
+      if (url.includes('/rest/v1/error_reports?')) return json([]);
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/errors', {
+      method: 'POST', headers: { Origin: 'https://localhost', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fingerprint: 'b'.repeat(64), errorName: 'RuntimeException', message: 'Native crash', route: '/native', platform: 'android', source: 'native-crash', appVersion: '1.1.0' }),
+    }), environment(), { waitUntil: (task: Promise<void>) => tasks.push(task) } as ExecutionContext);
+    expect(response.status).toBe(202);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://localhost');
+    await Promise.all(tasks);
+  });
+
+  it('streams and rejects oversized diagnostic bodies before buffering them', async () => {
+    const response = await worker.fetch(new Request('https://api.example.com/api/errors', {
+      method: 'POST', headers: { Origin: 'https://localhost', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fingerprint: 'b'.repeat(64), errorName: 'Error', message: 'x'.repeat(13_000), route: '/', platform: 'android', source: 'window', appVersion: '1.1.0' }),
+    }), environment(), {} as ExecutionContext);
+    expect(response.status).toBe(413);
     expect(fetch).not.toHaveBeenCalled();
   });
 

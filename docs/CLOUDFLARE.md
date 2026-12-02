@@ -72,15 +72,13 @@ Batas awal: 20 request/menit/IP umum, 5 submit/menit/IP/acara, 120 sinkronisasi/
 cp cloudflare/.dev.vars.example .dev.vars
 npx wrangler secret put SUPABASE_URL --config wrangler.jsonc
 npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --config wrangler.jsonc
-# Opsional untuk Android/internal reporter:
-npx wrangler secret put ERROR_REPORTER_SECRET --config wrangler.jsonc
 # Wajib hanya untuk mengaktifkan pembuatan issue GitHub:
 npx wrangler secret put GITHUB_ISSUE_TOKEN --config wrangler.jsonc
 ```
 
-`GITHUB_ISSUE_OWNER` dan `GITHUB_ISSUE_REPO` adalah konfigurasi non-secret pada `wrangler.jsonc`. Tanpa token, endpoint tetap dapat menyimpan laporan tetapi status issue harus `not_configured`; tidak boleh diklaim aktif. Web/PWA memakai validasi origin, payload, dan rate limit tanpa secret di bundle. Android/internal memakai reporter secret. Kuota global awal adalah 20 issue baru/hari; fingerprint dicari sebelum create untuk mencegah duplikasi.
+`GITHUB_ISSUE_OWNER` dan `GITHUB_ISSUE_REPO` adalah konfigurasi non-secret pada `wrangler.jsonc`. Tanpa token, endpoint tetap dapat menyimpan laporan tetapi status issue harus `not_configured`; tidak boleh diklaim aktif. Web/PWA memakai validasi origin, payload, dan rate limit tanpa secret di bundle. Android memakai origin WebView Capacitor `https://localhost`, payload diagnostik maksimal 12 KiB yang dibaca secara streaming, sanitasi, dan rate limit yang sama; **tidak ada reporter secret di APK**. Origin adalah pembatas browser/WebView, bukan autentikasi rahasia. Kuota global awal adalah 20 issue baru/hari; fingerprint dicari sebelum create untuk mencegah duplikasi.
 
-Jangan menaruh secret pada chat, `wrangler.jsonc`, `VITE_*`, screenshot, atau log. Request yang origin-nya sama dengan Worker diterima sebagai same-origin. `ALLOWED_ORIGINS` hanya diperlukan untuk origin Web/Android tambahan, berisi origin eksak yang dipisahkan koma; wildcard tidak disarankan produksi. `keep_vars=true` mempertahankan variabel dashboard yang tidak dideklarasikan di Git, dan Wrangler tidak menghapus secrets yang tidak disebutkan saat deploy.
+Jangan menaruh secret pada chat, `wrangler.jsonc`, `VITE_*`, screenshot, atau log. Request yang origin-nya sama dengan Worker diterima sebagai same-origin. Origin Capacitor HTTPS `https://localhost` diterima agar APK dapat memakai API production; `ALLOWED_ORIGINS` hanya diperlukan untuk origin Web tambahan, berisi origin eksak yang dipisahkan koma. Wildcard tidak disarankan produksi. `keep_vars=true` mempertahankan variabel dashboard yang tidak dideklarasikan di Git, dan Wrangler tidak menghapus secrets yang tidak disebutkan saat deploy.
 
 ## 5. Menjalankan lokal
 
@@ -134,7 +132,10 @@ VITE_SUPABASE_URL=https://PROJECT.supabase.co
 VITE_SUPABASE_ANON_KEY=PUBLISHABLE_KEY
 # Wajib kosong untuk arsitektur website + API pada Worker yang sama.
 VITE_PUBLIC_API_URL=
+VITE_APP_MODE=production
 ```
+
+`config/public-runtime.json` memuat URL project, **publishable key**, dan origin API production untuk fallback build native. Nilai tersebut memang publik dan tetap dilindungi RLS; jangan pernah menggantinya dengan service-role/secret key. Build Android CI menetapkan `VITE_APP_MODE=production` secara eksplisit agar tidak jatuh ke data demo.
 
 Deploy production hanya setelah approval:
 
@@ -152,7 +153,7 @@ Perbaikan di repository kini menyediakan root config eksplisit untuk Worker gabu
 1. Service adalah **`buku-tamu`** dengan custom domain yang sudah ada; jangan mengganti nama atau menghapus service.
 2. Working/root directory adalah root repository (`.`), build command `npm run build`, dan output directory `dist` bila field tersebut diminta.
 3. Deploy command adalah **`npx wrangler deploy --config wrangler.jsonc`**. Perintah lama `npx wrangler deploy` juga akan menemukan root config, tetapi perintah eksplisit memudahkan audit log.
-4. Environment build memuat URL Supabase dan anon/publishable key pada `VITE_*`; `VITE_PUBLIC_API_URL` harus kosong. Jangan memasukkan service-role/secret ke variabel `VITE_*`.
+4. Environment build memuat URL Supabase dan anon/publishable key pada `VITE_*`; `VITE_PUBLIC_API_URL` harus kosong dan `VITE_APP_MODE=production`. Jangan memasukkan service-role/secret ke variabel `VITE_*`.
 5. Secrets `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` berada pada Worker target. Secret opsional lain hanya diaktifkan sesuai fitur yang benar-benar digunakan.
 6. Binding `RATE_LIMIT`, `APP_CONFIG`, dan `BukuTamu` mengarah ke resource yang disetujui. Dry-run membuktikan deklarasi config, bukan akses runtime.
 7. Pull request hanya boleh menghasilkan preview, bukan deployment production. Production tetap mengikuti merge dan approval pemilik.

@@ -1,0 +1,54 @@
+name: Production read-only smoke
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      public_slugs:
+        description: Comma-separated active, public production event slugs
+        required: true
+        default: ja-far-iklimah,desa-wanasigra
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  production-ui:
+    name: Current Web UI with real production data
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
+        working-directory: tests/browser
+      - run: npm run build
+        env:
+          VITE_APP_MODE: production
+      - name: Test the built UI without writing to production
+        shell: bash
+        env:
+          PRODUCTION_API_ORIGIN: https://bukutamu.cgs.my.id
+          PRODUCTION_PUBLIC_SLUGS: ${{ inputs.public_slugs || 'ja-far-iklimah,desa-wanasigra' }}
+          PRODUCTION_SMOKE_OUTPUT: production-smoke
+        run: |
+          node tests/browser/production-proxy.mjs &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 \
+            http://127.0.0.1:4175/ > /dev/null
+          npm run test:production
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: production-readonly-smoke
+          path: production-smoke
+          retention-days: 7
+          if-no-files-found: error

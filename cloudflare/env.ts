@@ -3,7 +3,6 @@ export interface Env {
   SUPABASE_SERVICE_ROLE_KEY: string;
   ALLOWED_ORIGINS?: string;
   TURNSTILE_SECRET_KEY?: string;
-  ERROR_REPORTER_SECRET?: string;
   GITHUB_ISSUE_TOKEN?: string;
   GITHUB_ISSUE_OWNER?: string;
   GITHUB_ISSUE_REPO?: string;

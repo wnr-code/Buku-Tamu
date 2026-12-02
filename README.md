@@ -81,7 +81,10 @@ Isi hanya URL dan **anon/publishable key** pada environment frontend:
 VITE_SUPABASE_URL=https://PROJECT.supabase.co
 VITE_SUPABASE_ANON_KEY=PUBLISHABLE_KEY
 VITE_PUBLIC_API_URL=
+VITE_APP_MODE=production
 ```
+
+Build Android CI secara eksplisit memakai `VITE_APP_MODE=production` dan konfigurasi publik pada `config/public-runtime.json`, sehingga tidak diam-diam membuka data demo. Publishable key memang boleh berada di client dan tetap tunduk pada RLS. Mode demo hanya untuk pratinjau lokal yang disengaja (`VITE_APP_MODE=demo`).
 
 Deployment gabungan memakai satu Worker `buku-tamu` untuk Web/PWA dan `/api`, sehingga `VITE_PUBLIC_API_URL` dikosongkan. Isi dengan origin API HTTPS hanya jika sengaja memakai Worker API terpisah. **Jangan pernah** memakai `SUPABASE_SERVICE_ROLE_KEY` pada variabel `VITE_*`, Android, GitHub Pages, atau kode browser.
 

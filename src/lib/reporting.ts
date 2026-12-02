@@ -26,7 +26,6 @@ interface ErrorReport {
 
 const NativeReporter = registerPlugin<NativeErrorReporter>('NativeErrorReporter');
 const STORAGE_KEY = 'bukutamu:error-outbox:v1';
-const reporterSecret = import.meta.env.VITE_ERROR_REPORTER_SECRET || '';
 let initialized = false;
 let flushing = false;
 
@@ -99,7 +98,7 @@ export async function flushErrorReports(): Promise<void> {
   try {
     const response = await fetch(`${publicApiUrl}/api/errors`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(reporterSecret ? { Authorization: `ErrorReporter ${reporterSecret}` } : {}) },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(report),
     });
     if (response.ok) {
