@@ -31,6 +31,16 @@ describe('offline outbox', () => {
     expect(queued[0].payload.idempotencyKey).toBe(entry.idempotencyKey);
   });
 
+  it('uses the public idempotency key as the row id required by the Worker', async () => {
+    const key = crypto.randomUUID();
+    const entry = await queueGuest({ ...draft(), inputMethod: 'self', visitPurpose: 'Surat & administrasi', idempotencyKey: key }, user, `public:${key}`);
+    const queued = (await db.outbox.toArray())[0];
+    expect(entry.id).toBe(key);
+    expect(entry.idempotencyKey).toBe(key);
+    expect(queued.payload.id).toBe(queued.payload.idempotencyKey);
+    expect(queued.payload.visitPurpose).toBe('Surat & administrasi');
+  });
+
   it('rejects an accidental retry with the same idempotency key', async () => {
     const value = { ...draft(), idempotencyKey: crypto.randomUUID() };
     await queueGuest(value, user);

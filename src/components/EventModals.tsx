@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { useApp, type CreateEventInput } from '../context/AppContext';
 import { db } from '../lib/db';
 import { formatDate } from '../lib/format';
+import { EVENT_TYPE_GROUPS, getGuestFormProfile, isInstitutionType } from '../lib/guest-form';
 import { storeMediaFile } from '../lib/media';
 import { validateGuestDraft } from '../lib/validation';
 import { resolveEventTheme, themeVariables } from '../lib/themes';
@@ -16,6 +17,7 @@ export function GuestFormModal({ open, onClose, entry }: { open: boolean; onClos
   const [eventId, setEventId] = useState(selectedEvent?.id || '');
   const [guestName, setGuestName] = useState('');
   const [origin, setOrigin] = useState('');
+  const [visitPurpose, setVisitPurpose] = useState('');
   const [attendeeCount, setAttendeeCount] = useState(1);
   const [whatsapp, setWhatsapp] = useState('');
   const [wishes, setWishes] = useState('');
@@ -31,6 +33,7 @@ export function GuestFormModal({ open, onClose, entry }: { open: boolean; onClos
     setEventId(entry?.eventId || selectedEvent?.id || events[0]?.id || '');
     setGuestName(entry?.guestName || '');
     setOrigin(entry?.origin || '');
+    setVisitPurpose(entry?.visitPurpose || '');
     setAttendeeCount(entry?.attendeeCount || 1);
     setWhatsapp(entry?.whatsapp || '');
     setWishes(entry?.wishes || '');
@@ -40,13 +43,13 @@ export function GuestFormModal({ open, onClose, entry }: { open: boolean; onClos
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    const draft = { eventId, guestName, origin, attendeeCount, whatsapp, wishes, staffNotes, inputMethod: 'staff' as const, idempotencyKey: idempotencyKey.current };
+    const draft = { eventId, guestName, origin, visitPurpose, attendeeCount, whatsapp, wishes, staffNotes, inputMethod: 'staff' as const, idempotencyKey: idempotencyKey.current };
     const validation = validateGuestDraft(draft);
     if (!validation.valid) { setErrors(validation.errors); return; }
     if (!getEventPermissions(eventId).manageGuests) { notify('Akses hanya-baca', 'Anda tidak dapat mengubah tamu pada acara ini.', 'error'); return; }
     setSubmitting(true);
     try {
-      if (entry) await updateGuest(entry.id, { guestName, origin, attendeeCount, whatsapp: whatsapp || undefined, wishes: wishes || undefined, staffNotes: staffNotes || undefined });
+      if (entry) await updateGuest(entry.id, { guestName, origin, visitPurpose: visitPurpose || undefined, attendeeCount, whatsapp: whatsapp || undefined, wishes: wishes || undefined, staffNotes: staffNotes || undefined });
       else await addGuest(draft);
       notify(entry ? 'Perubahan tamu disimpan' : 'Tamu berhasil dicatat', isDemo ? `${guestName} · ${attendeeCount} orang · tersimpan lokal dalam mode pratinjau.` : `${guestName} · ${attendeeCount} orang.`);
       onClose();
@@ -57,16 +60,18 @@ export function GuestFormModal({ open, onClose, entry }: { open: boolean; onClos
 
   const receptionEvent = events.find((item) => item.id === eventId) || selectedEvent;
   const receptionTheme = resolveEventTheme(receptionEvent?.themeId, receptionEvent?.type, true);
+  const formProfile = getGuestFormProfile(receptionEvent?.type);
   return <Modal open={open} onClose={onClose} title={entry ? 'Edit catatan tamu' : 'Catat tamu baru'} description={entry ? `ID transaksi: ${entry.id.slice(0, 8).toUpperCase()}` : 'Catat kehadiran tamu atau rombongan yang datang.'} size="lg">
     <div className="themed-checkin" style={themeVariables(receptionTheme)}>
       <div className="themed-checkin__context"><span><CheckCircle2 size={16} />{receptionTheme.name}</span><small>Tampilan penerimaan · fungsi pencatatan tetap standar</small></div>
     <form onSubmit={submit} className="form-stack">
       <div className="form-grid form-grid--2">
-        <Field label="Nama tamu / rombongan" required error={errors.guestName} className="form-grid__full">
-          <Input autoFocus value={guestName} onChange={(event) => setGuestName(event.target.value)} placeholder="Contoh: Keluarga Bapak H. Dede" maxLength={120} />
+        <Field label={formProfile.nameLabel} required error={errors.guestName} className="form-grid__full">
+          <Input autoFocus value={guestName} onChange={(event) => setGuestName(event.target.value)} placeholder={formProfile.namePlaceholder} maxLength={120} autoComplete="name" />
         </Field>
-        <Field label="Acara" required><Select value={eventId} onChange={(event) => setEventId(event.target.value)} disabled={Boolean(entry)}>{writableEvents.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</Select></Field>
-        <Field label="Asal / kelompok keluarga" error={errors.origin}><Input value={origin} onChange={(event) => setOrigin(event.target.value)} placeholder="Contoh: Keluarga mempelai perempuan" maxLength={120} /></Field>
+        <Field label="Acara / layanan" required><Select value={eventId} onChange={(event) => { setEventId(event.target.value); setVisitPurpose(''); }} disabled={Boolean(entry)}>{writableEvents.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</Select></Field>
+        <Field label={formProfile.originLabel} hint="Opsional" error={errors.origin}><Input value={origin} onChange={(event) => setOrigin(event.target.value)} placeholder={formProfile.originPlaceholder} maxLength={120} /></Field>
+        <Field label={formProfile.purposeLabel} hint="Opsional untuk input petugas" error={errors.visitPurpose} className="form-grid__full"><Select value={visitPurpose} onChange={(event) => setVisitPurpose(event.target.value)} aria-label={formProfile.purposeLabel}><option value="">Pilih tujuan kunjungan</option>{formProfile.purposes.map((option) => <option key={option.label} value={option.label}>{option.label}</option>)}{visitPurpose && !formProfile.purposes.some((option) => option.label === visitPurpose) && <option value={visitPurpose}>{visitPurpose}</option>}</Select></Field>
         <Field label="Jumlah orang hadir" required error={errors.attendeeCount}>
           <div className="number-stepper"><button type="button" onClick={() => setAttendeeCount((count) => Math.max(1, count - 1))} aria-label="Kurangi jumlah"><Minus size={17} /></button><input type="number" min="1" max="100" value={attendeeCount} onChange={(event) => setAttendeeCount(Number(event.target.value))} aria-label="Jumlah orang hadir" /><button type="button" onClick={() => setAttendeeCount((count) => Math.min(100, count + 1))} aria-label="Tambah jumlah"><Plus size={17} /></button></div>
         </Field>
@@ -84,7 +89,7 @@ export function GuestFormModal({ open, onClose, entry }: { open: boolean; onClos
 export function QrModal({ event, open, onClose }: { event: EventItem | null; open: boolean; onClose: () => void }) {
   const { notify } = useApp();
   if (!event) return null;
-  const url = `${window.location.origin}/e/${event.publicSlug}`;
+  const url = `${window.location.origin}/e/${event.publicSlug}#formulir`;
   const copy = async () => {
     await navigator.clipboard.writeText(url);
     notify('Tautan disalin', 'Tautan halaman tamu siap dibagikan.');
@@ -102,15 +107,13 @@ export function QrModal({ event, open, onClose }: { event: EventItem | null; ope
     <div className="qr-modal qr-modal--themed" style={themeVariables(theme)}>
       <div className="qr-theme-label"><span>{theme.name}</span><Link to="/app/themes">Ganti tema</Link></div>
       <div className="qr-modal__event"><Avatar name={event.name} src={event.photoUrl} square /><div><strong>{event.name}</strong><span>{formatDate(event.startsAt)}</span></div></div>
-      <div className="qr-code"><QRCodeCanvas value={url} size={210} level="H" marginSize={2} bgColor="#ffffff" fgColor="#173f35" /></div>
+      <div className="qr-code" data-qr-value={url}><QRCodeCanvas value={url} size={210} level="H" marginSize={2} bgColor="#ffffff" fgColor="#173f35" /></div>
       <div className="qr-modal__link"><Link2 size={16} /><span>{url.replace(/^https?:\/\//, '')}</span><button onClick={copy} aria-label="Salin tautan"><Copy size={16} /></button></div>
       <p>Pindai kode ini menggunakan kamera ponsel. Pastikan status acara aktif dan input mandiri diizinkan.</p>
       <div className="qr-modal__actions"><Button variant="secondary" icon={<Download size={17} />} onClick={download}>Unduh QR</Button><Link to={`/e/${event.publicSlug}`} target="_blank" className="button button--primary button--md"><ExternalLink size={17} />Buka halaman</Link></div>
     </div>
   </Modal>;
 }
-
-const eventTypes: EventType[] = ['Pernikahan', 'Khitanan', 'Aqiqah', 'Ulang tahun', 'Pengajian', 'Syukuran', 'Acara formal', 'Lainnya'];
 
 export function CreateEventModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { addEvent, user, notify } = useApp();
@@ -156,12 +159,12 @@ export function CreateEventModal({ open, onClose }: { open: boolean; onClose: ()
   };
 
   const next = () => {
-    if (!name.trim() || !startsAt) { notify('Lengkapi informasi utama', 'Nama acara dan tanggal wajib diisi.', 'error'); return; }
+    if (!name.trim() || !startsAt) { notify('Lengkapi informasi utama', 'Nama acara/layanan dan tanggal wajib diisi.', 'error'); return; }
     setStep(2);
   };
   const submit = async () => {
     setSaving(true);
-    const profiles = type === 'Pernikahan'
+    const profiles = isInstitutionType(type) ? [] : type === 'Pernikahan'
       ? [
           { name: profileOne, roleLabel: 'Mempelai Perempuan', photoMediaId: profileOneMedia?.id, photoUrl: profileOneMedia?.url },
           { name: profileTwo, roleLabel: 'Mempelai Laki-laki', photoMediaId: profileTwoMedia?.id, photoUrl: profileTwoMedia?.url },
@@ -173,28 +176,29 @@ export function CreateEventModal({ open, onClose }: { open: boolean; onClose: ()
     finally { setSaving(false); }
   };
 
-  return <Modal open={open} onClose={onClose} title="Buat acara baru" description={`Langkah ${step} dari 2 · ${step === 1 ? 'Informasi acara' : 'Halaman publik & profil'}`} size="lg">
-    <div className="step-indicator"><span className="active"><i>{step > 1 ? <Check size={13} /> : '1'}</i>Informasi acara</span><b /><span className={step === 2 ? 'active' : ''}><i>2</i>Profil & publikasi</span></div>
+  const editorProfile = getGuestFormProfile(type);
+  return <Modal open={open} onClose={onClose} title="Buat buku tamu baru" description={`Langkah ${step} dari 2 · ${step === 1 ? 'Informasi acara / layanan' : 'Halaman publik & identitas'}`} size="lg">
+    <div className="step-indicator"><span className="active"><i>{step > 1 ? <Check size={13} /> : '1'}</i>Informasi utama</span><b /><span className={step === 2 ? 'active' : ''}><i>2</i>Publikasi</span></div>
     {step === 1 ? <div className="form-grid form-grid--2">
-      <Field label="Nama acara" required className="form-grid__full"><Input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="Contoh: Pernikahan Nadia & Bima" maxLength={140} /></Field>
-      <Field label="Jenis acara" required><Select value={type} onChange={(event) => setType(event.target.value as EventType)}>{eventTypes.map((item) => <option key={item}>{item}</option>)}</Select></Field>
+      <Field label="Nama acara / layanan" required className="form-grid__full"><Input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder={editorProfile.eventNamePlaceholder} maxLength={140} /></Field>
+      <Field label="Jenis acara / instansi" required><Select value={type} onChange={(event) => setType(event.target.value as EventType)}>{EVENT_TYPE_GROUPS.map((group) => <optgroup key={group.label} label={group.label}>{group.values.map((item) => <option key={item}>{item}</option>)}</optgroup>)}</Select></Field>
       <Field label="Tanggal & waktu mulai" required><Input type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} /></Field>
-      <Field label="Penyelenggara" className="form-grid__full"><Input value={organizer} onChange={(event) => setOrganizer(event.target.value)} placeholder="Nama keluarga atau penyelenggara" /></Field>
-      <Field label="Lokasi acara" className="form-grid__full"><Input value={location} onChange={(event) => setLocation(event.target.value)} placeholder="Nama gedung, alamat, atau tautan lokasi" /></Field>
+      <Field label="Penyelenggara / instansi" className="form-grid__full"><Input value={organizer} onChange={(event) => setOrganizer(event.target.value)} placeholder={editorProfile.organizerPlaceholder} /></Field>
+      <Field label="Lokasi" className="form-grid__full"><Input value={location} onChange={(event) => setLocation(event.target.value)} placeholder="Nama gedung, alamat, kantor, atau tautan lokasi" /></Field>
       <Field label="Deskripsi singkat" className="form-grid__full"><textarea className="input textarea" rows={3} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Sambutan singkat untuk ditampilkan pada halaman tamu" /></Field>
     </div> : <div className="event-publish-form">
       <div className="photo-upload-row">
         <div className="photo-upload-preview">{photoUrl ? <img src={photoUrl} alt="Pratinjau foto acara" /> : <ImagePlus size={27} />}</div>
         <div><strong>Foto atau logo acara <span>(opsional)</span></strong><p>JPG, PNG, atau WebP · Maksimal 2 MB</p>{photoError && <p className="text-error">{photoError}</p>}<div className="button-row"><label className="button button--secondary button--sm"><ImagePlus size={15} />{photoUrl ? 'Ganti foto' : 'Pilih foto'}<input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => void upload(event.target.files?.[0])} /></label>{photoUrl && <Button size="sm" variant="ghost" icon={<Trash2 size={15} />} onClick={() => { setPhotoUrl(''); setPhotoMediaId(undefined); }}>Hapus</Button>}</div></div>
       </div>
-      <div className="form-grid form-grid--2">
+      {!isInstitutionType(type) && <div className="form-grid form-grid--2">
         <Field label={type === 'Pernikahan' ? 'Nama mempelai perempuan' : 'Nama profil utama'}><div className="profile-input-photo"><Input value={profileOne} onChange={(event) => setProfileOne(event.target.value)} placeholder="Nama yang ditampilkan" /><label title="Pilih foto profil">{profileOneMedia ? <img src={profileOneMedia.url} alt="Pratinjau profil pertama" /> : <ImagePlus size={17} />}<input type="file" hidden accept="image/jpeg,image/png,image/webp" onChange={(event) => void uploadProfile(event.target.files?.[0], 'one')} /></label></div></Field>
         {type === 'Pernikahan' && <Field label="Nama mempelai laki-laki"><div className="profile-input-photo"><Input value={profileTwo} onChange={(event) => setProfileTwo(event.target.value)} placeholder="Nama yang ditampilkan" /><label title="Pilih foto profil">{profileTwoMedia ? <img src={profileTwoMedia.url} alt="Pratinjau profil kedua" /> : <ImagePlus size={17} />}<input type="file" hidden accept="image/jpeg,image/png,image/webp" onChange={(event) => void uploadProfile(event.target.files?.[0], 'two')} /></label></div></Field>}
-      </div>
+      </div>}
       <div className="publish-setting"><span className="publish-setting__icon"><QrCode size={21} /></span><div><strong>Aktifkan input mandiri tamu</strong><p>Tamu dapat mengisi melalui tautan atau QR tanpa akun.</p></div><Toggle checked={selfServiceEnabled} onChange={setSelfServiceEnabled} label="Aktifkan input mandiri" /></div>
       <div className="form-note"><UsersRound size={16} /><span>Daftar tamu tidak pernah ditampilkan pada halaman publik.</span></div>
     </div>}
-    <footer className="modal__footer"><Button variant="ghost" onClick={step === 1 ? onClose : () => setStep(1)}>{step === 1 ? 'Batal' : 'Kembali'}</Button>{step === 1 ? <Button onClick={next}>Lanjutkan<ChevronRight size={17} /></Button> : <Button onClick={() => void submit()} loading={saving} icon={<CalendarDays size={17} />}>Buat acara</Button>}</footer>
+    <footer className="modal__footer"><Button variant="ghost" onClick={step === 1 ? onClose : () => setStep(1)}>{step === 1 ? 'Batal' : 'Kembali'}</Button>{step === 1 ? <Button onClick={next}>Lanjutkan<ChevronRight size={17} /></Button> : <Button onClick={() => void submit()} loading={saving} icon={<CalendarDays size={17} />}>Buat buku tamu</Button>}</footer>
   </Modal>;
 }
 

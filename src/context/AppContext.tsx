@@ -432,7 +432,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!isDemo && supabase) {
       if (!navigator.onLine) throw new Error('Penyuntingan online memerlukan koneksi. Data asli tidak ditimpa secara diam-diam.');
       const { error } = await supabase.from('guests').update({
-        guest_name: changes.guestName, origin: changes.origin, attendee_count: changes.attendeeCount,
+        guest_name: changes.guestName, origin: changes.origin, visit_purpose: changes.visitPurpose || null, attendee_count: changes.attendeeCount,
         whatsapp: changes.whatsapp || null, wishes: changes.wishes || null, staff_notes: changes.staffNotes || null,
       }).eq('id', id);
       if (error) throw new Error(error.message);

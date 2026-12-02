@@ -1,5 +1,5 @@
 export type EventStatus = 'active' | 'completed' | 'archived' | 'disabled';
-export type EventType = 'Pernikahan' | 'Khitanan' | 'Aqiqah' | 'Ulang tahun' | 'Pengajian' | 'Syukuran' | 'Acara formal' | 'Lainnya';
+export type EventType = 'Pernikahan' | 'Khitanan' | 'Aqiqah' | 'Ulang tahun' | 'Pengajian' | 'Syukuran' | 'Acara formal' | 'Kantor desa' | 'Sekolah' | 'Pesantren' | 'Perusahaan' | 'Hotel' | 'Lainnya';
 export type InputMethod = 'staff' | 'self';
 export type SyncStatus = 'PENDING' | 'SYNCED' | 'FAILED';
 export type StaffRole = 'manager' | 'staff' | 'viewer';
@@ -48,6 +48,7 @@ export interface GuestEntry {
   idempotencyKey: string;
   guestName: string;
   origin: string;
+  visitPurpose?: string;
   attendeeCount: number;
   whatsapp?: string;
   wishes?: string;
@@ -65,6 +66,7 @@ export interface GuestDraft {
   eventId: string;
   guestName: string;
   origin?: string;
+  visitPurpose?: string;
   attendeeCount: number;
   whatsapp?: string;
   wishes?: string;

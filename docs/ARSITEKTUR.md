@@ -33,7 +33,7 @@ PostgreSQL Supabase adalah satu-satunya sumber kebenaran online untuk data terst
 - `events`: `owner_id` menentukan tenant; `public_slug` untuk halaman tamu.
 - `event_profiles`: profil/foto fleksibel, tidak dikunci oleh jenis acara.
 - `event_staff`: undangan, peran, status, dan izin per acara.
-- `guests`: satu rekap untuk `staff` dan `self`; UUID `idempotency_key` unik.
+- `guests`: satu rekap untuk `staff` dan `self`; UUID `idempotency_key` unik serta `visit_purpose` opsional untuk tujuan kunjungan terstruktur. Pada input mandiri, `id` dan `idempotency_key` sengaja sama sesuai kontrak anti-replay Worker.
 - `audit_logs`: append-only untuk perubahan penting.
 - `subscriptions`: fondasi paket, belum menjadi mekanisme penguncian.
 - `platform_settings`: hanya admin melalui RLS.
@@ -45,7 +45,8 @@ RLS dan security-definer helpers mengevaluasi akses di server. Filter frontend t
 - `/app` dilindungi sesi. Pemilik/petugas memperoleh acara sesuai RLS; izin catat/edit/hapus/ekspor diturunkan per acara, termasuk saat satu akun menjadi owner pada satu acara dan petugas pada acara lain.
 - `/platform` memerlukan `profiles.is_platform_admin` pada mode online. Ringkasan/pengguna dimuat lewat RPC yang memeriksa ulang admin. Akun Super Admin produksi diarahkan keluar dari `/app`, dan inisialisasi portal tidak memuat bulk data tenant ke cache workspace.
 - Mode demo tidak lagi memberi role admin kepada pengguna biasa. Tidak ada tautan admin pada menu pengguna. Preview admin hanya dapat dimulai eksplisit melalui `/platform/access`; selama preview aktif `/app` tidak dapat dibuka sampai pengguna memilih **Keluar preview admin**. Login/logout pengguna demo membersihkan sesi preview tersebut. Semua data preview tetap contoh dan tidak membuktikan hak admin server.
-- `/e/:slug` tidak memerlukan akun dan hanya menerima metadata acara yang disanitasi Worker.
+- `/e/:slug` tidak memerlukan akun dan hanya menerima metadata acara yang disanitasi Worker. Form mobile-first dibagi menjadi identitas singkat lalu tujuan & kirim; kontak/pesan bersifat opsional dan tersembunyi sampai diminta. `src/lib/guest-form.ts` menyediakan label, contoh, dan pilihan tujuan untuk acara keluarga serta kantor desa, sekolah, pesantren, perusahaan, dan hotel. QR mengarah ke `/e/:slug#formulir`.
+- Kategori instansi adalah jenis buku tamu pada tenant yang sama, bukan hierarki organisasi baru. Isolasi tetap berbasis `owner_id`, keanggotaan petugas, RLS, dan Worker.
 - Tidak ada fitur impersonasi pelanggan pada portal admin.
 - Mode demo boleh memperlihatkan seluruh tampilan, tetapi diberi label demo dan tidak menjadi bukti otorisasi server.
 

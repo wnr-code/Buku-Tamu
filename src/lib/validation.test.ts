@@ -4,7 +4,7 @@ import type { GuestDraft } from '../types';
 
 const validDraft: GuestDraft = {
   eventId: crypto.randomUUID(), guestName: '  Keluarga   Bapak Dede  ', origin: ' Tasikmalaya ',
-  attendeeCount: 3, whatsapp: '+62 812 3456 7890', wishes: 'Semoga bahagia.', inputMethod: 'staff',
+  attendeeCount: 3, visitPurpose: '  Surat   & administrasi  ', whatsapp: '+62 812 3456 7890', wishes: 'Semoga bahagia.', inputMethod: 'staff',
 };
 
 describe('validateGuestDraft', () => {
@@ -14,6 +14,7 @@ describe('validateGuestDraft', () => {
     expect(first.valid).toBe(true);
     expect(first.value?.guestName).toBe('Keluarga Bapak Dede');
     expect(first.value?.origin).toBe('Tasikmalaya');
+    expect(first.value?.visitPurpose).toBe('Surat & administrasi');
     expect(second.valid).toBe(true);
   });
 
@@ -38,7 +39,13 @@ describe('validateGuestDraft', () => {
   });
 
   it('accepts optional contact fields when empty', () => {
-    expect(validateGuestDraft({ ...validDraft, whatsapp: '', wishes: '', origin: '' }).valid).toBe(true);
+    expect(validateGuestDraft({ ...validDraft, whatsapp: '', wishes: '', origin: '', visitPurpose: '' }).valid).toBe(true);
+  });
+
+  it('rejects oversized structured visit purposes', () => {
+    const result = validateGuestDraft({ ...validDraft, visitPurpose: 'a'.repeat(121) });
+    expect(result.valid).toBe(false);
+    expect(result.errors.visitPurpose).toBeTruthy();
   });
 });
 

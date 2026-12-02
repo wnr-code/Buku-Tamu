@@ -32,10 +32,12 @@ describe('attendance statistics', () => {
 
 describe('CSV export', () => {
   it('escapes quotes and neutralizes spreadsheet formulas', () => {
-    const entry = { ...guest('1', 'staff', 1, '2026-12-01T09:15:00+07:00'), guestName: '=HYPERLINK("bad")', wishes: 'Halo "semua"' };
+    const entry = { ...guest('1', 'staff', 1, '2026-12-01T09:15:00+07:00'), guestName: '=HYPERLINK("bad")', visitPurpose: 'Surat & administrasi', wishes: 'Halo "semua"' };
     const csv = guestEntriesToCsv([entry]);
     expect(csv).toContain('"\'=HYPERLINK(""bad"")"');
     expect(csv).toContain('"Halo ""semua"""');
+    expect(csv).toContain('"Tujuan Kunjungan"');
+    expect(csv).toContain('"Surat & administrasi"');
     expect(csv.startsWith('\uFEFF')).toBe(true);
   });
 });

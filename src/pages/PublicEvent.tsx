@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarDays, Check, CheckCircle2, CloudOff, Heart, LoaderCircle, MapPin, Minus, Plus, ShieldCheck, UsersRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpenCheck, CalendarDays, Check, CheckCircle2, CloudOff, Heart, LoaderCircle, MapPin, Minus, Plus, ShieldCheck, UsersRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Logo } from '../components/Logo';
@@ -6,6 +6,7 @@ import { Button, Field, Input } from '../components/UI';
 import { useApp } from '../context/AppContext';
 import { db, getDeviceId } from '../lib/db';
 import { formatDate, formatTime } from '../lib/format';
+import { getGuestFormProfile, isInstitutionType } from '../lib/guest-form';
 import { fetchPublicEvent, isSupabaseConfigured, pushOutboxItem } from '../lib/supabase';
 import { queueGuest, syncPending } from '../lib/sync';
 import { validateGuestDraft } from '../lib/validation';
@@ -19,8 +20,10 @@ export default function PublicEvent() {
   const [event, setEvent] = useState<PublicEventPayload | EventItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [formStep, setFormStep] = useState<1 | 2>(1);
   const [name, setName] = useState('');
   const [origin, setOrigin] = useState('');
+  const [visitPurpose, setVisitPurpose] = useState('');
   const [attendeeCount, setAttendeeCount] = useState(1);
   const [whatsapp, setWhatsapp] = useState('');
   const [wishes, setWishes] = useState('');
@@ -31,6 +34,13 @@ export default function PublicEvent() {
   const [online, setOnline] = useState(navigator.onLine);
   const [coverFailed, setCoverFailed] = useState(false);
   const idempotencyKey = useRef(crypto.randomUUID());
+  const formTopRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setEvent(null); setFormStep(1); setName(''); setOrigin(''); setVisitPurpose(''); setAttendeeCount(1);
+    setWhatsapp(''); setWishes(''); setErrors({}); setSubmitted(false); setQueuedOffline(false);
+    idempotencyKey.current = crypto.randomUUID();
+  }, [slug]);
 
   useEffect(() => {
     let active = true;
@@ -55,10 +65,10 @@ export default function PublicEvent() {
         } else {
           const local = await db.events.where('publicSlug').equals(slug).first();
           const found = local || events.find((item) => item.publicSlug === slug);
-          if (!found) throw new Error('Acara tidak ditemukan atau tautan sudah tidak berlaku.');
+          if (!found) throw new Error('Buku tamu tidak ditemukan atau tautan sudah tidak berlaku.');
           if (active) setEvent(found);
         }
-      } catch (loadError) { if (active) setError(loadError instanceof Error ? loadError.message : 'Acara tidak dapat dimuat.'); }
+      } catch (loadError) { if (active) setError(loadError instanceof Error ? loadError.message : 'Buku tamu tidak dapat dimuat.'); }
       finally { if (active) setLoading(false); }
     };
     void load();
@@ -66,6 +76,12 @@ export default function PublicEvent() {
   }, [slug, events, isDemo, appLoading]);
 
   useEffect(() => { setCoverFailed(false); }, [event]);
+
+  useEffect(() => {
+    if (!event || window.location.hash !== '#formulir') return;
+    const timer = window.setTimeout(() => formTopRef.current?.scrollIntoView({ block: 'start' }), 100);
+    return () => window.clearTimeout(timer);
+  }, [event]);
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -82,13 +98,31 @@ export default function PublicEvent() {
     });
   }, [online, event, isDemo]);
 
+  const scrollToForm = () => {
+    window.requestAnimationFrame(() => formTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
+  const goToPurpose = () => {
+    if (!event) return;
+    const validation = validateGuestDraft({ eventId: event.id, guestName: name, origin, attendeeCount, inputMethod: 'self' });
+    setErrors(validation.errors);
+    if (!validation.valid) return;
+    setError(''); setFormStep(2); scrollToForm();
+  };
+
   const submit = async (formEvent: React.FormEvent) => {
     formEvent.preventDefault();
     if (!event) return;
-    const draft: GuestDraft = { eventId: event.id, guestName: name, origin, attendeeCount, whatsapp, wishes, inputMethod: 'self', idempotencyKey: idempotencyKey.current };
+    if (formStep === 1) { goToPurpose(); return; }
+    if (!visitPurpose) { setErrors((current) => ({ ...current, visitPurpose: 'Pilih satu tujuan kunjungan untuk melanjutkan.' })); return; }
+    const draft: GuestDraft = { eventId: event.id, guestName: name, origin, visitPurpose, attendeeCount, whatsapp, wishes, inputMethod: 'self', idempotencyKey: idempotencyKey.current };
     const validation = validateGuestDraft(draft);
-    if (!validation.valid) { setErrors(validation.errors); return; }
-    if (event.status === 'disabled' || event.status === 'completed' || event.status === 'archived' || !event.selfServiceEnabled) { setError('Input mandiri untuk acara ini sedang tidak tersedia.'); return; }
+    if (!validation.valid) {
+      setErrors(validation.errors);
+      if (validation.errors.guestName || validation.errors.origin || validation.errors.attendeeCount) setFormStep(1);
+      return;
+    }
+    if (event.status !== 'active' || !event.selfServiceEnabled) { setError('Input mandiri untuk buku tamu ini sedang tidak tersedia. Silakan hubungi petugas.'); return; }
     setSubmitting(true); setError('');
     const publicUser: AppUser = { id: `public-${getDeviceId()}`, name: 'Tamu mandiri', email: '', initials: 'TM', role: 'staff' };
     const scope = isDemo && 'ownerId' in event ? event.ownerId : `public:${event.id}`;
@@ -101,7 +135,7 @@ export default function PublicEvent() {
         await refreshData();
       } else {
         const result = await syncPending(scope, pushOutboxItem, true);
-        if (result.failed) setQueuedOffline(true);
+        if (result.failed || result.remaining > 0) setQueuedOffline(true);
       }
       setSubmitted(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -109,42 +143,53 @@ export default function PublicEvent() {
     finally { setSubmitting(false); }
   };
 
-  const reset = () => { setSubmitted(false); setQueuedOffline(false); setName(''); setOrigin(''); setAttendeeCount(1); setWhatsapp(''); setWishes(''); setErrors({}); idempotencyKey.current = crypto.randomUUID(); };
+  const reset = () => {
+    setSubmitted(false); setQueuedOffline(false); setFormStep(1); setName(''); setOrigin(''); setVisitPurpose('');
+    setAttendeeCount(1); setWhatsapp(''); setWishes(''); setErrors({}); setError('');
+    idempotencyKey.current = crypto.randomUUID();
+  };
 
-  if (loading) return <div className="public-loading"><Logo to="/" inverse /><LoaderCircle className="spin" size={28} /><p>Menyiapkan buku tamu acara...</p></div>;
-  if (error && !event) return <div className="public-error-page"><Logo to="/" /><div><Heart size={30} /><h1>Buku tamu tidak tersedia</h1><p>{error}</p><Button variant="secondary" onClick={() => location.reload()}>Coba muat kembali</Button></div></div>;
+  if (loading) return <div className="public-loading"><Logo to="/" inverse /><LoaderCircle className="spin" size={28} /><p>Menyiapkan buku tamu...</p></div>;
+  if (!event) return <div className="public-error-page"><Logo to="/" /><div><BookOpenCheck size={34} /><h1>Buku tamu tidak tersedia</h1><p>{error || 'Buku tamu tidak ditemukan atau tautan sudah tidak berlaku.'}</p><Button variant="secondary" onClick={() => location.reload()}>Coba muat kembali</Button></div></div>;
 
-  const photoUrl = event && 'photoUrl' in event ? event.photoUrl : undefined;
+  const photoUrl = 'photoUrl' in event ? event.photoUrl : undefined;
   const coverUrl = coverFailed ? undefined : photoUrl;
-  const profiles = event?.profiles.filter((profile) => !('showOnPublicPage' in profile) || profile.showOnPublicPage).sort((a, b) => a.position - b.position) || [];
-  const displayNames = profiles.length ? profiles.map((profile) => profile.name.split(' ')[0]).join(' & ') : event?.name;
-  const activeTheme = resolveEventTheme(event?.themeId, event?.type, true);
+  const profiles = event.profiles.filter((profile) => !('showOnPublicPage' in profile) || profile.showOnPublicPage).sort((a, b) => a.position - b.position);
+  const displayNames = profiles.length ? profiles.map((profile) => profile.name.split(' ')[0]).join(' & ') : event.name;
+  const activeTheme = resolveEventTheme(event.themeId, event.type, true);
+  const formProfile = getGuestFormProfile(event.type);
 
   return <div className={`public-event-page theme-public theme-public--${activeTheme.motif}`} style={themeVariables(activeTheme)} data-theme={activeTheme.id}>
     <div className="theme-public__motif" aria-hidden="true"><i /><i /><i /></div>
-    <header className="public-header"><Logo to={`/e/${slug}`} /><span><ShieldCheck size={14} />Buku tamu digital</span></header>
+    <header className="public-header"><Logo to={`/e/${slug}`} /><span><ShieldCheck size={15} />Tanpa login · ±1 menit</span></header>
     <main className="public-main">
-      <div className="public-ornament public-ornament--left">✦</div><div className="public-ornament public-ornament--right">✧</div>
+      <div className="public-ornament public-ornament--left" aria-hidden="true">✦</div><div className="public-ornament public-ornament--right" aria-hidden="true">✧</div>
       <section className="public-event-card">
-        <div className="public-cover">{coverUrl ? <img src={coverUrl} alt={event?.name} onError={() => setCoverFailed(true)} /> : <div className="public-cover-placeholder"><Heart size={35} /><span>{event?.type}</span></div>}<div className="public-cover__overlay" /><div className="public-cover__content"><span className="public-event-type">BUKU TAMU · {event?.type.toUpperCase()}</span><h1>{displayNames}</h1><p>{event?.organizer}</p></div></div>
-        {submitted ? <div className="public-success"><span className="success-seal"><Check size={35} /></span><p className="public-eyebrow">TERIMA KASIH</p><h2>Kehadiran Anda sangat berarti</h2><p>Terima kasih, <strong>{name}</strong>. {queuedOffline ? 'Catatan Anda sudah tersimpan di perangkat ini.' : 'Catatan kehadiran dan doa Anda telah tercatat.'}</p><div className="success-summary"><div><UsersRound size={20} /><span>Jumlah hadir<strong>{attendeeCount} orang</strong></span></div><div><CheckCircle2 size={20} /><span>Status<strong>{queuedOffline ? 'Menunggu sinkronisasi' : isDemo ? 'Tersimpan lokal · Demo' : 'Berhasil dikirim'}</strong></span></div></div>{queuedOffline && <div className="offline-confirmation"><CloudOff size={18} /><p>Perangkat sedang offline atau server belum dapat dihubungi. Jangan tutup halaman terlalu cepat; data akan dikirim saat koneksi pulih menggunakan ID transaksi yang sama.</p></div>}<p className="success-note">Semoga kehadiran dan doa baik Anda menjadi keberkahan untuk kami.</p><Button variant="secondary" onClick={reset}>Kirim tanggapan untuk tamu lain<ArrowRight size={16} /></Button></div> : <>
-          <div className="public-event-info"><div><CalendarDays size={18} /><span><strong>{event ? formatDate(event.startsAt, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : ''}</strong><small>Pukul {event ? formatTime(event.startsAt) : ''} WIB</small></span></div><i /><div><MapPin size={18} /><span><strong>{event?.location}</strong><small>Lokasi acara</small></span></div></div>
-          <div className="public-form-section"><div className="public-welcome"><span>✦</span><h2>Selamat datang</h2><p>Mohon isi buku tamu untuk mengonfirmasi kehadiran Anda. Setiap doa dan sambutan sangat kami hargai.</p></div>
+        <div className="public-cover">{coverUrl ? <img src={coverUrl} alt={event.name} onError={() => setCoverFailed(true)} /> : <div className="public-cover-placeholder">{isInstitutionType(event.type) ? <BookOpenCheck size={38} /> : <Heart size={35} />}</div>}<div className="public-cover__overlay" /><div className="public-cover__content"><span className="public-event-type">BUKU TAMU DIGITAL · {event.type.toUpperCase()}</span><h1>{displayNames}</h1><p>{event.organizer}</p></div></div>
+        {submitted ? <div className="public-success" aria-live="polite"><span className="success-seal"><Check size={35} /></span><p className="public-eyebrow">KONFIRMASI BERHASIL</p><h2>Kehadiran Anda sudah tercatat</h2><p>Terima kasih, <strong>{name}</strong>. {queuedOffline ? 'Catatan tersimpan di perangkat ini dan menunggu koneksi.' : 'Data kunjungan Anda telah dikonfirmasi.'}</p><div className="success-summary"><div><CheckCircle2 size={20} /><span>Tujuan kunjungan<strong>{visitPurpose}</strong></span></div><div><UsersRound size={20} /><span>Jumlah hadir<strong>{attendeeCount} orang</strong></span></div><div><ShieldCheck size={20} /><span>Status<strong>{queuedOffline ? 'Menunggu sinkronisasi' : isDemo ? 'Tersimpan lokal · Demo' : 'Berhasil dikirim'}</strong></span></div></div>{queuedOffline && <div className="offline-confirmation"><CloudOff size={19} /><p>Perangkat sedang offline atau server belum dapat dihubungi. Data aman di antrean perangkat ini dan akan dikirim saat koneksi pulih menggunakan ID transaksi yang sama.</p></div>}<p className="success-note">Anda dapat menutup halaman ini setelah status berhasil dikirim.</p><Button variant="secondary" onClick={reset}>Catat tamu berikutnya<ArrowRight size={16} /></Button></div> : <>
+          <div className="public-event-info"><div><CalendarDays size={19} /><span><strong>{formatDate(event.startsAt, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</strong><small>Pukul {formatTime(event.startsAt)} WIB</small></span></div><div><MapPin size={19} /><span><strong>{event.location || 'Lokasi akan diinformasikan petugas'}</strong><small>Lokasi acara / layanan</small></span></div></div>
+          <div className="public-form-section" id="formulir" ref={formTopRef}><div className="public-welcome"><span className="public-welcome__icon"><BookOpenCheck size={23} /></span><div><p className="public-eyebrow">FORMULIR PENGUNJUNG</p><h2>Selamat datang</h2><p>{formProfile.welcomeText}</p></div></div>
+            <div className="public-progress" aria-label={`Langkah ${formStep} dari 2`}><div className="active"><i>{formStep === 2 ? <Check size={13} /> : '1'}</i><span>Data diri</span></div><b /><div className={formStep === 2 ? 'active' : ''}><i>2</i><span>Tujuan & kirim</span></div></div>
             {error && <div className="public-error" role="alert">{error}</div>}
-            {!online && <div className="public-offline"><CloudOff size={16} /><span>Anda offline. Formulir akan disimpan di perangkat ini untuk dikirim nanti.</span></div>}
-            <form onSubmit={submit} className="public-guest-form">
-              <Field label="Nama Anda / rombongan" required error={errors.guestName}><Input autoFocus value={name} onChange={(change) => setName(change.target.value)} placeholder="Tuliskan nama lengkap atau nama keluarga" maxLength={120} autoComplete="name" /></Field>
-              <Field label="Asal / kelompok keluarga" hint="Opsional" error={errors.origin}><Input value={origin} onChange={(change) => setOrigin(change.target.value)} placeholder="Contoh: Keluarga mempelai perempuan" maxLength={120} /></Field>
-              <Field label="Berapa orang yang hadir?" required error={errors.attendeeCount}><div className="public-number-stepper"><button type="button" onClick={() => setAttendeeCount((count) => Math.max(1, count - 1))} aria-label="Kurangi jumlah"><Minus size={18} /></button><div><strong>{attendeeCount}</strong><span>orang</span></div><button type="button" onClick={() => setAttendeeCount((count) => Math.min(100, count + 1))} aria-label="Tambah jumlah"><Plus size={18} /></button></div><input type="hidden" name="attendeeCount" value={attendeeCount} /></Field>
-              <Field label="Nomor WhatsApp" hint="Opsional · tidak ditampilkan kepada tamu lain" error={errors.whatsapp}><Input type="tel" value={whatsapp} onChange={(change) => setWhatsapp(change.target.value)} placeholder="+62 812 3456 7890" autoComplete="tel" /></Field>
-              <Field label="Ucapan & doa" hint={`Opsional · ${wishes.length}/1.000`} error={errors.wishes}><textarea className="input textarea public-wishes" value={wishes} onChange={(change) => setWishes(change.target.value)} placeholder="Tuliskan doa dan ucapan terbaik Anda..." rows={4} maxLength={1000} /></Field>
-              <Button type="submit" size="lg" loading={submitting} className="public-submit">{online ? 'Kirim konfirmasi kehadiran' : 'Simpan & kirim saat online'}<ArrowRight size={18} /></Button>
-              <p className="public-privacy"><ShieldCheck size={13} />Data Anda hanya digunakan untuk keperluan buku tamu acara ini.<br />Anda tidak dapat melihat data tamu lain.</p>
+            {!online && <div className="public-offline"><CloudOff size={18} /><span><strong>Anda sedang offline.</strong> Formulir tetap dapat diisi dan akan disimpan di perangkat ini untuk dikirim nanti.</span></div>}
+            <form onSubmit={submit} className="public-guest-form" noValidate>
+              {formStep === 1 ? <div className="public-form-step">
+                <Field label={formProfile.nameLabel} required hint={formProfile.nameHint} error={errors.guestName}><Input name="guestName" autoFocus value={name} onChange={(change) => { setName(change.target.value); setErrors((current) => ({ ...current, guestName: '' })); }} placeholder={formProfile.namePlaceholder} maxLength={120} autoComplete="name" enterKeyHint="next" aria-invalid={Boolean(errors.guestName)} /></Field>
+                <Field label={formProfile.originLabel} hint={formProfile.originHint} error={errors.origin}><Input name="origin" value={origin} onChange={(change) => setOrigin(change.target.value)} placeholder={formProfile.originPlaceholder} maxLength={120} autoComplete="organization" enterKeyHint="next" /></Field>
+                <Field label="Berapa orang yang hadir?" required hint="Termasuk Anda. Jika datang sendiri, biarkan 1 orang." error={errors.attendeeCount}><div className="public-number-stepper"><button type="button" disabled={attendeeCount <= 1} onClick={() => setAttendeeCount((count) => Math.max(1, count - 1))} aria-label="Kurangi jumlah"><Minus size={20} /></button><div><strong>{attendeeCount}</strong><span>orang</span></div><button type="button" disabled={attendeeCount >= 100} onClick={() => setAttendeeCount((count) => Math.min(100, count + 1))} aria-label="Tambah jumlah"><Plus size={20} /></button></div><input type="hidden" name="attendeeCount" value={attendeeCount} /></Field>
+                <Button type="submit" size="lg" className="public-submit public-next">Lanjut pilih tujuan<ArrowRight size={19} /></Button>
+              </div> : <div className="public-form-step">
+                <fieldset className={`public-purpose ${errors.visitPurpose ? 'public-purpose--error' : ''}`} aria-describedby="purpose-hint"><legend>{formProfile.purposeLabel}<em> *</em></legend><p id="purpose-hint">{formProfile.purposeHint}</p><div className="public-purpose-options">{formProfile.purposes.map((option) => <label className={`public-purpose-option ${visitPurpose === option.label ? 'selected' : ''}`} key={option.label}><input type="radio" name="visitPurpose" value={option.label} checked={visitPurpose === option.label} onChange={() => { setVisitPurpose(option.label); setErrors((current) => ({ ...current, visitPurpose: '' })); }} /><span className="public-purpose-option__check"><Check size={16} /></span><span><strong>{option.label}</strong><small>{option.description}</small></span></label>)}</div>{errors.visitPurpose && <div className="public-field-error" role="alert">{errors.visitPurpose}</div>}</fieldset>
+                <details className="public-optional-details"><summary><span><Plus size={18} />Tambahkan kontak atau pesan</span><small>Opsional</small></summary><div className="public-optional-details__fields"><Field label="Nomor WhatsApp" hint="Opsional. Hanya terlihat oleh pengelola, tidak ditampilkan kepada tamu lain." error={errors.whatsapp}><Input name="whatsapp" type="tel" inputMode="tel" value={whatsapp} onChange={(change) => setWhatsapp(change.target.value)} placeholder="Contoh: +62 812 3456 7890" autoComplete="tel" /></Field><Field label={formProfile.messageLabel} hint={`${formProfile.messageHint} · ${wishes.length}/1.000`} error={errors.wishes}><textarea name="wishes" className="input textarea public-wishes" value={wishes} onChange={(change) => setWishes(change.target.value)} placeholder={formProfile.messagePlaceholder} rows={4} maxLength={1000} /></Field></div></details>
+                <div className="public-review"><span><CheckCircle2 size={18} /></span><div><small>KONFIRMASI DATA</small><strong>{name} · {attendeeCount} orang</strong><p>{visitPurpose || 'Pilih tujuan kunjungan di atas'}</p></div></div>
+                <div className="public-form-actions"><Button type="button" variant="secondary" size="lg" className="public-back" onClick={() => { setFormStep(1); setErrors({}); scrollToForm(); }}><ArrowLeft size={18} />Kembali</Button><Button type="submit" size="lg" loading={submitting} className="public-submit">{online ? 'Kirim konfirmasi' : 'Simpan & kirim nanti'}<ArrowRight size={18} /></Button></div>
+              </div>}
+              <p className="public-privacy"><ShieldCheck size={15} /><span>Data hanya digunakan untuk buku tamu ini. Tamu lain tidak dapat melihat data Anda.</span></p>
             </form>
           </div>
         </>}
       </section>
-      <footer className="public-footer"><Heart size={13} /><span>Dibuat dengan penuh arti menggunakan</span><Link to="/">bukutamu.</Link></footer>
+      <footer className="public-footer"><ShieldCheck size={13} /><span>Buku Tamu Digital · Mobile First · Offline Ready</span><Link to="/">bukutamu.</Link></footer>
     </main>
   </div>;
 }

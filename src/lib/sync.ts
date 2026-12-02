@@ -17,7 +17,8 @@ export async function queueGuest(draft: GuestDraft, user: AppUser, ownerId = use
   }
   const value = result.value;
   const now = new Date().toISOString();
-  const id = crypto.randomUUID();
+  // The public Worker binds the row id and idempotency key to prevent cross-entry replay.
+  const id = value.inputMethod === 'self' && value.idempotencyKey ? value.idempotencyKey : crypto.randomUUID();
   const idempotencyKey = value.idempotencyKey || id;
   const entry: GuestEntry = {
     id,
@@ -26,6 +27,7 @@ export async function queueGuest(draft: GuestDraft, user: AppUser, ownerId = use
     idempotencyKey,
     guestName: value.guestName,
     origin: value.origin || '',
+    visitPurpose: value.visitPurpose,
     attendeeCount: value.attendeeCount,
     whatsapp: value.whatsapp,
     wishes: value.wishes,

@@ -31,6 +31,11 @@ try {
   await page.waitForSelector('.user-menu');
   assert(await page.$('.user-menu a[href="/platform"]') === null, 'User menu has no Super Admin entry');
   await page.click('.sidebar-user');
+  await page.click('button[aria-label="Tampilkan QR acara"]');
+  await page.waitForSelector('.qr-modal');
+  assert(await page.$eval('.qr-code', (qr) => qr.dataset.qrValue?.endsWith('/e/nadia-bima#formulir')), 'QR code links directly to the guest form anchor');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.modal', { hidden: true });
 
   await page.click('.topbar-add');
   await page.waitForSelector('.modal form');
@@ -79,17 +84,47 @@ try {
   await sleep(700);
   await page.screenshot({ path: '.cache/browser-check/themes.png', fullPage: true });
 
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
   await page.goto(`${base}/e/nadia-bima`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.public-guest-form', { timeout: 20000 });
   assert(await page.$eval('.public-event-page', (element) => element.dataset.theme) === 'clean-ivory', 'Selected Free theme reaches the public reception page');
-  await page.type('.public-guest-form input[placeholder*="nama lengkap"]', 'Tamu Publik Browser');
-  await page.type('.public-guest-form textarea', 'Semoga acara berjalan lancar dan penuh berkah.');
-  await page.click('.public-submit');
+  assert(await page.$('.public-purpose-options') === null && await page.$('.public-optional-details') === null, 'Public form starts with only the short identity step');
+  await page.screenshot({ path: '.cache/browser-check/public-mobile-step-one.png', fullPage: true });
+  await page.setViewport({ width: 320, height: 720, deviceScaleFactor: 1 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Small 320px guest form has no horizontal overflow');
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
+  await page.type('.public-guest-form input[name="guestName"]', 'Tamu Publik Browser');
+  await page.click('.public-next');
+  await page.waitForSelector('.public-purpose-options', { timeout: 15000 });
+  assert(await page.$$eval('.public-purpose-options input[name="visitPurpose"]', (options) => options.length) === 4, 'Wedding form offers four clear relationship choices');
+  assert(await page.$eval('.public-purpose-options', (options) => getComputedStyle(options).gridTemplateColumns.split(' ').length) === 1, 'Mobile purpose choices remain one column');
+  await page.evaluate(() => Array.from(document.querySelectorAll('.public-purpose-option')).find((option) => option.textContent.includes('Keluarga mempelai perempuan'))?.click());
+  await page.click('.public-optional-details > summary');
+  await page.type('.public-guest-form textarea[name="wishes"]', 'Semoga acara berjalan lancar dan penuh berkah.');
+  assert(await page.$eval('.public-form-actions .public-submit', (button) => button.getBoundingClientRect().height) >= 52, 'Mobile public submit target is at least 52px high');
+  await page.screenshot({ path: '.cache/browser-check/public-mobile-step-two.png', fullPage: true });
+  await page.click('.public-form-actions .public-submit');
   await page.waitForSelector('.public-success', { timeout: 15000 });
-  assert((await page.$eval('.public-success', (element) => element.innerText)).includes('Kehadiran Anda sangat berarti'), 'Public guest success confirmation');
+  assert((await page.$eval('.public-success', (element) => element.innerText)).includes('Kehadiran Anda sudah tercatat'), 'Public guest success confirmation');
+  assert((await page.$eval('.public-success', (element) => element.innerText)).includes('Keluarga mempelai perempuan'), 'Structured purpose appears in the success confirmation');
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Public page has no horizontal overflow');
-  await sleep(600);
+  await sleep(400);
   await page.screenshot({ path: '.cache/browser-check/public-success.png', fullPage: true });
+
+  await page.goto(`${base}/e/pelayanan-desa`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.public-guest-form', { timeout: 20000 });
+  await page.type('.public-guest-form input[name="guestName"]', 'Warga Uji Desa');
+  await page.click('.public-next');
+  await page.waitForSelector('.public-purpose-options', { timeout: 15000 });
+  const villagePurposes = await page.$eval('.public-purpose-options', (options) => options.innerText);
+  assert(villagePurposes.includes('Surat & administrasi') && villagePurposes.includes('Pelayanan kependudukan') && !villagePurposes.includes('mempelai'), 'Village office form adapts purposes and examples');
+  await page.evaluate(() => Array.from(document.querySelectorAll('.public-purpose-option')).find((option) => option.textContent.includes('Surat & administrasi'))?.click());
+  await page.click('.public-form-actions .public-submit');
+  await page.waitForSelector('.public-success', { timeout: 15000 });
+  assert((await page.$eval('.public-success', (element) => element.innerText)).includes('Surat & administrasi'), 'Village guest completes and confirms the selected service');
+  await sleep(600);
+  await page.screenshot({ path: '.cache/browser-check/public-village-success.png', fullPage: true });
+  await page.setViewport({ width: 1440, height: 1000, deviceScaleFactor: 1 });
   await page.goto(`${base}/app/guests`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.guest-book-panel', { timeout: 20000 });
   assert((await page.$eval('.guest-book-panel', (panel) => panel.innerText)).includes('Tamu Uji Browser'), 'Theme changes preserve guest records');
@@ -146,6 +181,38 @@ try {
   await page.goto(`${base}/app/themes`, { waitUntil: 'domcontentloaded', timeout: 20000 });
   await page.waitForFunction(() => document.querySelector('.theme-card--active')?.textContent?.includes('Clean Ivory'), { timeout: 20000 });
   assert((await page.$eval('.theme-card--active', (card) => card.innerText)).includes('Clean Ivory'), 'Selected theme and gallery remain available offline');
+
+  await page.goto(`${base}/e/pelayanan-desa`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+  await cdp.send('Network.enable');
+  await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 20000 });
+  await page.waitForSelector('.public-guest-form', { timeout: 20000 });
+  const offlineDiagnostic = await page.evaluate(() => ({ online: navigator.onLine, href: location.href, banner: document.querySelector('.public-offline')?.textContent || null }));
+  assert(offlineDiagnostic.online === false, 'Browser is actually offline before public submission', JSON.stringify(offlineDiagnostic));
+  await page.waitForSelector('.public-offline', { timeout: 15000 });
+  await page.type('.public-guest-form input[name="guestName"]', 'Warga Offline Browser');
+  await page.click('.public-next');
+  await page.waitForSelector('.public-purpose-options', { timeout: 15000 });
+  await page.evaluate(() => document.querySelector('.public-purpose-option')?.click());
+  await page.click('.public-form-actions .public-submit');
+  await page.waitForSelector('.public-success', { timeout: 15000 });
+  assert((await page.$eval('.public-success', (success) => success.innerText)).includes('Menunggu sinkronisasi'), 'Public guest can complete the form and receive an offline queued confirmation');
+  const offlineQueue = await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('buku-tamu-local-v1');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      const read = database.transaction('outbox', 'readonly').objectStore('outbox').getAll();
+      read.onerror = () => reject(read.error);
+      read.onsuccess = () => {
+        const item = read.result.find((entry) => entry.payload?.guestName === 'Warga Offline Browser');
+        resolve(item ? { id: item.payload.id, key: item.payload.idempotencyKey, status: item.status, purpose: item.payload.visitPurpose } : null);
+        database.close();
+      };
+    };
+  }));
+  assert(offlineQueue?.status === 'PENDING' && offlineQueue.id === offlineQueue.key && offlineQueue.purpose === 'Surat & administrasi', 'Offline IndexedDB queue preserves matching replay IDs and structured purpose');
+  await page.screenshot({ path: '.cache/browser-check/public-offline-success.png', fullPage: true });
   await page.setOfflineMode(false);
 
   assert(errors.length === 0, 'No browser runtime/page errors', errors.join(' | '));

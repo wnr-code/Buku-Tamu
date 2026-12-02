@@ -12,7 +12,7 @@ npx supabase@3.4.0 db reset
 npx supabase@3.4.0 db test
 ```
 
-`db reset` menjalankan migrasi dari `supabase/migrations`. `db test` menjalankan pgTAP di `supabase/tests`: helper Auth lokal pada `000_test_helpers.sql`, isolasi dua tenant, lifecycle suspend/reactivate/purge pada `002_account_lifecycle.sql`, serta 18 assertion tema/entitlement/error pada `003_themes_entitlements_reporting.sql`. Helper hanya untuk database sekali pakai dan tidak berada dalam migrasi production. Sandbox tidak menyediakan Docker/Postgres, tetapi **GitHub Actions run `46685757259` telah menerapkan migrasi `0001`–`0006` dan meluluskan seluruh pgTAP pada database lokal CI**. Gunakan run CI terbaru pada PR untuk bukti berikutnya; ini tetap bukan pengujian production.
+`db reset` menjalankan migrasi dari `supabase/migrations`. `db test` menjalankan pgTAP di `supabase/tests`: helper Auth lokal pada `000_test_helpers.sql`, isolasi dua tenant, lifecycle suspend/reactivate/purge pada `002_account_lifecycle.sql`, 18 assertion tema/entitlement/error pada `003_themes_entitlements_reporting.sql`, serta delapan assertion kategori instansi dan `visit_purpose` pada `004_universal_guest_form.sql`. Helper hanya untuk database sekali pakai dan tidak berada dalam migrasi production. Sandbox tidak menyediakan Docker/Postgres; migrasi `0001`–`0006` telah lulus pada baseline GitHub Actions, sedangkan `0007`–`0008` wajib dibuktikan oleh run CI PR terbaru. Ini tetap bukan pengujian production.
 
 Jangan menjalankan `db reset` pada database berisi data yang ingin dipertahankan.
 
@@ -49,7 +49,7 @@ Pemilik telah mengonfigurasi integrasi project `bukutamu` dengan repository `wnr
 Dengan **Deploy to production** aktif, perubahan migrasi yang digabung ke `main` dapat diterapkan oleh Supabase ke database production. Alurnya:
 
 1. Jalankan seluruh pemeriksaan lokal dan buka pull request dari branch kerja; jangan push branch kerja langsung ke `main`.
-2. Pastikan CI **Supabase migrations and RLS isolation** lulus dan tinjau keenam migrasi `202612010001`–`202612010006`.
+2. Pastikan CI **Supabase migrations and RLS isolation** lulus dan tinjau delapan migrasi `202612010001`–`202612020008`. Migrasi `0007` menambah kategori instansi; `0008` menambah `visit_purpose` yang kompatibel dengan catatan lama. Terapkan migrasi database sebelum Worker baru digunakan untuk pengiriman production agar PostgREST sudah mengenal kolom tersebut.
 3. Pastikan target dashboard tetap `bukutamu` / `gicdhnetxwnsptjicxpu`, lalu backup atau buat titik pemulihan sesuai fasilitas project.
 4. Merge hanya dengan persetujuan pemilik. Periksa hasil deployment pada **Supabase Dashboard → Integrations/GitHub** dan riwayat migrasi.
 5. Verifikasi tabel, RLS, RPC, Auth, serta PostgREST setelah deployment. Keberhasilan push/merge GitHub saja bukan bukti migrasi production berhasil.
