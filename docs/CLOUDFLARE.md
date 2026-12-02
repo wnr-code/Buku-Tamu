@@ -152,19 +152,21 @@ VITE_APP_MODE=production npm run worker:deploy
 
 ## 8. Cloudflare Workers Builds yang terhubung ke GitHub
 
-Build Cloudflare terbaru untuk branch `arena/0fe48ef3-buku-tamu` menunjukkan `Build command: None` dan `Deploy command: npx wrangler preview`, lalu gagal pada tahap Deploying. Ini adalah konfigurasi build Cloudflare, bukan pengaturan pada GitHub. `npx wrangler preview` bukan perintah deploy production, dan tanpa build command folder `dist/` yang diperlukan `wrangler.jsonc` tidak dibuat.
+Deployment production dikendalikan oleh integrasi Cloudflare–GitHub. Saat commit masuk ke branch production `main`, Cloudflare Workers Builds membangun dan mendeploy Worker; otorisasi integrasi dikelola Cloudflare. Jalur ini tidak memerlukan secret `CLOUDFLARE_API_TOKEN` di GitHub Actions.
 
-Untuk deployment production otomatis melalui integrasi Cloudflare–GitHub, pengaturan service `buku-tamu` harus memakai:
+Untuk service `buku-tamu`, gunakan konfigurasi production berikut:
 
 1. Production branch: `main`.
 2. Root directory: `/`.
 3. Build command: `npm run build`.
 4. Deploy command: `npx wrangler deploy --config wrangler.jsonc`.
-5. Build variable `VITE_APP_MODE=production`.
+5. Build variable: `VITE_APP_MODE=production`.
 
-Jangan mengaktifkan deployment preview untuk kebutuhan production. Cloudflare menggunakan otorisasi integrasinya sendiri; tidak perlu menaruh `CLOUDFLARE_API_TOKEN` di GitHub Actions. Pertahankan secrets dan bindings Worker yang sudah ada. Setelah build production sukses, jalankan workflow smoke manual untuk memverifikasi acara production tanpa write.
+Build harus menghasilkan `dist/` sebelum deploy karena `wrangler.jsonc` menunjuk ke folder tersebut. `npx wrangler preview` bukan perintah production deploy. Jangan gunakan build preview sebagai bukti deployment production. Pertahankan secrets dan bindings Worker yang sudah ada.
 
-GitHub CI dan dry-run tetap berguna sebagai pemeriksaan kode/config, tetapi bukan bukti deployment. Bukti deployment harus berasal dari Cloudflare Build production yang sukses di branch `main`, disusul smoke Chromium dengan data production.
+Setelah Cloudflare Build production untuk commit `main` sukses, jalankan workflow **Production read-only smoke** secara manual. Smoke memakai API production dan memblokir semua request selain GET/HEAD; jangan menjalankannya terhadap preview atau mock data.
+
+GitHub CI dan dry-run berguna untuk memeriksa kode/config, tetapi bukan bukti deployment. Verifikasi build production Cloudflare pada SHA yang tepat, lalu pastikan smoke read-only juga sukses.
 
 ## 9. Verifikasi setelah deploy
 
