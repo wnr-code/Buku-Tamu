@@ -40,12 +40,33 @@ describe('authenticated Worker contracts', () => {
     });
     const response = await worker.fetch(new Request('https://api.example.com/api/sync/guests', {
       method: 'POST', headers: { Authorization: 'Bearer user-jwt', 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
-      body: JSON.stringify({ id: guestId, eventId, idempotencyKey, guestName: 'Tamu Uji', attendeeCount: 2, arrivedAt: new Date().toISOString() }),
+      body: JSON.stringify({ id: guestId, eventId, idempotencyKey, guestName: 'Tamu Uji', visitPurpose: 'Janji temu', attendeeCount: 2, arrivedAt: new Date().toISOString() }),
     }), environment(), {} as ExecutionContext);
     expect(response.status).toBe(201);
     const insert = requests.find((item) => item.url.endsWith('/rest/v1/guests'));
     expect(new Headers(insert?.init?.headers).get('Authorization')).toBe('Bearer user-jwt');
     expect(insert?.init?.body).toContain('"input_method":"staff"');
+    expect(insert?.init?.body).toContain('"visit_purpose":"Janji temu"');
+  });
+
+  it('accepts a public submission with matching replay IDs and a structured purpose', async () => {
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input); requests.push({ url, init });
+      if (url.endsWith('/rest/v1/rpc/is_feature_enabled')) return json(true);
+      if (url.includes('/rest/v1/events?')) return json([{ id: eventId, owner_id: userId, status: 'active', self_service_enabled: true }]);
+      if (url.includes('/rest/v1/profiles?')) return json([{ account_status: 'active' }]);
+      if (url.endsWith('/rest/v1/guests')) return json([{ id: guestId }], 201);
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/public/guests', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': guestId },
+      body: JSON.stringify({ id: guestId, eventId, idempotencyKey: guestId, guestName: 'Tamu Desa', visitPurpose: 'Surat & administrasi', attendeeCount: 1, arrivedAt: new Date().toISOString() }),
+    }), environment(), {} as ExecutionContext);
+    expect(response.status).toBe(201);
+    const insert = requests.find((item) => item.url.endsWith('/rest/v1/guests'));
+    expect(insert?.init?.body).toContain('"visit_purpose":"Surat & administrasi"');
+    expect(insert?.init?.body).toContain(`"idempotency_key":"${guestId}"`);
   });
 
   it('stores a verified cover below cloud/bukutamu tenant prefix', async () => {

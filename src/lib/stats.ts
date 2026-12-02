@@ -40,12 +40,13 @@ function csvCell(value: string | number | undefined): string {
 }
 
 export function guestEntriesToCsv(entries: GuestEntry[]): string {
-  const header = ['ID Transaksi', 'Waktu Kedatangan', 'Nama Tamu/Rombongan', 'Asal/Keluarga', 'Jumlah Orang', 'WhatsApp', 'Ucapan/Doa', 'Metode Input', 'Petugas', 'Catatan Petugas', 'Status Sinkronisasi'];
+  const header = ['ID Transaksi', 'Waktu Kedatangan', 'Nama Tamu/Rombongan', 'Asal/Keluarga/Instansi', 'Tujuan Kunjungan', 'Jumlah Orang', 'WhatsApp', 'Pesan/Ucapan', 'Metode Input', 'Petugas', 'Catatan Petugas', 'Status Sinkronisasi'];
   const rows = entries.map((entry) => [
     entry.id,
     new Date(entry.arrivedAt).toISOString(),
     entry.guestName,
     entry.origin,
+    entry.visitPurpose,
     entry.attendeeCount,
     entry.whatsapp,
     entry.wishes,

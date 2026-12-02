@@ -2,7 +2,7 @@ import type { GuestDraft } from '../types';
 
 export interface ValidationResult {
   valid: boolean;
-  errors: Partial<Record<'guestName' | 'origin' | 'attendeeCount' | 'whatsapp' | 'wishes' | 'staffNotes' | 'eventId', string>>;
+  errors: Partial<Record<'guestName' | 'origin' | 'visitPurpose' | 'attendeeCount' | 'whatsapp' | 'wishes' | 'staffNotes' | 'eventId', string>>;
   value?: GuestDraft;
 }
 
@@ -10,6 +10,7 @@ export function validateGuestDraft(draft: GuestDraft): ValidationResult {
   const errors: ValidationResult['errors'] = {};
   const guestName = draft.guestName.trim().replace(/\s+/g, ' ');
   const origin = (draft.origin || '').trim();
+  const visitPurpose = (draft.visitPurpose || '').trim().replace(/\s+/g, ' ');
   const whatsapp = (draft.whatsapp || '').trim();
   const wishes = (draft.wishes || '').trim();
   const staffNotes = (draft.staffNotes || '').trim();
@@ -18,6 +19,7 @@ export function validateGuestDraft(draft: GuestDraft): ValidationResult {
   if (guestName.length < 2) errors.guestName = 'Nama minimal 2 karakter.';
   else if (guestName.length > 120) errors.guestName = 'Nama maksimal 120 karakter.';
   if (origin.length > 120) errors.origin = 'Asal/rombongan maksimal 120 karakter.';
+  if (visitPurpose.length > 120) errors.visitPurpose = 'Tujuan kunjungan maksimal 120 karakter.';
   if (!Number.isInteger(draft.attendeeCount) || draft.attendeeCount < 1 || draft.attendeeCount > 100) {
     errors.attendeeCount = 'Jumlah orang harus berupa angka 1–100.';
   }
@@ -35,6 +37,7 @@ export function validateGuestDraft(draft: GuestDraft): ValidationResult {
       ...draft,
       guestName,
       origin,
+      visitPurpose: visitPurpose || undefined,
       whatsapp: whatsapp || undefined,
       wishes: wishes || undefined,
       staffNotes: staffNotes || undefined,

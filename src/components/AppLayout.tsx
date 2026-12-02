@@ -1,4 +1,4 @@
-import { BarChart3, Bell, BookOpenCheck, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, CloudOff, Command, ExternalLink, LayoutDashboard, LogOut, Menu, Palette, Plus, RefreshCw, Search, Settings, ShieldCheck, Sparkles, UsersRound, Wifi, X } from 'lucide-react';
+import { BarChart3, Bell, BookOpenCheck, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, CloudOff, Command, ExternalLink, LayoutDashboard, LogOut, Menu, Palette, Plus, RefreshCw, Search, Settings, Sparkles, UsersRound, Wifi, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
@@ -88,7 +88,7 @@ export function AppLayout() {
         <div className="plan-card"><div><span><Sparkles size={15} />Paket Gratis</span><Badge tone="green">Aktif</Badge></div><p>Nikmati fitur utama tanpa batasan yang dikunci pada versi awal.</p><Link to="/app/settings">Lihat informasi paket<ChevronRight size={14} /></Link></div>
         <div className="sidebar-user-wrap">
           <button className="sidebar-user" onClick={() => setUserMenu((open) => !open)}><Avatar name={user?.name || 'Pengguna'} /><span><strong>{user?.name}</strong><small>{user?.email}</small></span><ChevronDown size={15} /></button>
-          {userMenu && <div className="user-menu"><div><strong>{user?.name}</strong><span>{isDemo ? 'Akun demonstrasi' : user?.email}</span></div>{(isDemo || user?.role === 'platform_admin') && <Link to="/platform"><ShieldCheck size={16} />Portal Super Admin{isDemo && <Badge tone="gold">Demo</Badge>}</Link>}<Link to="/app/settings"><Settings size={16} />Pengaturan akun</Link><button onClick={() => void doLogout()}><LogOut size={16} />Keluar</button></div>}
+          {userMenu && <div className="user-menu"><div><strong>{user?.name}</strong><span>{isDemo ? 'Akun demonstrasi' : user?.email}</span></div><Link to="/app/settings"><Settings size={16} />Pengaturan akun</Link><button onClick={() => void doLogout()}><LogOut size={16} />Keluar</button></div>}
         </div>
       </div>
     </aside>

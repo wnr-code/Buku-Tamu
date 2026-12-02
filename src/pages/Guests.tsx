@@ -34,7 +34,7 @@ export default function Guests() {
   useEffect(() => setPage(1), [search, method, period, eventId]);
 
   const filtered = useMemo(() => guests.filter((guest) => {
-    const haystack = `${guest.guestName} ${guest.origin} ${guest.whatsapp || ''} ${guest.createdByName || ''}`.toLowerCase();
+    const haystack = `${guest.guestName} ${guest.origin} ${guest.visitPurpose || ''} ${guest.whatsapp || ''} ${guest.createdByName || ''}`.toLowerCase();
     const searchMatch = haystack.includes(search.trim().toLowerCase());
     const eventMatch = eventId === 'all' || guest.eventId === eventId;
     const methodMatch = method === 'all' || guest.inputMethod === method;

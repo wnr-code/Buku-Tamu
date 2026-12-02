@@ -8,6 +8,7 @@ interface GuestPayload {
   idempotencyKey: string;
   guestName: string;
   origin?: string;
+  visitPurpose?: string;
   attendeeCount: number;
   whatsapp?: string;
   wishes?: string;
@@ -180,10 +181,11 @@ async function validatePayload(request: Request, publicInput: boolean): Promise<
   if (!Number.isInteger(input.attendeeCount) || input.attendeeCount < 1 || input.attendeeCount > 100) return { error: 'Jumlah orang hadir tidak valid.' };
   const guestName = cleanText(input.guestName, 120, true);
   const origin = cleanText(input.origin, 120);
+  const visitPurpose = cleanText(input.visitPurpose, 120);
   const whatsapp = cleanText(input.whatsapp, 24);
   const wishes = cleanText(input.wishes, 1000);
   const staffNotes = publicInput ? '' : cleanText(input.staffNotes, 1000);
-  if (guestName === null || origin === null || whatsapp === null || wishes === null || staffNotes === null) return { error: 'Nama atau isi formulir tidak valid.' };
+  if (guestName === null || origin === null || visitPurpose === null || whatsapp === null || wishes === null || staffNotes === null) return { error: 'Nama atau isi formulir tidak valid.' };
   if (whatsapp && !/^\+?[0-9][0-9\s()-]{7,19}$/.test(whatsapp)) return { error: 'Nomor WhatsApp tidak valid.' };
   let arrivedAt = new Date().toISOString();
   if (input.arrivedAt) {
@@ -194,7 +196,7 @@ async function validatePayload(request: Request, publicInput: boolean): Promise<
   }
   return { payload: {
     eventId: input.eventId, id: input.id, idempotencyKey: input.idempotencyKey,
-    guestName, origin, attendeeCount: input.attendeeCount,
+    guestName, origin, visitPurpose: visitPurpose || undefined, attendeeCount: input.attendeeCount,
     whatsapp: whatsapp || undefined, wishes: wishes || undefined, staffNotes: staffNotes || undefined, arrivedAt,
     turnstileToken: typeof input.turnstileToken === 'string' ? input.turnstileToken.slice(0, 2048) : undefined,
   } };
@@ -249,7 +251,7 @@ async function postPublicGuest(request: Request, env: Env): Promise<Response> {
 
   const row = {
     id: payload.id, event_id: payload.eventId, idempotency_key: payload.idempotencyKey,
-    guest_name: payload.guestName, origin: payload.origin || '', attendee_count: payload.attendeeCount,
+    guest_name: payload.guestName, origin: payload.origin || '', visit_purpose: payload.visitPurpose || null, attendee_count: payload.attendeeCount,
     whatsapp: payload.whatsapp || null, wishes: payload.wishes || null,
     input_method: 'self', created_by: null, arrived_at: payload.arrivedAt,
   };
@@ -273,7 +275,7 @@ async function postStaffGuest(request: Request, env: Env): Promise<Response> {
   if (!payload) return respond(request, env, 400, { error: error || 'Data tidak valid.' });
   const row = {
     id: payload.id, event_id: payload.eventId, idempotency_key: payload.idempotencyKey,
-    guest_name: payload.guestName, origin: payload.origin || '', attendee_count: payload.attendeeCount,
+    guest_name: payload.guestName, origin: payload.origin || '', visit_purpose: payload.visitPurpose || null, attendee_count: payload.attendeeCount,
     whatsapp: payload.whatsapp || null, wishes: payload.wishes || null, staff_notes: payload.staffNotes || null,
     input_method: 'staff', arrived_at: payload.arrivedAt,
   };

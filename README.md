@@ -1,6 +1,6 @@
 # BukuTamu
 
-Platform buku tamu digital multi-tenant untuk banyak pemilik acara, petugas, dan tamu—melalui **Web/PWA** dan satu aplikasi **Android** publik.
+**Buku Tamu Digital — Universal Guestbook.** Platform multi-tenant untuk acara, kantor desa, sekolah, pesantren, perusahaan, hotel, petugas, dan pengunjung—melalui **Web/PWA** dan satu aplikasi **Android** publik. Mobile-first, formulir adaptif, tanpa login untuk pengunjung, dan antrean offline.
 
 > **Status:** fondasi produk dan mode pratinjau lokal. Belum dinyatakan siap produksi, aman untuk rilis, offline-ready di semua target, atau siap Google Play. Lihat [laporan pengujian](docs/PENGUJIAN.md).
 
@@ -21,16 +21,20 @@ Route penting:
 | Route | Tujuan |
 | --- | --- |
 | `/app` | Dashboard pemilik/petugas |
-| `/app/events` | Multi-acara dan pembuatan acara |
+| `/app/events` | Multi-acara/layanan dan pembuatan buku tamu |
 | `/app/guests` | Pencarian, filter, edit, hapus, dan CSV |
 | `/app/reports` | Rekap entri vs orang hadir |
 | `/app/themes` | 15 tema (4 Free + 11 Premium), empat preview, filter, dan apply per acara |
 | `/app/team` | Undangan dan izin petugas per acara |
-| `/platform` | Portal Super Admin terpisah |
-| `/e/nadia-bima` | Contoh halaman publik tamu |
+| `/platform/access` | Gerbang admin terpisah; satu-satunya jalan masuk preview admin demo |
+| `/platform` | Control Center Super Admin; pengguna biasa ditolak, termasuk dalam mode demo |
+| `/e/nadia-bima` | Contoh form publik pernikahan dua langkah |
+| `/e/pelayanan-desa` | Contoh form pelayanan kantor desa yang adaptif |
 | `/login` | Login/registrasi/pemulihan |
 
 Kredensial demo sudah terisi pada halaman login. Ini bukan autentikasi nyata.
+
+Form pengunjung menampilkan satu kolom, petunjuk dan contoh pada setiap pertanyaan, pilihan tujuan sesuai jenis acara/instansi, detail opsional yang tidak langsung memenuhi layar, tombol sentuh besar, serta halaman konfirmasi. QR dibagikan menuju `/e/:slug#formulir`. Input mandiri dan petugas memakai rekap yang sama; tujuan kunjungan tersimpan pada kolom `visit_purpose`, masuk ke outbox offline, Worker, pencarian, detail, dan CSV.
 
 ## Teknologi
 
