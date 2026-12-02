@@ -1,4 +1,4 @@
-import { CalendarDays, Check, CheckCircle2, ChevronRight, Copy, Download, ExternalLink, ImagePlus, Link2, Minus, Plus, QrCode, Trash2, UsersRound } from 'lucide-react';
+import { CalendarDays, Check, CheckCircle2, ChevronRight, Copy, Download, ExternalLink, ImagePlus, Link2, Minus, Plus, QrCode, Trash2, UsersRound } from '../icons';
 import { useEffect, useRef, useState } from 'react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { Link } from 'react-router-dom';

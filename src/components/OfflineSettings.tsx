@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, CheckCircle2, Cloud, CloudOff, Database, Download, HardDrive, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, Cloud, CloudOff, Database, Download, HardDrive, RefreshCw, ShieldCheck, Trash2 } from '../icons';
 import { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { readBrowserStorageStatus, requestBrowserStoragePersistence, type BrowserStorageStatus } from '../lib/browser-storage';

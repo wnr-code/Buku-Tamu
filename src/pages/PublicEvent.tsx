@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, BookOpenCheck, CalendarDays, Check, CheckCircle2, CloudOff, Heart, LoaderCircle, MapPin, Minus, Plus, ShieldCheck, UsersRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpenCheck, CalendarDays, Check, CheckCircle2, CloudOff, Heart, LoaderCircle, MapPin, Minus, Plus, ShieldCheck, UsersRound } from '../icons';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Logo } from '../components/Logo';

@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, ExternalLink, KeyRound, RefreshCw, Save, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, KeyRound, RefreshCw, Save, ShieldCheck } from '../icons';
 import { useEffect, useState } from 'react';
 import { Badge, Button, Field, Input } from './UI';
 import { workerApiError, workerApiFetch } from '../lib/supabase';

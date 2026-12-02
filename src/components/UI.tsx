@@ -1,4 +1,4 @@
-import { AlertCircle, Check, CheckCircle2, ChevronDown, Info, LoaderCircle, Search, X } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, ChevronDown, Info, LoaderCircle, Search, X } from '../icons';
 import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
