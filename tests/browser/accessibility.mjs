@@ -43,7 +43,11 @@ async function audit(name) {
   reports.push(report);
   await writeFile(`${outputDir}/${name}.json`, JSON.stringify(report, null, 2));
   console.log(`AXE ${name}: ${violations.length} violation(s)`);
-  for (const violation of violations) console.error(`ACCESSIBILITY VIOLATION ${name} ${JSON.stringify(violation)}`);
+  for (const violation of violations) {
+    console.error(`ACCESSIBILITY RULE ${name} ${violation.id}: ${violation.nodes.length} node(s); ${violation.helpUrl}`);
+    // Keep every node on its own line: GitHub truncates long annotations.
+    for (const node of violation.nodes) console.error(`ACCESSIBILITY NODE ${JSON.stringify({ state: name, rule: violation.id, ...node })}`);
+  }
   if (violations.length) await page.screenshot({ path: `${outputDir}/${name}.png`, fullPage: true });
 }
 

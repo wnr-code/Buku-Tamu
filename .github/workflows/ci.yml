@@ -54,7 +54,7 @@ jobs:
           }
           npm run test:accessibility 2>&1 | tee .cache/browser-check/accessibility.log || {
             status=$?
-            grep -E 'ACCESSIBILITY|BROWSER ERRORS|TimeoutError' .cache/browser-check/accessibility.log | head -n 30 | while IFS= read -r line; do
+            grep -E 'ACCESSIBILITY|BROWSER ERRORS|TimeoutError' .cache/browser-check/accessibility.log | while IFS= read -r line; do
               printf '::error::%s\n' "${line//'%'/'%25'}"
             done
             tail -n 10 .cache/browser-check/accessibility.log | while IFS= read -r line; do
@@ -69,6 +69,13 @@ jobs:
           path: .cache/browser-check
           retention-days: 7
           if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: browser-accessibility-report
+          path: .cache/browser-check/accessibility
+          retention-days: 7
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: web-pwa-dist

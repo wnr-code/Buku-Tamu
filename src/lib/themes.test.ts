@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { canApplyTheme, getDefaultTheme, resolveEventTheme, THEMES } from './themes';
 
+function luminance(hex: string): number {
+  const channels = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255)
+    .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  return (channels[0] * 0.2126) + (channels[1] * 0.7152) + (channels[2] * 0.0722);
+}
+
+function contrast(foreground: string, background: string): number {
+  const [high, low] = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+  return (high + 0.05) / (low + 0.05);
+}
+
 describe('theme registry and entitlement fallback', () => {
   it('contains exactly four Free and eleven Premium themes with unique IDs', () => {
     expect(THEMES).toHaveLength(15);
@@ -30,5 +41,29 @@ describe('theme registry and entitlement fallback', () => {
     for (const type of ['Ulang tahun', 'Pengajian', 'Syukuran', 'Acara formal', 'Lainnya'] as const) {
       expect(getDefaultTheme(type)).toMatchObject({ id: 'clean-ivory', tier: 'free', universal: true });
     }
+  });
+
+  it('keeps every text role at WCAG AA contrast on the surfaces where it is used', () => {
+    const failures: string[] = [];
+    for (const theme of THEMES) {
+      const colors = theme.colors;
+      const pairs: Array<[string, string, string, string]> = [
+        ['foreground', colors.foreground, 'background', colors.background],
+        ['foreground', colors.foreground, 'surface', colors.surface],
+        ['foreground', colors.foreground, 'soft', colors.soft],
+        ['muted', colors.muted, 'background', colors.background],
+        ['muted', colors.muted, 'surface', colors.surface],
+        ['muted', colors.muted, 'soft', colors.soft],
+        ['accent', colors.accent, 'background', colors.background],
+        ['accent', colors.accent, 'surface', colors.surface],
+        ['accent', colors.accent, 'soft', colors.soft],
+        ['accentForeground', colors.accentForeground, 'accent', colors.accent],
+      ];
+      for (const [role, foreground, surface, background] of pairs) {
+        const ratio = contrast(foreground, background);
+        if (ratio < 4.5) failures.push(`${theme.id}: ${role}/${surface} ${ratio.toFixed(2)}:1 (${foreground} on ${background})`);
+      }
+    }
+    expect(failures).toEqual([]);
   });
 });

@@ -41,7 +41,7 @@
 .public-guest-form .field { gap: 8px; }
 .public-guest-form .field__label { color: var(--theme-fg, #46544b); font-size: 15px; font-weight: 650; line-height: 1.45; }
 .public-guest-form .input { min-height: 52px; padding: 13px 14px; color: var(--theme-fg, #35463b); background: var(--theme-surface, #fff); border-color: var(--theme-border, #d8dfd4); border-radius: 11px; font-size: 16px; line-height: 1.45; }
-.public-guest-form .input::placeholder { color: var(--theme-muted, #8b958d); opacity: .85; }
+.public-guest-form .input::placeholder { color: var(--theme-muted, #5d6a61); opacity: 1; }
 .public-guest-form .field__hint { color: var(--theme-muted, #77857a); font-size: 13px; line-height: 1.55; }
 .public-number-stepper { height: 60px; display: grid; grid-template-columns: 60px 1fr 60px; overflow: hidden; background: var(--theme-surface, #fff); border: 1px solid var(--theme-border, #d8dfd4); border-radius: 12px; }
 .public-number-stepper > button { display: grid; place-items: center; color: var(--theme-accent, #426c54); background: var(--theme-soft, #f0f3ec); border: 0; cursor: pointer; }

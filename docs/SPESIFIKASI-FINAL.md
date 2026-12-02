@@ -17,8 +17,9 @@ Diperbarui untuk pekerjaan branch `arena/0fe48ef3-buku-tamu`, versi aplikasi `1.
 | Deep health Super Admin | ASET PR #20 AKTIF / ENDPOINT ADMIN NOT TESTED | Endpoint admin menguji PostgreSQL, Auth, R2, dan dua KV secara read-only. Health publik tetap bindings-only; probe bukan pengganti RLS/data-plane/device test. |
 | Tema sederhana Free | ADA | Empat tema Free dan fallback kategori; tema Premium divalidasi RPC. |
 | Keamanan/privasi dasar tidak berbayar | ADA | RLS, auth, lifecycle, rate limit, validasi, R2 verification, sanitasi. Tidak dipindahkan ke entitlement Premium. |
-| Aksesibilitas dialog keyboard | ADA PADA PR #21 / AUDIT LANJUTAN DIPERLUKAN | ID ARIA unik, fokus awal, focus trap dua arah, Escape, dan pengembalian fokus lulus browser CI. Audit screen reader, zoom, kontras, dan perangkat nyata masih diperlukan. |
-| Tipografi/target sentuh | DIIMPLEMENTASIKAN | Skala 9–14 px dinaikkan, input 16 px, target sentuh ≥44 px, safe area; 65 browser assertion lulus pada CI PR #21. Audit screen reader/contrast masih diperlukan. |
+| Aksesibilitas dialog keyboard | ADA PADA PR #21 / AUDIT MANUAL DIPERLUKAN | ID ARIA unik, fokus awal, focus trap dua arah, Escape, dan pengembalian fokus lulus browser CI. Canvas QR dan tautan ikon memiliki accessible name. Screen reader, zoom, dan perangkat nyata masih diperlukan. |
+| Audit WCAG otomatis & kontras tema | ADA PADA PR #21 / EMPAT KEADAAN LOKAL PASS | Gerbang `axe-core@4.14.1` mengaudit dashboard, dialog QR, identitas, dan tujuan pada build production dengan data demo tanpa submit. Keempat keadaan 0 violation secara lokal; invariant unit menjaga rasio teks seluruh 15 tema. Bukan audit seluruh rute/state, screen reader, atau production smoke. |
+| Tipografi/target sentuh | DIIMPLEMENTASIKAN | Skala 9–14 px dinaikkan, input 16 px, target sentuh ≥44 px, safe area; 65 browser assertion lulus. Kontras otomatis lulus pada cakupan empat keadaan; audit manual assistive technology masih diperlukan. |
 | Super Admin payment configuration | SEBAGIAN, NYATA | Status secret server, konfigurasi non-secret, Trakteer webhook terverifikasi + dedup tanpa PII. Bukan checkout. |
 | Xendit/Midtrans checkout | BELUM | Readiness secret dan panduan resmi tersedia; enable ditolak backend sampai order/webhook/rekonsiliasi lengkap. |
 | Google Pay / Play Billing | BELUM | Dokumentasi membedakan payment token dan kewajiban evaluasi Play Billing untuk fitur digital. Tidak ada klaim compliance. |
@@ -35,7 +36,7 @@ Diperbarui untuk pekerjaan branch `arena/0fe48ef3-buku-tamu`, versi aplikasi `1.
 ## Hasil audit 2 Desember 2026
 
 - **PR #20 dimerge sebagai `8595b14`**; aset aktif membuktikan bundle ter-deploy, tetapi sesi production, pembayaran, dan deep health admin belum E2E.
-- **PR #21 belum dimerge/dideploy.** CI [`46914995813`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46914995813) PASS lengkap: 26 file/132 test, 65 browser assertion, Supabase/pgTAP, Android debug, dan APK parity. Tidak ada migrasi atau mutasi data production.
+- **PR #21 belum dimerge/dideploy.** CI baseline [`46914995813`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46914995813) PASS lengkap sebelum gerbang axe: 26 file/132 test, 65 browser assertion, Supabase/pgTAP, Android debug, dan APK parity. Head perbaikan aksesibilitas lulus lokal dengan 133 test, 65 browser assertion, serta empat audit axe tanpa pelanggaran; checks CI head tetap harus diverifikasi terpisah. Tidak ada migrasi atau mutasi data production.
 - Cloudflare Workers Build PR #21 tetap FAILURE tanpa log yang dapat dibaca. Production smoke [`46897260670`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46897260670) terblokir 403 Managed Challenge.
 - `npm audit --omit=dev` 0 vulnerability; audit lengkap masih 10 temuan dev/build (4 moderate, 4 high, 2 critical). Tidak ada force major update yang diterapkan.
 - Migrasi production tetap `0001`–`0010`; Supabase saat diperiksa ACTIVE_HEALTHY. Ini bukan pengganti data-plane/device E2E.
