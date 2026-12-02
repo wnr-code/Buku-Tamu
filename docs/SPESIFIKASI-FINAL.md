@@ -8,10 +8,13 @@ Diperbarui untuk pekerjaan branch `arena/0fe48ef3-buku-tamu`, versi aplikasi `1.
 | --- | --- | --- |
 | Web/PWA + satu APK Android | ADA | Satu codebase React/Capacitor. APK `versionCode 2`, `1.1.0`; compile perangkat tetap melalui CI. |
 | Offline guest outbox + idempotency | ADA | IndexedDB/Dexie, salinan SQLite native, UUID replay, scoped account cleanup. Reconnect production dan process death perangkat masih NOT TESTED. |
-| Free maksimal dua acara | DATABASE PRODUCTION TERDEPLOY / UI MENUNGGU WORKER BUILD | RPC `create_owned_event`, advisory lock per owner, direct insert dicabut, UI menjelaskan kuota. Event lama tidak dihapus. pgTAP CI PASS; migrasi `0010` production terdaftar. Cloudflare build UI/API terbaru masih gagal dan tidak diklaim live. |
+| Free maksimal dua acara | ADA / DATABASE & UI PRODUCTION | RPC `create_owned_event`, advisory lock per owner, direct insert dicabut, dan UI kuota sudah aktif. Event lama tidak dihapus. Kartu paket yang lebih akurat berada pada PR #20 dan menunggu deployment. |
+| Kartu paket & kuota pengguna | ADA PADA PR #20 / PRODUCTION NOT TESTED | Membaca entitlement server/cache, status berbayar, quota, masa berlaku, dan label cache/demo. Tidak menampilkan harga berbayar yang belum dikonfigurasi atau checkout palsu. |
+| Ingat saya & preferensi sync | ADA PADA PR #20 / PRODUCTION NOT TESTED | Penyimpanan sesi memilih local/session storage; preferensi warning background tersimpan per akun. Login/tutup browser production tetap perlu E2E. |
+| Deep health Super Admin | ADA PADA PR #20 / PRODUCTION NOT TESTED | Endpoint admin menguji PostgreSQL, Auth, R2, dan dua KV secara read-only. Health publik tetap bindings-only; probe bukan pengganti RLS/data-plane/device test. |
 | Tema sederhana Free | ADA | Empat tema Free dan fallback kategori; tema Premium divalidasi RPC. |
 | Keamanan/privasi dasar tidak berbayar | ADA | RLS, auth, lifecycle, rate limit, validasi, R2 verification, sanitasi. Tidak dipindahkan ke entitlement Premium. |
-| Tipografi/target sentuh | DIIMPLEMENTASIKAN | Skala 9–14 px dinaikkan, input 16 px, target sentuh ≥44 px, safe area; 45 browser assertion lulus. Audit screen reader/contrast masih diperlukan. |
+| Tipografi/target sentuh | DIIMPLEMENTASIKAN | Skala 9–14 px dinaikkan, input 16 px, target sentuh ≥44 px, safe area; 51 browser assertion lulus pada CI PR #20. Audit screen reader/contrast masih diperlukan. |
 | Super Admin payment configuration | SEBAGIAN, NYATA | Status secret server, konfigurasi non-secret, Trakteer webhook terverifikasi + dedup tanpa PII. Bukan checkout. |
 | Xendit/Midtrans checkout | BELUM | Readiness secret dan panduan resmi tersedia; enable ditolak backend sampai order/webhook/rekonsiliasi lengkap. |
 | Google Pay / Play Billing | BELUM | Dokumentasi membedakan payment token dan kewajiban evaluasi Play Billing untuk fitur digital. Tidak ada klaim compliance. |
@@ -21,7 +24,7 @@ Diperbarui untuk pekerjaan branch `arena/0fe48ef3-buku-tamu`, versi aplikasi `1.
 | Seating/zona/kapasitas | BELUM | Perlu transaksi assignment, occupancy atomik, pencarian, anti-overcapacity online maupun reconciliasi offline. |
 | Gift/souvenir/receipt/history | BELUM | Perlu ledger satu kali, idempotency, stok/konflik dan bukti penerimaan; bukan flag pada kartu. |
 | Doorprize/no-repeat-winner | BELUM | Perlu eligible checked-in, RNG server yang diaudit, unique winner per event, display read-only. |
-| Relay Error → GitHub Issues | ADA, KONFIGURASI PRODUCTION TERBATAS | Sanitasi/fingerprint/dedup/status sudah ada. Health terakhir sebelum branch menunjukkan Android/GitHub reporter tidak aktif. |
+| Relay Error → GitHub Issues | ADA, KONFIGURASI PRODUCTION TERBATAS | Sanitasi/fingerprint/dedup/status sudah ada. Health production setelah PR #19 menunjukkan Web/Android reporter aktif, tetapi GitHub Issues `false` karena token backend belum dikonfigurasi. |
 | Smart protection/anomaly/audit lanjutan | SEBAGIAN | Rate limit, idempotency, lifecycle dan audit penting tersedia; instalasi acak/anomaly join-leave Nearby belum ada. |
 | Galeri foto/video/live wall | BELUM | Referensi kapabilitas saja; jangan menambah upload video sebelum consent, moderation, quota, media scanning dan retention jelas. |
 

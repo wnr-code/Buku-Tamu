@@ -10,7 +10,7 @@ Dexie membuat database `buku-tamu-local-v1` dengan tabel:
 - `media`: Blob foto tervalidasi, bukan base64 pada event;
 - `meta`: penanda seed, akun aktif, dan preferensi perangkat.
 
-`localStorage` aplikasi menyimpan device ID dan pilihan acara, bukan secret backend. Pada mode online, Supabase Auth juga menyimpan sesi/JWT sesuai konfigurasi SDK; ini berbeda dari service-role key dan harus diperlakukan sebagai kredensial sesi.
+`localStorage` aplikasi menyimpan device ID, pilihan acara, dan preferensi notifikasi per akun, bukan secret backend. Pada mode online, Supabase Auth menyimpan sesi/JWT sesuai pilihan **Ingat saya**: persistent pada localStorage atau hanya tab aktif pada sessionStorage. Token tidak diduplikasi ke keduanya dan logout menghapus kedua lokasi. Sesi ini berbeda dari service-role key dan harus diperlakukan sebagai kredensial.
 
 ## 2. Urutan pencatatan
 
@@ -74,7 +74,7 @@ Logout online ditolak dengan peringatan jika outbox akun masih memiliki perubaha
 
 SQLite adalah **lapisan pemulihan native**, bukan satu-satunya sumber kebenaran dan bukan pengganti server. Web/PWA tetap memakai IndexedDB dan tidak diklaim sebagai SQLite. Database native saat ini memakai mode `no-encryption` di penyimpanan privat aplikasi; perlindungan perangkat/full-disk encryption tetap diperlukan. Enkripsi field/backup terkelola dapat ditambahkan sebagai hardening lanjutan.
 
-`cap sync` membuktikan plugin dikenali dan aset disalin. Belum ada JDK/Android SDK/perangkat di sandbox, sehingga build APK, database native aktual, process death, dan restore perangkat berstatus **NOT TESTED**.
+`cap sync` membuktikan plugin dikenali dan aset disalin. Sandbox lokal tidak memiliki JDK/perangkat, tetapi CI PR #20 berhasil compile APK debug dan memverifikasi parity aset. Database native aktual, process death, dan restore perangkat tetap berstatus **NOT TESTED**.
 
 ## 8. Cara menguji pada perangkat nyata
 
