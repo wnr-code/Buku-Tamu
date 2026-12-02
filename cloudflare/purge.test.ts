@@ -55,6 +55,7 @@ describe('account purge object verification', () => {
     const bucket = { list: vi.fn(async () => ({ objects: [], truncated: false })), delete: vi.fn() };
     const listedEventPrefixes: string[] = [];
     const eventPages: string[] = [];
+    const eventUuid = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const url = String(input);
       if (url.includes('claim_account_deletions')) return json([{ user_id: owner, attempts: 1 }]);
@@ -62,7 +63,7 @@ describe('account purge object verification', () => {
         eventPages.push(url);
         const offset = Number(new URL(url).searchParams.get('offset') || 0);
         const count = offset === 0 ? 1000 : offset === 1000 ? 1 : 0;
-        return json(Array.from({ length: count }, (_, index) => ({ id: `event-${offset + index}` })));
+        return json(Array.from({ length: count }, (_, index) => ({ id: eventUuid(offset + index) })));
       }
       if (url.includes('/storage/v1/object/list/event-media')) {
         const body = JSON.parse(String(init?.body)) as { prefix: string };
@@ -76,7 +77,7 @@ describe('account purge object verification', () => {
     expect(result.completed).toBe(1);
     expect(eventPages).toHaveLength(2);
     expect(new Set(listedEventPrefixes).size).toBe(1001);
-    expect(listedEventPrefixes.at(-1)).toBe('event-1000/');
+    expect(listedEventPrefixes.at(-1)).toBe(`${eventUuid(1000)}/`);
   });
 
   it('records retry without calling Supabase data deletion when R2 verification fails', async () => {

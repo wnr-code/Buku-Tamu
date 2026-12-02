@@ -27,7 +27,7 @@ Route penting:
 | `/app/themes` | 15 tema (4 Free + 11 Premium), empat preview, filter, dan apply per acara |
 | `/app/team` | Undangan dan izin petugas per acara |
 | `/platform/access` | Gerbang admin terpisah; satu-satunya jalan masuk preview admin demo |
-| `/platform` | Control Center Super Admin; pengguna biasa ditolak, termasuk dalam mode demo |
+| `/platform` | Control Center Super Admin; pengguna biasa ditolak, termasuk pencarian/penghapusan acara dan purge pengguna |
 | `/e/nadia-bima` | Contoh form publik pernikahan dua langkah |
 | `/e/pelayanan-desa` | Contoh form pelayanan kantor desa yang adaptif |
 | `/login` | Login/registrasi/pemulihan |
@@ -105,10 +105,10 @@ src/
   pages/          Dashboard pengguna, admin, publik, auth, legal
   styles/         UI responsif dan print
 supabase/
-  migrations/     Skema, RLS, RPC admin/staff, lifecycle purge 30 hari
-  tests/          Uji isolasi tenant dan lifecycle (perlu Supabase lokal)
+  migrations/     Skema, RLS, RPC admin/staff, lifecycle purge terjadwal/segera
+  tests/          Uji isolasi tenant, otorisasi admin, dan lifecycle (Supabase lokal)
 cloudflare/
-  worker.ts       Public/staff sync, R2 media API, scheduled purge
+  worker.ts       Public/staff sync, R2 media API, hapus acara admin, scheduled purge
   purge.ts        Verifikasi dan retry penghapusan Supabase/R2
 wrangler.jsonc    Satu Worker buku-tamu untuk Web/PWA, API, KV/R2, dan cron
 android/          Satu pembungkus aplikasi Android publik

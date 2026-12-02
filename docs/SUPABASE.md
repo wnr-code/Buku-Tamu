@@ -1,6 +1,6 @@
 # Supabase: konfigurasi, migrasi, dan RLS
 
-> Perintah yang membuat/mengubah project cloud hanya boleh dijalankan setelah pemilik resource memberi persetujuan. Pemilik telah menetapkan project **`bukutamu`** (`gicdhnetxwnsptjicxpu`, region `ap-northeast-1`) sebagai target. Sampai laporan ini diperbarui, agent belum menerapkan migrasi atau mengubah Auth pada project tersebut.
+> Perintah yang membuat/mengubah project cloud hanya boleh dijalankan setelah pemilik resource memberi persetujuan. Target tetap project **`bukutamu`** (`gicdhnetxwnsptjicxpu`, region `ap-northeast-1`). Migrasi `0001`–`0008` telah diverifikasi terdaftar di production dan bootstrap Super Admin telah diverifikasi melalui read-back. Migrasi `0009` pada branch kerja ini **belum diterapkan** ke production.
 
 ## 1. Menjalankan database lokal sekali pakai
 
@@ -12,7 +12,7 @@ npx supabase@3.4.0 db reset
 npx supabase@3.4.0 db test
 ```
 
-`db reset` menjalankan migrasi dari `supabase/migrations`. `db test` menjalankan pgTAP di `supabase/tests`: helper Auth lokal pada `000_test_helpers.sql`, isolasi dua tenant, lifecycle suspend/reactivate/purge pada `002_account_lifecycle.sql`, 18 assertion tema/entitlement/error pada `003_themes_entitlements_reporting.sql`, serta delapan assertion kategori instansi dan `visit_purpose` pada `004_universal_guest_form.sql`. Helper hanya untuk database sekali pakai dan tidak berada dalam migrasi production. Sandbox tidak menyediakan Docker/Postgres; migrasi `0001`–`0008` dan job `Supabase pgTAP` telah lulus pada CI PR #15 run [`46824056627`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46824056627). Gunakan run CI terbaru setelah perubahan berikutnya sebagai bukti; ini tetap bukan pengujian production.
+`db reset` menjalankan migrasi dari `supabase/migrations`. `db test` menjalankan pgTAP di `supabase/tests`: helper Auth lokal pada `000_test_helpers.sql`, isolasi dua tenant, lifecycle suspend/reactivate/purge pada `002_account_lifecycle.sql`, 18 assertion tema/entitlement/error pada `003_themes_entitlements_reporting.sql`, delapan assertion kategori instansi dan `visit_purpose` pada `004_universal_guest_form.sql`, serta 25 assertion otorisasi/penghapusan admin pada `005_platform_deletion_controls.sql`. Helper hanya untuk database sekali pakai dan tidak berada dalam migrasi production. Sandbox tidak menyediakan Docker/Postgres; migrasi `0001`–`0008` dan job `Supabase pgTAP` telah lulus pada CI PR #15 run [`46824056627`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46824056627). Migrasi `0009` dan seluruh pgTAP juga PASS pada CI PR #16 run [`46854378691`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46854378691); ini tetap pengujian database sekali pakai, bukan production.
 
 Jangan menjalankan `db reset` pada database berisi data yang ingin dipertahankan.
 
@@ -49,7 +49,7 @@ Pemilik telah mengonfigurasi integrasi project `bukutamu` dengan repository `wnr
 Dengan **Deploy to production** aktif, perubahan migrasi yang digabung ke `main` dapat diterapkan oleh Supabase ke database production. Alurnya:
 
 1. Jalankan seluruh pemeriksaan lokal dan buka pull request dari branch kerja; jangan push branch kerja langsung ke `main`.
-2. Pastikan CI **Supabase migrations and RLS isolation** lulus dan tinjau delapan migrasi `202612010001`–`202612020008`. Migrasi `0007` menambah kategori instansi; `0008` menambah `visit_purpose` yang kompatibel dengan catatan lama. Terapkan migrasi database sebelum Worker baru digunakan untuk pengiriman production agar PostgREST sudah mengenal kolom tersebut.
+2. Pastikan CI **Supabase migrations and RLS isolation** lulus dan tinjau sembilan migrasi `202612010001`–`202612020009`. Migrasi `0007` menambah kategori instansi; `0008` menambah `visit_purpose`; `0009` menambah kontrol penghapusan Super Admin. Terapkan migrasi database sebelum Worker/frontend baru digunakan agar PostgREST sudah mengenal RPC tersebut.
 3. Pastikan target dashboard tetap `bukutamu` / `gicdhnetxwnsptjicxpu`, lalu backup atau buat titik pemulihan sesuai fasilitas project.
 4. Merge hanya dengan persetujuan pemilik. Periksa hasil deployment pada **Supabase Dashboard → Integrations/GitHub** dan riwayat migrasi.
 5. Verifikasi tabel, RLS, RPC, Auth, serta PostgREST setelah deployment. Keberhasilan push/merge GitHub saja bukan bukti migrasi production berhasil.
@@ -95,8 +95,9 @@ Column privilege mencegah pengguna authenticated memperbarui `is_platform_admin`
 - `account_status='suspended'` menolak select/write tenant, update profil, penerimaan undangan, pembuatan acara, dan sinkronisasi melalui JWT.
 - Suspension membuat job 30 hari; reaktivasi hanya berhasil saat `scheduled`, bukan `processing/failed/completed`.
 - RPC purge hanya dapat dieksekusi service role; finalisasi tanpa `media_purged_at` harus gagal.
+- Pengguna biasa tidak dapat memakai RPC daftar/hapus acara atau purge akun admin; self-delete dan target Super Admin harus ditolak.
 
-Skrip tersedia di `supabase/tests/001_rls_isolation.sql`, `002_account_lifecycle.sql`, dan `003_themes_entitlements_reporting.sql`; tetap lakukan pengujian integrasi PostgREST, bukan hanya SQL langsung. Untuk tema juga uji Premium kedaluwarsa, grant satu kali, paket Pro, flag global, pemilik vs petugas, serta direct-table write yang harus ditolak.
+Skrip tersedia di `supabase/tests/001_rls_isolation.sql` hingga `005_platform_deletion_controls.sql`; tetap lakukan pengujian integrasi PostgREST, bukan hanya SQL langsung. Untuk tema juga uji Premium kedaluwarsa, grant satu kali, paket Pro, flag global, pemilik vs petugas, serta direct-table write yang harus ditolak.
 
 ## 7. Media baru R2 dan legacy Storage
 
@@ -120,7 +121,7 @@ Migrasi ini menambahkan `account_deletions`, helper active-account pada seluruh 
 
 `complete_account_purge` menghapus profil, membership staff milik akun, tenant melalui cascade, dan `auth.users` dalam transaksi setelah Worker mencatat verifikasi media. Job R2 tidak boleh diuji pada akun nyata. Gunakan project sekali pakai dan periksa hak eksekusi penghapusan Auth di lingkungan target.
 
-Status migrasi cloud: **NOT DEPLOYED / NOT TESTED** dari sandbox. Dry-run dan backup wajib sebelum `db push`.
+Migrasi lifecycle `0004` telah terverifikasi terdaftar di production. Ini bukan bukti bahwa purge production telah dijalankan; dry-run dan backup tetap wajib sebelum perubahan berikutnya.
 
 ## 10. Migrasi tema/entitlement/diagnostik `202612010005`–`0006`
 
@@ -128,4 +129,12 @@ Migrasi `0005` hanya menambah enum `Acara formal` agar nilai tersebut selesai se
 
 Portal admin menggunakan bentuk return baru `list_platform_users` yang menyertakan paket/periode. Deploy database sebelum Worker dan frontend baru. Lihat [kontrak tema dan entitlement](TEMA-ENTITLEMENT.md).
 
-Target yang disetujui adalah project `bukutamu` (`gicdhnetxwnsptjicxpu`), bukan project lama yang memuat skema aplikasi lain. Konektor Supabase Arena tidak memiliki izin organisasi pada target baru, sehingga agent tidak dapat menginspeksi atau mengeksekusi SQL melalui management API. Jalur yang disiapkan adalah pull request GitHub dan Supabase GitHub Integration; migrasi cloud serta bootstrap Auth tetap **NOT DEPLOYED / NOT TESTED** sampai hasil aktualnya diverifikasi.
+Target yang disetujui adalah project `bukutamu` (`gicdhnetxwnsptjicxpu`), bukan project lama. Konektor Supabase telah berhasil membaca daftar migrasi `0001`–`0008` dan melakukan bootstrap admin yang diminta. Verifikasi tersebut tidak menggantikan pengujian PostgREST/RLS dengan token tenant nyata.
+
+## 11. Kontrol penghapusan Super Admin `202612020009`
+
+`list_platform_events` hanya dapat dipakai admin aktif untuk menampilkan acara beserta pemilik dan jumlah tamu. `DELETE /api/platform/events/:id` pada Worker memverifikasi admin, mengosongkan serta memeriksa ulang prefix R2 acara dan legacy Supabase Storage, baru kemudian memanggil `delete_platform_event` dengan **JWT admin**. RPC mencatat audit dan menghapus acara beserta data terkait melalui cascade. Kegagalan media menghentikan operasi sebelum RPC database.
+
+`schedule_platform_account_purge` menangguhkan akun dan membuat purge jatuh tempo segera. Self-delete dan akun platform admin lain ditolak. Frontend kemudian memanggil `POST /api/platform/purge`; cron tetap menjadi mekanisme retry yang durable bila pemanggilan langsung gagal. Audit penjadwalan disimpan sebagai `platform_account` dengan `owner_id=NULL` agar bukti tindakan admin tidak ikut terhapus ketika privasi akun target dibersihkan.
+
+Migrasi dan endpoint ini berada pada branch kerja; jangan menggunakannya pada production sebelum pgTAP/CI, review, backup, dan persetujuan deployment. Tidak ada test purge yang boleh diarahkan ke akun nyata.

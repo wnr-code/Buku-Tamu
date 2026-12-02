@@ -15,6 +15,8 @@ Entry point: `cloudflare/worker.ts`; binding/runtime: `cloudflare/env.ts`.
 - `GET /api/media/bukutamu/...`: media privat dengan JWT dan pemeriksaan event/tenant.
 - `GET /api/public/media/bukutamu/...`: object acara publik setelah status acara dan owner diverifikasi.
 - `DELETE /api/media`: hapus object milik owner berdasarkan `eventId` dan `path`.
+- `DELETE /api/platform/events/:eventId`: khusus Super Admin aktif; bersihkan/verifikasi R2 + legacy Storage sebelum RPC hapus acara.
+- `POST /api/platform/purge`: khusus Super Admin aktif; picu hingga 10 job purge yang sudah jatuh tempo, dengan rate limit terpisah.
 - Scheduled handler setiap 15 menit: klaim dan proses purge akun yang jatuh tempo.
 
 Service-role key hanya ada di Worker. Request sinkronisasi petugas memakai JWT pengguna sebagai `Authorization`, bukan Bearer service role. Error internal tidak dikirim sebagai SQL/stack trace ke browser.
@@ -105,7 +107,9 @@ Untuk setiap akun, Worker:
 
 Kegagalan salah satu tahap menyebabkan retry dengan backoff dan **tidak** memanggil finalisasi. Setelah job diklaim, reaktivasi ditolak agar akun tidak aktif kembali dengan media yang sudah terhapus sebagian. Lihat `docs/BACKUP-PEMULIHAN.md`.
 
-Cron hanya berjalan setelah Worker benar-benar dideploy dengan trigger. Test unit lokal tidak membuktikan scheduler produksi.
+Cron hanya berjalan setelah Worker benar-benar dideploy dengan trigger. Test unit lokal tidak membuktikan scheduler produksi. Admin juga dapat memicu antrean melalui `POST /api/platform/purge`; respons melaporkan jumlah claimed/completed/failed dan tidak mengubah mekanisme retry cron.
+
+Penghapusan satu acara dari Control Center memakai prefix tenant/event R2 yang dinormalisasi dan prefix legacy `{eventId}/`. Kedua object store harus terverifikasi kosong sebelum `delete_platform_event` dipanggil dengan JWT admin. Jika pembersihan gagal, row acara/tamu tetap ada dan admin dapat mencoba lagi. Audit SQL menggunakan UUID biasa sehingga penghapusan acara tidak menghapus bukti tindakan tersebut.
 
 ## 7. Turnstile dan Web/PWA pada Workers Assets
 

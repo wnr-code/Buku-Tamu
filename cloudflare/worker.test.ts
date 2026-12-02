@@ -202,4 +202,79 @@ describe('authenticated Worker contracts', () => {
     const health = await worker.fetch(new Request('https://api.example.com/api/health'), { ...env, BukuTamu: undefined }, {} as ExecutionContext);
     expect(await health.json()).toMatchObject({ ok: false, bindings: { r2: false } });
   });
+
+  it('rejects event deletion for a non-admin without touching object storage', async () => {
+    const env = environment();
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.includes('/rest/v1/profiles?')) return json([{ account_status: 'active', is_platform_admin: false }]);
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request(`https://api.example.com/api/platform/events/${eventId}`, {
+      method: 'DELETE', headers: { Authorization: 'Bearer user-jwt' },
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(403);
+    expect(env.BukuTamu.list).not.toHaveBeenCalled();
+  });
+
+  it('verifies event media empty before forwarding audited deletion with the admin JWT', async () => {
+    const env = environment();
+    const calls: string[] = [];
+    vi.mocked(env.BukuTamu.list).mockImplementation(async () => { calls.push('r2'); return { objects: [], truncated: false } as unknown as R2Objects; });
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.includes('/rest/v1/profiles?')) return json([{ account_status: 'active', is_platform_admin: true }]);
+      if (url.includes('/rest/v1/events?')) return json([{ id: eventId, owner_id: userId }]);
+      if (url.includes('/storage/v1/object/list/event-media')) { calls.push('legacy'); return json([]); }
+      if (url.endsWith('/rest/v1/rpc/delete_platform_event')) {
+        calls.push('database');
+        expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer admin-jwt');
+        expect(init?.body).toContain(`"p_event_id":"${eventId}"`);
+        return json(null);
+      }
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request(`https://api.example.com/api/platform/events/${eventId}`, {
+      method: 'DELETE', headers: { Authorization: 'Bearer admin-jwt' },
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(200);
+    expect(calls.indexOf('database')).toBeGreaterThan(calls.indexOf('r2'));
+    expect(calls.indexOf('database')).toBeGreaterThan(calls.lastIndexOf('legacy'));
+  });
+
+  it('keeps the event row when R2 verification fails and canonicalizes media prefixes', async () => {
+    const env = environment();
+    const calls: string[] = [];
+    vi.mocked(env.BukuTamu.list).mockResolvedValue({ objects: [{ key: 'undeleted' }], truncated: false } as unknown as R2Objects);
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input); calls.push(url);
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.includes('/rest/v1/profiles?')) return json([{ account_status: 'active', is_platform_admin: true }]);
+      if (url.includes('/rest/v1/events?')) return json([{ id: eventId, owner_id: userId }]);
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request(`https://api.example.com/api/platform/events/${eventId.toUpperCase()}`, {
+      method: 'DELETE', headers: { Authorization: 'Bearer admin-jwt' },
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(502);
+    expect(vi.mocked(env.BukuTamu.list).mock.calls[0][0]?.prefix).toBe(`bukutamu/tenants/${userId}/events/${eventId}/`);
+    expect(calls.some((url) => url.endsWith('/rpc/delete_platform_event'))).toBe(false);
+  });
+
+  it('allows an active admin to run the durable account purge queue', async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.includes('/rest/v1/profiles?')) return json([{ account_status: 'active', is_platform_admin: true }]);
+      if (url.endsWith('/rest/v1/rpc/claim_account_deletions')) return json([]);
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/platform/purge', {
+      method: 'POST', headers: { Authorization: 'Bearer admin-jwt' },
+    }), environment(), {} as ExecutionContext);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, summary: { claimed: 0, completed: 0, failed: 0 } });
+  });
 });

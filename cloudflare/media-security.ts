@@ -18,6 +18,11 @@ export function accountMediaPrefix(ownerId: string): string {
   return `${R2_PREFIX}${ownerId}/`;
 }
 
+export function eventMediaPrefix(ownerId: string, eventId: string): string {
+  if (!new RegExp(`^${UUID}$`, 'i').test(eventId)) throw new Error('Invalid event UUID');
+  return `${accountMediaPrefix(ownerId)}events/${eventId}/`;
+}
+
 export function parseMediaKey(key: string): ParsedMediaKey | null {
   const match = KEY_PATTERN.exec(key);
   if (!match) return null;
