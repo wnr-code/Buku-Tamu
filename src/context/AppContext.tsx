@@ -3,6 +3,8 @@ import { clearAccountLocalData, db, prepareAccountSwitch, reconcileRemoteCache }
 import { DEMO_EVENTS, DEMO_GUESTS, DEMO_STAFF, DEMO_USER } from '../lib/demo-data';
 import { deleteMediaOnWorker, resolveEventMedia, uploadMediaToR2 } from '../lib/media';
 import { getNativePersistenceStatus, initializeNativePersistence, persistNativeSnapshotNow, scheduleNativeSnapshot } from '../lib/native-sqlite';
+import { collectSyncedOutbox } from '../lib/offline-recovery';
+import { fetchAllGuestRows } from '../lib/guest-pagination';
 import { canCreateEvents, deriveEventPermissions, type EventPermissions } from '../lib/permissions';
 import { getSyncFailureNotificationsEnabled } from '../lib/preferences';
 import { stopPlatformPreview } from '../lib/platform-access';
@@ -186,6 +188,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [isDemo]);
 
   const loadLocal = useCallback(async (accountId: string) => {
+    // Confirmed queue envelopes are retained for seven days, then collected.
+    // Guest rows and every unsent envelope remain untouched.
+    await collectSyncedOutbox(accountId);
     const [localEvents, localGuests, eventIds] = await Promise.all([
       db.events.where('ownerId').equals(accountId).sortBy('startsAt'),
       db.guests.where('ownerId').equals(accountId).toArray(),
@@ -222,20 +227,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const refreshData = useCallback(async () => {
     const currentUser = userRef.current;
     if (!currentUser) return;
-    if (isDemo || !supabase || !navigator.onLine) {
+    const client = supabase;
+    if (isDemo || !client || !navigator.onLine) {
       await loadLocal(currentUser.id);
       return;
     }
     const currentEntitlement = await loadEntitlement(currentUser.id);
     try {
-      const [{ data: eventRows, error: eventError }, { data: guestRows, error: guestError, count: guestCount }, { data: staffRows, error: staffError }, { data: serverThemes }] = await Promise.all([
-        supabase.from('events').select('*, event_profiles(*)').order('starts_at', { ascending: false }),
-        supabase.from('guests').select('*', { count: 'exact' }).order('arrived_at', { ascending: false }).limit(5000),
-        supabase.from('event_staff').select('*'),
-        supabase.rpc('get_accessible_event_themes'),
+      const guestRowsPromise = fetchAllGuestRows<any>(async (afterId, pageSize) => {
+        let query = client.from('guests').select('*');
+        if (afterId) query = query.gt('id', afterId);
+        const { data, error } = await query.order('id', { ascending: true }).limit(pageSize);
+        if (error) throw error;
+        return data || [];
+      });
+      // A rejected page aborts the whole refresh before any destructive cache
+      // reconciliation. UUID keysets avoid offset shifts during concurrent writes.
+      const [{ data: eventRows, error: eventError }, guestRows, { data: staffRows, error: staffError }, { data: serverThemes }] = await Promise.all([
+        client.from('events').select('*, event_profiles(*)').order('starts_at', { ascending: false }),
+        guestRowsPromise,
+        client.from('event_staff').select('*'),
+        client.rpc('get_accessible_event_themes'),
       ]);
       if (eventError) throw eventError;
-      if (guestError) throw guestError;
       if (staffError) throw staffError;
       const remoteEvents = (eventRows || []).map((row) => mapEventRow(row, currentUser.id, currentEntitlement.premium,
         (serverThemes || []).find((item: any) => item.event_id === row.id)?.theme_id));
@@ -267,7 +281,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         remoteEvents,
         remoteGuests,
         remoteStaff,
-        guestCount === remoteGuests.length,
+        true,
       );
       if (reconciliation.removedEvents > 0) {
         notify(

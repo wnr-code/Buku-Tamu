@@ -8,13 +8,18 @@ Diperbarui untuk pekerjaan branch `arena/0fe48ef3-buku-tamu`, versi aplikasi `1.
 | --- | --- | --- |
 | Web/PWA + satu APK Android | ADA | Satu codebase React/Capacitor. APK `versionCode 2`, `1.1.0`; compile perangkat tetap melalui CI. |
 | Offline guest outbox + idempotency | ADA | IndexedDB/Dexie, salinan SQLite native, UUID replay, scoped account cleanup. Reconnect production dan process death perangkat masih NOT TESTED. |
-| Free maksimal dua acara | ADA / DATABASE & UI PRODUCTION | RPC `create_owned_event`, advisory lock per owner, direct insert dicabut, dan UI kuota sudah aktif. Event lama tidak dihapus. Kartu paket yang lebih akurat berada pada PR #20 dan menunggu deployment. |
-| Kartu paket & kuota pengguna | ADA PADA PR #20 / PRODUCTION NOT TESTED | Membaca entitlement server/cache, status berbayar, quota, masa berlaku, dan label cache/demo. Tidak menampilkan harga berbayar yang belum dikonfigurasi atau checkout palsu. |
-| Ingat saya & preferensi sync | ADA PADA PR #20 / PRODUCTION NOT TESTED | Penyimpanan sesi memilih local/session storage; preferensi warning background tersimpan per akun. Login/tutup browser production tetap perlu E2E. |
-| Deep health Super Admin | ADA PADA PR #20 / PRODUCTION NOT TESTED | Endpoint admin menguji PostgreSQL, Auth, R2, dan dua KV secara read-only. Health publik tetap bindings-only; probe bukan pengganti RLS/data-plane/device test. |
+| Pagination tamu >5.000 baris | ADA PADA PR #21 / PRODUCTION DATASET BESAR NOT TESTED | Keyset `id` ascending, 1.000 baris/halaman; error/pagination tidak stabil menggagalkan refresh sebelum rekonsiliasi. Tujuh unit test termasuk 5.001 baris PASS. Incremental/delta sync belum ada. |
+| Registrasi service worker fail-safe | ADA PADA PR #21 / PRODUCTION NOT TESTED | Tidak membaca `registration.waiting`; listener menangani update cepat, instalasi pertama tidak reload, update reload sekali, dan rejection dilaporkan. Enam unit test + browser CI PASS; dua laporan production lama `0.1.0` belum terbukti hilang. |
+| Pemulihan outbox & persistent storage | ADA PADA PR #21 / PRODUCTION NOT TESTED | Ekspor JSON untuk antrean akses-dicabut, hapus dengan ekspor + HAPUS + validasi ulang, GC SYNCED tujuh hari, dan status/permintaan persistent storage fail-safe. Bukan backup atau auto-upload. |
+| Free maksimal dua acara | ADA / DATABASE & UI PRODUCTION | RPC `create_owned_event`, advisory lock per owner, direct insert dicabut, dan UI kuota sudah aktif. Event lama tidak dihapus. Aset kartu PR #20 aktif; sidebar entitlement diperbaiki pada PR #21 dan belum dideploy. |
+| Kartu paket & kuota pengguna | ASET PR #20 AKTIF / SIDEBAR PR #21 / AKUN BERBAYAR NOT TESTED | Membaca entitlement server/cache, status berbayar, quota, masa berlaku, dan label cache/demo. Sidebar kini memakai sumber yang sama; belum diverifikasi dengan akun Pro/Premium production. |
+| Ingat saya & preferensi sync | ASET PR #20 AKTIF / RUNTIME SESI NOT TESTED | Penyimpanan sesi memilih local/session storage; preferensi warning background tersimpan per akun. Login/tutup browser production tetap perlu E2E. |
+| Deep health Super Admin | ASET PR #20 AKTIF / ENDPOINT ADMIN NOT TESTED | Endpoint admin menguji PostgreSQL, Auth, R2, dan dua KV secara read-only. Health publik tetap bindings-only; probe bukan pengganti RLS/data-plane/device test. |
 | Tema sederhana Free | ADA | Empat tema Free dan fallback kategori; tema Premium divalidasi RPC. |
 | Keamanan/privasi dasar tidak berbayar | ADA | RLS, auth, lifecycle, rate limit, validasi, R2 verification, sanitasi. Tidak dipindahkan ke entitlement Premium. |
-| Tipografi/target sentuh | DIIMPLEMENTASIKAN | Skala 9–14 px dinaikkan, input 16 px, target sentuh ≥44 px, safe area; 51 browser assertion lulus pada CI PR #20. Audit screen reader/contrast masih diperlukan. |
+| Aksesibilitas dialog keyboard | ADA PADA PR #21 / AUDIT MANUAL DIPERLUKAN | ID ARIA unik, fokus awal, focus trap dua arah, Escape, dan pengembalian fokus lulus browser CI. Canvas QR dan tautan ikon memiliki accessible name. Screen reader, zoom, dan perangkat nyata masih diperlukan. |
+| Audit WCAG otomatis & kontras tema | ADA PADA PR #21 / EMPAT KEADAAN LOKAL PASS | Gerbang `axe-core@4.14.1` mengaudit dashboard, dialog QR, identitas, dan tujuan pada build production dengan data demo tanpa submit. Keempat keadaan 0 violation secara lokal; invariant unit menjaga rasio teks seluruh 15 tema. Bukan audit seluruh rute/state, screen reader, atau production smoke. |
+| Tipografi/target sentuh | DIIMPLEMENTASIKAN | Skala 9–14 px dinaikkan, input 16 px, target sentuh ≥44 px, safe area; 65 browser assertion lulus. Kontras otomatis lulus pada cakupan empat keadaan; audit manual assistive technology masih diperlukan. |
 | Super Admin payment configuration | SEBAGIAN, NYATA | Status secret server, konfigurasi non-secret, Trakteer webhook terverifikasi + dedup tanpa PII. Bukan checkout. |
 | Xendit/Midtrans checkout | BELUM | Readiness secret dan panduan resmi tersedia; enable ditolak backend sampai order/webhook/rekonsiliasi lengkap. |
 | Google Pay / Play Billing | BELUM | Dokumentasi membedakan payment token dan kewajiban evaluasi Play Billing untuk fitur digital. Tidak ada klaim compliance. |
@@ -27,6 +32,14 @@ Diperbarui untuk pekerjaan branch `arena/0fe48ef3-buku-tamu`, versi aplikasi `1.
 | Relay Error → GitHub Issues | ADA, KONFIGURASI PRODUCTION TERBATAS | Sanitasi/fingerprint/dedup/status sudah ada. Health production setelah PR #19 menunjukkan Web/Android reporter aktif, tetapi GitHub Issues `false` karena token backend belum dikonfigurasi. |
 | Smart protection/anomaly/audit lanjutan | SEBAGIAN | Rate limit, idempotency, lifecycle dan audit penting tersedia; instalasi acak/anomaly join-leave Nearby belum ada. |
 | Galeri foto/video/live wall | BELUM | Referensi kapabilitas saja; jangan menambah upload video sebelum consent, moderation, quota, media scanning dan retention jelas. |
+
+## Hasil audit 2 Desember 2026
+
+- **PR #20 dimerge sebagai `8595b14`**; aset aktif membuktikan bundle ter-deploy, tetapi sesi production, pembayaran, dan deep health admin belum E2E.
+- **PR #21 belum dimerge/dideploy.** CI baseline [`46914995813`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46914995813) PASS lengkap sebelum gerbang axe: 26 file/132 test, 65 browser assertion, Supabase/pgTAP, Android debug, dan APK parity. Head perbaikan aksesibilitas lulus lokal dengan 133 test, 65 browser assertion, serta empat audit axe tanpa pelanggaran; checks CI head tetap harus diverifikasi terpisah. Tidak ada migrasi atau mutasi data production.
+- Cloudflare Workers Build PR #21 tetap FAILURE tanpa log yang dapat dibaca. Production smoke [`46897260670`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46897260670) terblokir 403 Managed Challenge.
+- `npm audit --omit=dev` 0 vulnerability; audit lengkap masih 10 temuan dev/build (4 moderate, 4 high, 2 critical). Tidak ada force major update yang diterapkan.
+- Migrasi production tetap `0001`–`0010`; Supabase saat diperiksa ACTIVE_HEALTHY. Ini bukan pengganti data-plane/device E2E.
 
 ## Referensi produk — kapabilitas, bukan aset/desain
 

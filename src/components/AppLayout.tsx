@@ -31,7 +31,7 @@ const titles: Record<string, { title: string; eyebrow: string }> = {
 };
 
 export function AppLayout() {
-  const { user, events, selectedEvent, setSelectedEventId, guests, isDemo, isOnline, syncing, syncNow, logout, notify, getEventPermissions } = useApp();
+  const { user, events, selectedEvent, setSelectedEventId, guests, isDemo, isOnline, syncing, syncNow, logout, notify, getEventPermissions, entitlement, ownedEventCount, eventLimit } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [eventMenu, setEventMenu] = useState(false);
   const [userMenu, setUserMenu] = useState(false);
@@ -85,7 +85,7 @@ export function AppLayout() {
         {managementNav.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} className={({ isActive }) => isActive ? 'active' : ''}><Icon size={19} /><span>{label}</span></NavLink>)}
       </nav>
       <div className="sidebar__bottom">
-        <div className="plan-card"><div><span><Sparkles size={15} />Paket Gratis</span><Badge tone="green">Aktif</Badge></div><p>Nikmati fitur utama tanpa batasan yang dikunci pada versi awal.</p><Link to="/app/settings">Lihat informasi paket<ChevronRight size={14} /></Link></div>
+        <div className="plan-card"><div><span><Sparkles size={15} />Paket {entitlement.planName}</span><Badge tone={entitlement.source === 'server' ? 'green' : 'gold'}>{isDemo ? 'Demo' : entitlement.source === 'cache' ? 'Cache' : entitlement.status === 'trialing' ? 'Uji coba' : entitlement.status === 'active' ? 'Aktif' : entitlement.status}</Badge></div><p>{isDemo ? 'Data contoh; kuota production tidak diterapkan.' : eventLimit === null ? `${ownedEventCount} acara digunakan; kuota tidak dibatasi.` : `${ownedEventCount}/${eventLimit} acara digunakan pada paket saat ini.`}</p><Link to="/app/settings">Lihat informasi paket<ChevronRight size={14} /></Link></div>
         <div className="sidebar-user-wrap">
           <button className="sidebar-user" onClick={() => setUserMenu((open) => !open)}><Avatar name={user?.name || 'Pengguna'} /><span><strong>{user?.name}</strong><small>{user?.email}</small></span><ChevronDown size={15} /></button>
           {userMenu && <div className="user-menu"><div><strong>{user?.name}</strong><span>{isDemo ? 'Akun demonstrasi' : user?.email}</span></div><Link to="/app/settings"><Settings size={16} />Pengaturan akun</Link><button onClick={() => void doLogout()}><LogOut size={16} />Keluar</button></div>}

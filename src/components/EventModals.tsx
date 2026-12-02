@@ -107,7 +107,7 @@ export function QrModal({ event, open, onClose }: { event: EventItem | null; ope
     <div className="qr-modal qr-modal--themed" style={themeVariables(theme)}>
       <div className="qr-theme-label"><span>{theme.name}</span><Link to="/app/themes">Ganti tema</Link></div>
       <div className="qr-modal__event"><Avatar name={event.name} src={event.photoUrl} square /><div><strong>{event.name}</strong><span>{formatDate(event.startsAt)}</span></div></div>
-      <div className="qr-code" data-qr-value={url}><QRCodeCanvas value={url} size={210} level="H" marginSize={2} bgColor="#ffffff" fgColor="#173f35" /></div>
+      <div className="qr-code" data-qr-value={url}><QRCodeCanvas value={url} size={210} level="H" marginSize={2} bgColor="#ffffff" fgColor="#173f35" role="img" aria-label={`Kode QR halaman tamu ${event.name}: ${url}`} /></div>
       <div className="qr-modal__link"><Link2 size={16} /><span>{url.replace(/^https?:\/\//, '')}</span><button onClick={copy} aria-label="Salin tautan"><Copy size={16} /></button></div>
       <p>Pindai kode ini menggunakan kamera ponsel. Pastikan status acara aktif dan input mandiri diizinkan.</p>
       <div className="qr-modal__actions"><Button variant="secondary" icon={<Download size={17} />} onClick={download}>Unduh QR</Button><Link to={`/e/${event.publicSlug}`} target="_blank" className="button button--primary button--md"><ExternalLink size={17} />Buka halaman</Link></div>

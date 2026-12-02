@@ -29,21 +29,21 @@ export interface ThemeDefinition {
 }
 
 const palettes = {
-  gold: { background: '#f8f3e8', surface: '#fffdf7', foreground: '#342817', muted: '#88765b', accent: '#a77b2f', accentForeground: '#fffdf7', soft: '#eee1bd', border: '#ddc892' },
-  blush: { background: '#fff3f3', surface: '#fffafa', foreground: '#4e2932', muted: '#98737c', accent: '#b85f74', accentForeground: '#fffafa', soft: '#f6dce1', border: '#e9bdc7' },
-  burgundy: { background: '#f7eded', surface: '#fff9f7', foreground: '#40151f', muted: '#8e646c', accent: '#7d2038', accentForeground: '#fff8ef', soft: '#ead0d3', border: '#cfa4ab' },
-  emerald: { background: '#eef7f1', surface: '#fafffb', foreground: '#163c30', muted: '#668477', accent: '#197252', accentForeground: '#f7fff9', soft: '#d3eadb', border: '#add2bb' },
-  sky: { background: '#eff8ff', surface: '#fbfdff', foreground: '#17344f', muted: '#698399', accent: '#397fbd', accentForeground: '#ffffff', soft: '#d5eaff', border: '#b1d2ee' },
-  prince: { background: '#f2f1ff', surface: '#fbfaff', foreground: '#2d2956', muted: '#78739a', accent: '#6655ad', accentForeground: '#ffffff', soft: '#dfdbfa', border: '#c0b8e9' },
-  pastel: { background: '#fff8f1', surface: '#fffdfb', foreground: '#483a39', muted: '#95817c', accent: '#b47879', accentForeground: '#ffffff', soft: '#f4dfd6', border: '#e4c8bf' },
-  botanical: { background: '#f2f6ed', surface: '#fcfdf8', foreground: '#2e3d2b', muted: '#7b8873', accent: '#647c4d', accentForeground: '#ffffff', soft: '#dfe8d2', border: '#bfcdab' },
-  islamic: { background: '#f4f6ec', surface: '#fffef7', foreground: '#303c2c', muted: '#7c8471', accent: '#66804a', accentForeground: '#fffef7', soft: '#e4e6c8', border: '#c9cca2' },
-  ivory: { background: '#faf8f2', surface: '#ffffff', foreground: '#34332f', muted: '#858177', accent: '#88765a', accentForeground: '#ffffff', soft: '#eee9dc', border: '#ddd5c4' },
-  earth: { background: '#f6f0e7', surface: '#fffaf3', foreground: '#413329', muted: '#8c7a6b', accent: '#8b6245', accentForeground: '#fffaf3', soft: '#e8d8c5', border: '#d2bba2' },
-  modernGreen: { background: '#eef5f2', surface: '#ffffff', foreground: '#18342d', muted: '#6b837b', accent: '#16745c', accentForeground: '#ffffff', soft: '#d5e9e1', border: '#add0c2' },
+  gold: { background: '#f8f3e8', surface: '#fffdf7', foreground: '#342817', muted: '#70614b', accent: '#7f5d24', accentForeground: '#fffdf7', soft: '#eee1bd', border: '#ddc892' },
+  blush: { background: '#fff3f3', surface: '#fffafa', foreground: '#4e2932', muted: '#7b5b62', accent: '#9e465b', accentForeground: '#fffafa', soft: '#f6dce1', border: '#e9bdc7' },
+  burgundy: { background: '#f7eded', surface: '#fff9f7', foreground: '#40151f', muted: '#745259', accent: '#7d2038', accentForeground: '#fff8ef', soft: '#ead0d3', border: '#cfa4ab' },
+  emerald: { background: '#eef7f1', surface: '#fafffb', foreground: '#163c30', muted: '#526a5f', accent: '#197252', accentForeground: '#f7fff9', soft: '#d3eadb', border: '#add2bb' },
+  sky: { background: '#eff8ff', surface: '#fbfdff', foreground: '#17344f', muted: '#54697b', accent: '#2f699d', accentForeground: '#ffffff', soft: '#d5eaff', border: '#b1d2ee' },
+  prince: { background: '#f2f1ff', surface: '#fbfaff', foreground: '#2d2956', muted: '#615c80', accent: '#6453ac', accentForeground: '#ffffff', soft: '#dfdbfa', border: '#c0b8e9' },
+  pastel: { background: '#fff8f1', surface: '#fffdfb', foreground: '#483a39', muted: '#71605c', accent: '#935153', accentForeground: '#ffffff', soft: '#f4dfd6', border: '#e4c8bf' },
+  botanical: { background: '#f2f6ed', surface: '#fcfdf8', foreground: '#2e3d2b', muted: '#5d6757', accent: '#566b42', accentForeground: '#ffffff', soft: '#dfe8d2', border: '#bfcdab' },
+  islamic: { background: '#f4f6ec', surface: '#fffef7', foreground: '#303c2c', muted: '#5f6657', accent: '#556a3d', accentForeground: '#fffef7', soft: '#e4e6c8', border: '#c9cca2' },
+  ivory: { background: '#faf8f2', surface: '#ffffff', foreground: '#34332f', muted: '#6a675f', accent: '#75654d', accentForeground: '#ffffff', soft: '#eee9dc', border: '#ddd5c4' },
+  earth: { background: '#f6f0e7', surface: '#fffaf3', foreground: '#413329', muted: '#695c50', accent: '#7a563d', accentForeground: '#fffaf3', soft: '#e8d8c5', border: '#d2bba2' },
+  modernGreen: { background: '#eef5f2', surface: '#ffffff', foreground: '#18342d', muted: '#566962', accent: '#16725a', accentForeground: '#ffffff', soft: '#d5e9e1', border: '#add0c2' },
   black: { background: '#111111', surface: '#1c1b1a', foreground: '#f4ead5', muted: '#b4a88f', accent: '#d1aa60', accentForeground: '#17130c', soft: '#353027', border: '#625238' },
-  navy: { background: '#edf2f8', surface: '#ffffff', foreground: '#14253e', muted: '#6f7e93', accent: '#254e7d', accentForeground: '#ffffff', soft: '#d9e3f0', border: '#b9c9dd' },
-  mono: { background: '#f1f1f0', surface: '#fdfdfc', foreground: '#242524', muted: '#787b77', accent: '#414642', accentForeground: '#ffffff', soft: '#dedfdd', border: '#c2c5c0' },
+  navy: { background: '#edf2f8', surface: '#ffffff', foreground: '#14253e', muted: '#576374', accent: '#254e7d', accentForeground: '#ffffff', soft: '#d9e3f0', border: '#b9c9dd' },
+  mono: { background: '#f1f1f0', surface: '#fdfdfc', foreground: '#242524', muted: '#60625f', accent: '#414642', accentForeground: '#ffffff', soft: '#dedfdd', border: '#c2c5c0' },
 } satisfies Record<string, ThemeDefinition['colors']>;
 
 export const THEMES: ThemeDefinition[] = [
