@@ -44,7 +44,7 @@ Mode demo tidak memiliki server. Antrean lokal dapat ditandai selesai secara lok
 - Saat logout online, cache akun, staff, audit, media, dan outbox akun dibersihkan.
 - Saat inisialisasi menemukan akun berbeda, cache akun sebelumnya hanya dibersihkan jika tidak ada antrean yang belum terkirim. Jika ada, cache/outbox lama dipertahankan dalam scope akunnya dan tidak ditampilkan kepada akun baru.
 - Setelah pull online berhasil, acara yang tidak lagi dikembalikan RLS (dihapus/dicabut) dibuang dari tampilan dan cache biasa. Payload outbox yang belum terkirim tetap disimpan untuk pemulihan, sedangkan antrean yang sudah `SYNCED` untuk acara tersebut dibersihkan.
-- Pemulihan manual antrean dari acara yang aksesnya telah dicabut belum memiliki UI khusus. Logout tetap ditolak selagi antrean tersebut belum selesai; jangan membersihkan data situs. Prosedur ekspor/pemulihan oleh pengelola wajib disiapkan sebelum rilis.
+- PR #21 menyediakan **Pengaturan → Offline → Pemulihan antrean** untuk envelope `PENDING`/`FAILED` dari acara yang aksesnya telah dicabut. Pengguna dapat mengekspor JSON; penghapusan memerlukan ekspor terbaru, konfirmasi `HAPUS`, dan validasi ulang scope. Logout tetap ditolak selagi antrean akun aktif belum selesai; jangan membersihkan data situs sebagai jalan pintas.
 - Pada akun suspended, workspace diganti layar status sehingga cache tenant tidak ditampilkan. Data/outbox tetap berada di scope lokal untuk pemulihan, tetapi sinkronisasi diblokir sampai admin memulihkan akun.
 - Android Auto Backup dinonaktifkan agar cache tidak dipulihkan ke perangkat lain di luar alur sinkronisasi.
 
@@ -58,8 +58,8 @@ Logout online ditolak dengan peringatan jika outbox akun masih memiliki perubaha
 - Pull dilakukan dari Supabase dengan RLS; cache lokal tetap menjadi tampilan awal jika pull gagal.
 - Pull tamu dibatasi 5.000 baris terbaru. Penghapusan cache baris yang hilang dari server hanya dilakukan bila jumlah total menyatakan snapshot lengkap; pending insert tidak dihapus. Pagination/incremental sync untuk data di atas batas ini masih perlu diterapkan.
 - Belum ada resolver three-way merge untuk perubahan field bersamaan.
-- Belum ada garbage collection outbox `SYNCED`; tambahkan retensi terukur sebelum produksi.
-- Browser dapat menghapus data situs pada tekanan storage. Gunakan `navigator.storage.persist()` setelah mendapatkan persetujuan dan tetap sediakan ekspor/backup.
+- GC PR #21 hanya menghapus envelope `SYNCED` milik akun/perangkat aktif setelah tujuh hari. Envelope invalid, milik akun/perangkat lain, `PENDING`/`FAILED`, dan catatan tamu tetap dipertahankan.
+- Browser dapat menghapus data situs pada tekanan storage. Settings menampilkan status `persistent`, `best-effort`, `unknown`, atau `unsupported`; `navigator.storage.persist()` hanya diminta melalui tombol. Penolakan/error tidak diklaim persisten dan persistent storage bukan jaminan backup.
 
 ## 7. SQLite native Android
 
@@ -74,9 +74,21 @@ Logout online ditolak dengan peringatan jika outbox akun masih memiliki perubaha
 
 SQLite adalah **lapisan pemulihan native**, bukan satu-satunya sumber kebenaran dan bukan pengganti server. Web/PWA tetap memakai IndexedDB dan tidak diklaim sebagai SQLite. Database native saat ini memakai mode `no-encryption` di penyimpanan privat aplikasi; perlindungan perangkat/full-disk encryption tetap diperlukan. Enkripsi field/backup terkelola dapat ditambahkan sebagai hardening lanjutan.
 
-`cap sync` membuktikan plugin dikenali dan aset disalin. Sandbox lokal tidak memiliki JDK/perangkat, tetapi CI PR #20 berhasil compile APK debug dan memverifikasi parity aset. Database native aktual, process death, dan restore perangkat tetap berstatus **NOT TESTED**.
+`cap sync` membuktikan plugin dikenali dan aset disalin. Sandbox lokal tidak memiliki JDK/perangkat, tetapi CI PR #21 [`46904273674`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46904273674) berhasil compile APK debug dan memverifikasi parity aset. Database native aktual, process death, dan restore perangkat tetap berstatus **NOT TESTED**.
 
-## 8. Cara menguji pada perangkat nyata
+## 8. Registrasi service worker
+
+PR #21 mengganti wrapper registrasi client dengan modul native yang hanya berjalan pada production. Listener `controllerchange` dipasang sebelum `await navigator.serviceWorker.register('/sw.js', { scope: '/' })` agar update yang sangat cepat tidak terlewat. Modul tidak membaca `registration.waiting` dan tidak memanggil `postMessage({ type: 'SKIP_WAITING' })`; worker hasil `generateSW` tetap memiliki lifecycle plugin.
+
+Instalasi pertama tidak me-reload halaman. Update yang mengganti controller me-reload maksimal sekali per document, bukan loop. Penolakan registrasi tertangkap dan dilaporkan melalui reporter tanpa menggagalkan bootstrap aplikasi. Enam unit test mencakup race, instalasi pertama, update, reload satu kali, dan rejection. Dua laporan service worker production lama berasal dari app `0.1.0`; perbaikan PR #21 belum dideploy sehingga belum boleh dinyatakan menyelesaikan semua kegagalan production.
+
+## 9. Pemulihan antrean dan batasnya
+
+Ekspor memakai format `bukutamu.outbox-recovery` versi 1 dan mempertahankan envelope serta payload tamu. Tidak ada auto-upload. Tombol hapus terkunci sebelum daftar yang sama berhasil diekspor; transaksi penghapusan memvalidasi ulang account/device/event dan status seluruh row sehingga perubahan akses tidak menyebabkan penghapusan sebagian.
+
+JSON ini adalah salinan pemulihan, bukan sinkronisasi server atau backup penuh. Unit test membuktikan scope, ekspor, konfirmasi, validasi ulang, GC tujuh hari, dan StorageManager fail-safe. Browser CI membuktikan unduhan JSON, kunci tombol, konfirmasi `HAPUS`, dan penghapusan row pada demo. Process death dan akses dicabut di perangkat production masih memerlukan E2E manual.
+
+## 10. Cara menguji pada perangkat nyata
 
 1. Muat aplikasi dan acara, tutup aplikasi/browser, buka kembali.
 2. Aktifkan airplane mode, catat dua tamu, lalu tutup dan buka kembali aplikasi.
@@ -87,3 +99,10 @@ SQLite adalah **lapisan pemulihan native**, bukan satu-satunya sumber kebenaran 
 7. Uji token kedaluwarsa, server 409/429/500, retry, dan penghentian aplikasi di tengah pengiriman.
 
 Status pelaksanaan pengujian ada di [PENGUJIAN.md](PENGUJIAN.md).
+
+## 11. Status verifikasi dan gerbang rilis
+
+- **PR #21, belum dimerge/dideploy**: CI [`46904273674`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46904273674) PASS untuk 25 file/125 test, 59 browser assertion, Supabase/pgTAP, Android debug, dan APK parity. Tidak ada migrasi atau mutasi data production.
+- **Production tetap PR #20**: aset PR #20 telah terverifikasi aktif. Main CI PR #20 PASS, tetapi smoke production terbaru terblokir 403 Managed Challenge. Check Cloudflare PR #21 `ace8991d-2d53-4d23-99a6-6067f063853a` FAILURE tanpa log.
+- **Tetap belum**: resolver three-way merge, pagination/incremental sync di atas 5.000 tamu, server reconnect production, process death perangkat, dan backup/restore native.
+- Sebelum rilis tetap wajib: reconnect dua perangkat dengan data nyata, uji update/rollback service worker, cabut akses dengan antrean tersimpan, ekspor/pemulihan JSON, dan audit daftar outbox sebelum deploy perubahan scope.

@@ -1,6 +1,6 @@
 # Supabase: konfigurasi, migrasi, dan RLS
 
-> Perintah yang membuat/mengubah project cloud hanya boleh dijalankan setelah pemilik resource memberi persetujuan. Target tetap project **`bukutamu`** (`gicdhnetxwnsptjicxpu`, region `ap-northeast-1`). Migrasi `0001`–`0008` telah diverifikasi terdaftar di production dan bootstrap Super Admin telah diverifikasi melalui read-back. Migrasi `0009` pada branch kerja ini **belum diterapkan** ke production.
+> Perintah yang membuat/mengubah project cloud hanya boleh dijalankan setelah pemilik resource memberi persetujuan. Target tetap project **`bukutamu`** (`gicdhnetxwnsptjicxpu`, region `ap-northeast-1`). Migrasi `0001`–`0010` telah diverifikasi terdaftar di production dan bootstrap Super Admin telah diverifikasi melalui read-back. Project saat diperiksa berstatus ACTIVE_HEALTHY; ini bukan pengganti E2E data-plane/RLS. PR #21 tidak menambah migrasi atau mengubah data production.
 
 ## 1. Menjalankan database lokal sekali pakai
 
@@ -12,7 +12,7 @@ npx supabase@3.4.0 db reset
 npx supabase@3.4.0 db test
 ```
 
-`db reset` menjalankan migrasi dari `supabase/migrations`. `db test` menjalankan pgTAP di `supabase/tests`: helper Auth lokal pada `000_test_helpers.sql`, isolasi dua tenant, lifecycle suspend/reactivate/purge pada `002_account_lifecycle.sql`, 18 assertion tema/entitlement/error pada `003_themes_entitlements_reporting.sql`, delapan assertion kategori instansi dan `visit_purpose` pada `004_universal_guest_form.sql`, serta 25 assertion otorisasi/penghapusan admin pada `005_platform_deletion_controls.sql`. Helper hanya untuk database sekali pakai dan tidak berada dalam migrasi production. Sandbox tidak menyediakan Docker/Postgres; migrasi `0001`–`0008` dan job `Supabase pgTAP` telah lulus pada CI PR #15 run [`46824056627`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46824056627). Migrasi `0009` dan seluruh pgTAP juga PASS pada CI PR #16 run [`46854378691`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46854378691); ini tetap pengujian database sekali pakai, bukan production.
+`db reset` menjalankan migrasi dari `supabase/migrations`. `db test` menjalankan pgTAP di `supabase/tests`: helper Auth lokal pada `000_test_helpers.sql`, isolasi dua tenant, lifecycle suspend/reactivate/purge pada `002_account_lifecycle.sql`, 18 assertion tema/entitlement/error pada `003_themes_entitlements_reporting.sql`, delapan assertion kategori instansi dan `visit_purpose` pada `004_universal_guest_form.sql`, 25 assertion otorisasi/penghapusan admin pada `005_platform_deletion_controls.sql`, serta 23 assertion kuota acara/konfigurasi pembayaran fail-closed pada `006_event_limits_and_payment_configuration.sql`. Helper hanya untuk database sekali pakai dan tidak berada dalam migrasi production. Sandbox tidak menyediakan Docker/Postgres; migrasi `0001`–`0008` dan job `Supabase pgTAP` telah lulus pada CI PR #15 run [`46824056627`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46824056627). Migrasi `0001`–`0010` dan seluruh pgTAP PASS pada CI PR #21 run [`46904273674`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46904273674); ini tetap pengujian database sekali pakai, bukan production.
 
 Jangan menjalankan `db reset` pada database berisi data yang ingin dipertahankan.
 
@@ -49,7 +49,7 @@ Pemilik telah mengonfigurasi integrasi project `bukutamu` dengan repository `wnr
 Dengan **Deploy to production** aktif, perubahan migrasi yang digabung ke `main` dapat diterapkan oleh Supabase ke database production. Alurnya:
 
 1. Jalankan seluruh pemeriksaan lokal dan buka pull request dari branch kerja; jangan push branch kerja langsung ke `main`.
-2. Pastikan CI **Supabase migrations and RLS isolation** lulus dan tinjau sembilan migrasi `202612010001`–`202612020009`. Migrasi `0007` menambah kategori instansi; `0008` menambah `visit_purpose`; `0009` menambah kontrol penghapusan Super Admin. Terapkan migrasi database sebelum Worker/frontend baru digunakan agar PostgREST sudah mengenal RPC tersebut.
+2. Pastikan CI **Supabase migrations and RLS isolation** lulus dan tinjau sepuluh migrasi `202612010001`–`202612020010`. Migrasi `0007` menambah kategori instansi; `0008` menambah `visit_purpose`; `0009` menambah kontrol penghapusan Super Admin; `0010` menambah kuota Free dan konfigurasi pembayaran. Terapkan migrasi database sebelum Worker/frontend baru digunakan agar PostgREST sudah mengenal RPC tersebut.
 3. Pastikan target dashboard tetap `bukutamu` / `gicdhnetxwnsptjicxpu`, lalu backup atau buat titik pemulihan sesuai fasilitas project.
 4. Merge hanya dengan persetujuan pemilik. Periksa hasil deployment pada **Supabase Dashboard → Integrations/GitHub** dan riwayat migrasi.
 5. Verifikasi tabel, RLS, RPC, Auth, serta PostgREST setelah deployment. Keberhasilan push/merge GitHub saja bukan bukti migrasi production berhasil.
@@ -129,7 +129,7 @@ Migrasi `0005` hanya menambah enum `Acara formal` agar nilai tersebut selesai se
 
 Portal admin menggunakan bentuk return baru `list_platform_users` yang menyertakan paket/periode. Deploy database sebelum Worker dan frontend baru. Lihat [kontrak tema dan entitlement](TEMA-ENTITLEMENT.md).
 
-Target yang disetujui adalah project `bukutamu` (`gicdhnetxwnsptjicxpu`), bukan project lama. Konektor Supabase telah berhasil membaca daftar migrasi `0001`–`0008` dan melakukan bootstrap admin yang diminta. Verifikasi tersebut tidak menggantikan pengujian PostgREST/RLS dengan token tenant nyata.
+Target yang disetujui adalah project `bukutamu` (`gicdhnetxwnsptjicxpu`), bukan project lama. Konektor Supabase telah berhasil membaca daftar migrasi `0001`–`0010` dan melakukan bootstrap admin yang diminta. Verifikasi tersebut tidak menggantikan pengujian PostgREST/RLS dengan token tenant nyata.
 
 ## 11. Kontrol penghapusan Super Admin `202612020009`
 
@@ -137,4 +137,12 @@ Target yang disetujui adalah project `bukutamu` (`gicdhnetxwnsptjicxpu`), bukan 
 
 `schedule_platform_account_purge` menangguhkan akun dan membuat purge jatuh tempo segera. Self-delete dan akun platform admin lain ditolak. Frontend kemudian memanggil `POST /api/platform/purge`; cron tetap menjadi mekanisme retry yang durable bila pemanggilan langsung gagal. Audit penjadwalan disimpan sebagai `platform_account` dengan `owner_id=NULL` agar bukti tindakan admin tidak ikut terhapus ketika privasi akun target dibersihkan.
 
-Migrasi dan endpoint ini berada pada branch kerja; jangan menggunakannya pada production sebelum pgTAP/CI, review, backup, dan persetujuan deployment. Tidak ada test purge yang boleh diarahkan ke akun nyata.
+Migrasi `0009` sudah terdaftar di production dan lulus pgTAP CI, tetapi runtime lifecycle/purge tetap NOT TESTED. Jangan menjalankan test purge pada akun nyata; dry-run, backup, dan persetujuan tetap wajib sebelum operasi berikutnya.
+
+## 12. Kuota Free dan konfigurasi pembayaran `202612020010`
+
+`get_my_entitlement` menghitung paket/status/kuota dari subscription dan grant aktif. `create_owned_event` memakai advisory lock per owner: akun Free dibatasi dua acara secara atomik, direct insert pada `events` dicabut dari `authenticated`, dan entitlement berbayar aktif tidak dibatasi kuota Free. Data acara lama tidak dihapus.
+
+Migrasi juga menambahkan konfigurasi provider non-secret dan receipt webhook dengan RLS admin. Secret-shaped config ditolak; Xendit, Midtrans, dan Play Billing tidak dapat diaktifkan sebelum checkout server diimplementasikan. Trakteer tetap memerlukan secret Worker dan bukti pembayaran yang diverifikasi.
+
+Migrasi `0010` telah terdaftar di production dan 23 assertion pgTAP lulus pada CI PR #21 [`46904273674`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46904273674). Kuota dengan akun production berbayar dan order/grant pembayaran nyata tetap NOT TESTED; PR #21 tidak menjalankan migrasi baru.
