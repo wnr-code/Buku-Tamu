@@ -18,16 +18,16 @@ update public.profiles set is_platform_admin = true where id in (
 );
 
 select tests.authenticate_as('deletion_other');
-select throws_ok('select public.list_platform_events(null, 100, 0)', 'NOT_AUTHORIZED', null, 'Regular user cannot list all tenant events');
-select throws_ok('select public.delete_platform_event(''90000000-0000-0000-0000-000000000001'')', 'NOT_AUTHORIZED', null, 'Regular user cannot delete another tenant event');
-select throws_ok('select public.schedule_platform_account_purge(''90000000-0000-0000-0000-000000000009'')', 'NOT_AUTHORIZED', null, 'Regular user cannot schedule account purge');
+select throws_ok('select public.list_platform_events(null, 100, 0)', 'P0001', 'NOT_AUTHORIZED', 'Regular user cannot list all tenant events');
+select throws_ok('select public.delete_platform_event(''90000000-0000-0000-0000-000000000001'')', 'P0001', 'NOT_AUTHORIZED', 'Regular user cannot delete another tenant event');
+select throws_ok('select public.schedule_platform_account_purge(''90000000-0000-0000-0000-000000000009'')', 'P0001', 'NOT_AUTHORIZED', 'Regular user cannot schedule account purge');
 
 select tests.authenticate_as('deletion_owner');
 insert into public.events(id, name, event_type, starts_at, public_slug)
 values ('90000000-0000-0000-0000-000000000001', 'Acara Hapus Admin', 'Lainnya', now(), 'acara-hapus-admin');
 insert into public.guests(id, event_id, idempotency_key, guest_name, attendee_count, input_method, created_by)
 values ('90000000-0000-0000-0000-000000000002', '90000000-0000-0000-0000-000000000001',
-  '90000000-0000-0000-0000-000000000003', 'Tamu Hapus', 1, 'self', null);
+  '90000000-0000-0000-0000-000000000003', 'Tamu Hapus', 1, 'staff', auth.uid());
 
 select tests.authenticate_as('deletion_admin');
 select results_eq(
@@ -39,24 +39,24 @@ select lives_ok('select public.delete_platform_event(''90000000-0000-0000-0000-0
 select is((select count(*) from public.events where id = '90000000-0000-0000-0000-000000000001')::int, 0, 'Event row is deleted');
 select is((select count(*) from public.guests where event_id = '90000000-0000-0000-0000-000000000001')::int, 0, 'Guest entries cascade with event deletion');
 select ok(exists(select 1 from public.audit_logs where action = 'platform.event_deleted' and entity_id = '90000000-0000-0000-0000-000000000001'), 'Event deletion writes an audit record');
-select throws_ok('select public.delete_platform_event(''90000000-0000-0000-0000-000000000001'')', 'EVENT_NOT_FOUND', null, 'Repeated event deletion fails explicitly');
-select throws_ok('select public.schedule_platform_account_purge((select admin_id from deletion_fixture))', 'CANNOT_PURGE_SELF', null, 'Admin cannot purge their own account');
-select throws_ok('select public.schedule_platform_account_purge((select second_admin_id from deletion_fixture))', 'PLATFORM_ADMIN_REQUIRES_MANUAL_OFFBOARDING', null, 'Admin accounts require manual offboarding');
+select throws_ok('select public.delete_platform_event(''90000000-0000-0000-0000-000000000001'')', 'P0001', 'EVENT_NOT_FOUND', 'Repeated event deletion fails explicitly');
+select throws_ok('select public.schedule_platform_account_purge((select admin_id from deletion_fixture))', 'P0001', 'CANNOT_PURGE_SELF', 'Admin cannot purge their own account');
+select throws_ok('select public.schedule_platform_account_purge((select second_admin_id from deletion_fixture))', 'P0001', 'PLATFORM_ADMIN_REQUIRES_MANUAL_OFFBOARDING', 'Admin accounts require manual offboarding');
 select lives_ok('select public.schedule_platform_account_purge((select owner_id from deletion_fixture))', 'Admin can schedule immediate user purge');
 select is((select account_status from public.profiles where id = (select owner_id from deletion_fixture)), 'suspended'::public.account_status, 'Immediate purge scheduling suspends the user');
 select ok((select purge_after <= now() and next_attempt_at <= now() from public.account_deletions where user_id = (select owner_id from deletion_fixture)), 'Purge is immediately due for Worker processing');
-select throws_ok('select public.schedule_platform_account_purge(''90000000-0000-0000-0000-000000000099'')', 'ACCOUNT_NOT_FOUND', null, 'Missing account is rejected');
+select throws_ok('select public.schedule_platform_account_purge(''90000000-0000-0000-0000-000000000099'')', 'P0001', 'ACCOUNT_NOT_FOUND', 'Missing account is rejected');
 select tests.authenticate_as('deletion_owner');
-select throws_ok('select public.request_account_deletion()', 'PURGE_ALREADY_STARTED', null, 'Target user cannot postpone an immediate purge through the legacy self-service RPC');
+select throws_ok('select public.request_account_deletion()', 'P0001', 'PURGE_ALREADY_STARTED', 'Target user cannot postpone an immediate purge through the legacy self-service RPC');
 select tests.authenticate_as('deletion_admin');
-select throws_ok('select public.set_platform_account_status((select owner_id from deletion_fixture), ''active'')', 'PURGE_ALREADY_STARTED', null, 'Admin cannot reactivate and cancel an immediate purge');
-select throws_ok('select public.schedule_platform_account_purge((select owner_id from deletion_fixture))', 'PURGE_ALREADY_STARTED', null, 'Immediate purge cannot be scheduled twice');
+select throws_ok('select public.set_platform_account_status((select owner_id from deletion_fixture), ''active'')', 'P0001', 'PURGE_ALREADY_STARTED', 'Admin cannot reactivate and cancel an immediate purge');
+select throws_ok('select public.schedule_platform_account_purge((select owner_id from deletion_fixture))', 'P0001', 'PURGE_ALREADY_STARTED', 'Immediate purge cannot be scheduled twice');
 
 reset role;
 set role service_role;
 update public.account_deletions set status = 'processing' where user_id = (select owner_id from deletion_fixture);
 select tests.authenticate_as('deletion_admin');
-select throws_ok('select public.schedule_platform_account_purge((select owner_id from deletion_fixture))', 'PURGE_ALREADY_STARTED', null, 'Started purge cannot be scheduled again');
+select throws_ok('select public.schedule_platform_account_purge((select owner_id from deletion_fixture))', 'P0001', 'PURGE_ALREADY_STARTED', 'Started purge cannot be scheduled again');
 
 reset role;
 set role service_role;
