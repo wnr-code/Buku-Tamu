@@ -111,6 +111,10 @@ try {
   assert(recoveryDownloads.length === 1, 'Recovery export downloads one JSON file');
   const recoveryJson = JSON.parse(await readFile(`${downloadPath}/${recoveryDownloads[0]}`, 'utf8'));
   assert(recoveryJson.format === 'bukutamu.outbox-recovery' && recoveryJson.itemCount === 1 && recoveryJson.items[0].payload.guestName === 'Tamu Terisolasi Browser', 'Recovery JSON preserves the quarantined guest payload');
+  assert(!(await page.$eval('.recovery-actions .button--danger', (button) => button.disabled)), 'Successful export unlocks the explicit deletion control');
+  // The export toast can cover the right-hand action after Puppeteer scrolls it
+  // into view. Dismiss notifications instead of clicking through an overlay.
+  await page.evaluate(() => document.querySelectorAll('.toast-stack button[aria-label="Tutup notifikasi"]').forEach((button) => button.click()));
   await page.click('.recovery-actions .button--danger');
   await page.waitForSelector('.modal input[placeholder="HAPUS"]');
   await page.type('.modal input[placeholder="HAPUS"]', 'HAPUS');
