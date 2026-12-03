@@ -151,7 +151,7 @@ Deploy lokal production hanya untuk operator yang sudah terautentikasi:
 
 ```bash
 VITE_APP_MODE=production npm run worker:deploy
-# Setara dengan: npm run build && npx wrangler deploy --config wrangler.jsonc
+# wrangler.jsonc menjalankan npm run build melalui build.command sebelum deploy
 ```
 
 ## 8. Cloudflare Workers Builds connected to GitHub
@@ -162,11 +162,11 @@ Use these production settings for the `buku-tamu` service:
 
 1. Production branch: `main`.
 2. Root directory: `/`.
-3. Build command: `npm run build`.
-4. Deploy command: `npx wrangler deploy --config wrangler.jsonc`.
-5. Build variable: `VITE_APP_MODE=production`.
+3. Cloudflare Build command: leave empty; `wrangler.jsonc` runs `npm run build` through its `build.command` before both Preview and deploy. If a dashboard build command is set, it will duplicate this build.
+4. Production deploy command: `npx wrangler deploy --config wrangler.jsonc`.
+5. Scope `VITE_APP_MODE=production` to production builds only. Leave it unset or set it to `demo` for PR Previews.
 
-The build must create `dist/` before deployment because `wrangler.jsonc` points to that directory. The PR Workers Builds log showed the integration runs `npx wrangler preview`; this open-beta command requires a `previews` block. The root config intentionally sets `"previews": {}` so Preview does not inherit production KV, R2, or vars/secrets. The preview can serve the Web assets, but API routes that require those bindings are not a production-like test and may fail closed. Do not copy production resource IDs or secrets into the Preview block. If full API preview testing is needed, first provision dedicated non-production KV/R2 resources and explicitly configure only those under `previews`.
+The Worker configuration points its static assets at `dist/`. The latest PR build log showed that Cloudflare ran `npx wrangler preview` without first running a build, so Wrangler could not find that directory. The root `build.command` now runs `npm run build` as part of Wrangler Preview/deploy, even when the Cloudflare dashboard Build command is empty. The PR log also showed that `wrangler preview` requires a `previews` block; the root config intentionally sets `"previews": {}` so Preview does not inherit production KV, R2, or vars/secrets. The preview can serve the Web assets, but API routes that require those bindings are not a production-like test and may fail closed. Do not copy production resource IDs or secrets into the Preview block. If full API preview testing is needed, first provision dedicated non-production KV/R2 resources and explicitly configure only those under `previews`.
 
 `npx wrangler preview` is not a production deployment command. For the production branch, use the `npx wrangler deploy --config wrangler.jsonc` deploy command above. Do not treat a preview build as proof of a production deployment. Preserve the existing Worker secrets and bindings.
 

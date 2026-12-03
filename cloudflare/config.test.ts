@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 interface WorkerConfig {
   name: string;
   main: string;
+  build: { command: string };
   keep_vars: boolean;
   assets: {
     directory: string;
@@ -30,6 +31,10 @@ describe('combined Web and API Worker deployment', () => {
         run_worker_first: ['/api/*'],
       },
     });
+  });
+
+  it('builds Web assets before Wrangler deploy and preview commands', () => {
+    expect(config.build.command).toBe('npm run build');
   });
 
   it('retains the required KV, R2, and scheduled purge bindings', () => {
