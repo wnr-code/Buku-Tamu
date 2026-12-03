@@ -30,7 +30,7 @@ select is(public.get_my_entitlement() ->> 'plan', 'pro', 'Configured plan reache
 select is((public.get_my_entitlement() ->> 'eventLimit')::integer, 3, 'Custom event limit reaches the user entitlement');
 select is((public.get_my_entitlement() ->> 'eventLimitOverride')::integer, 3, 'User entitlement identifies the configured quota override');
 select is((public.get_my_feature_flags() ->> 'event_creation')::boolean, false, 'Account-level feature override is effective for its owner');
-select throws_ok('select public.create_owned_event(''a1000000-0000-4000-8000-000000000001'', ''Acara Satu'', ''Lainnya'', ''Penyelenggara'', now(), '''', '''', ''config-acara-satu'', true, ''clean-ivory'')', 'P0001', 'FEATURE_DISABLED', 'User-specific feature restrictions are enforced by the event RPC');
+select throws_ok('select public.create_owned_event(''a1000000-0000-4000-8000-000000000001'', ''Acara Satu'', ''Lainnya'', ''Penyelenggara'', now(), '''', '''', ''config-acara-satu'', true, ''modern-green'')', 'P0001', 'FEATURE_DISABLED', 'User-specific feature restrictions are enforced by the event RPC');
 select throws_ok('select public.set_account_feature_override(auth.uid(), ''event_creation'', true)', 'P0001', 'NOT_AUTHORIZED', 'Tenant cannot change account feature overrides');
 select throws_ok('select count(*) from public.account_feature_overrides', '42501', 'permission denied for table account_feature_overrides', 'Tenant cannot read administrative feature overrides');
 
@@ -45,7 +45,7 @@ select lives_ok(format('select public.set_platform_feature(%L, false)', 'event_c
 
 select tests.authenticate_as('config_owner');
 select is((public.get_my_feature_flags() ->> 'event_creation')::boolean, false, 'Platform master switch overrides a user allow-rule');
-select throws_ok('select public.create_owned_event(''a1000000-0000-4000-8000-000000000002'', ''Acara Diblokir'', ''Lainnya'', ''Penyelenggara'', now(), '''', '''', ''config-acara-blokir'', true, ''clean-ivory'')', 'P0001', 'FEATURE_DISABLED', 'Global feature kill switch remains enforced for the user');
+select throws_ok('select public.create_owned_event(''a1000000-0000-4000-8000-000000000002'', ''Acara Diblokir'', ''Lainnya'', ''Penyelenggara'', now(), '''', '''', ''config-acara-blokir'', true, ''modern-green'')', 'P0001', 'FEATURE_DISABLED', 'Global feature kill switch remains enforced for the user');
 select throws_ok(format('select public.set_platform_user_configuration(%L, %L, %L, %L, null, 3)',
   tests.get_supabase_uid('config_owner'), 'Tenant mencoba', 'free', 'active'), 'P0001', 'NOT_AUTHORIZED', 'Tenant cannot modify another account configuration');
 select throws_ok('select * from public.search_platform_users(null, 25, 0)', 'P0001', 'NOT_AUTHORIZED', 'Tenant cannot search platform accounts');
@@ -53,10 +53,10 @@ select throws_ok('select * from public.search_platform_users(null, 25, 0)', 'P00
 select tests.authenticate_as('config_admin');
 select lives_ok(format('select public.set_platform_feature(%L, true)', 'event_creation'), 'Admin can restore the global feature switch');
 select tests.authenticate_as('config_owner');
-select lives_ok('select public.create_owned_event(''a1000000-0000-4000-8000-000000000001'', ''Acara Satu'', ''Lainnya'', ''Penyelenggara'', now(), '''', '''', ''config-acara-satu'', true, ''clean-ivory'')', 'Account with an explicit allow-rule can create events');
-select lives_ok('select public.create_owned_event(''a1000000-0000-4000-8000-000000000002'', ''Acara Dua'', ''Lainnya'', ''Penyelenggara'', now(), '''', '''', ''config-acara-dua'', true, ''clean-ivory'')', 'Custom event quota permits a second event');
-select lives_ok('select public.create_owned_event(''a1000000-0000-4000-8000-000000000003'', ''Acara Tiga'', ''Lainnya'', ''Penyelenggara'', now(), '''', '''', ''config-acara-tiga'', true, ''clean-ivory'')', 'Custom event quota permits the configured third event');
-select throws_ok('select public.create_owned_event(''a1000000-0000-4000-8000-000000000004'', ''Acara Empat'', ''Lainnya'', ''Penyelenggara'', now(), '''', '''', ''config-acara-empat'', true, ''clean-ivory'')', 'P0001', 'ACCOUNT_EVENT_LIMIT_REACHED', 'Custom event quota is enforced server-side');
+select lives_ok('select public.create_owned_event(''a1000000-0000-4000-8000-000000000001'', ''Acara Satu'', ''Lainnya'', ''Penyelenggara'', now(), '''', '''', ''config-acara-satu'', true, ''modern-green'')', 'Account with an explicit allow-rule can create events');
+select lives_ok('select public.create_owned_event(''a1000000-0000-4000-8000-000000000002'', ''Acara Dua'', ''Lainnya'', ''Penyelenggara'', now(), '''', '''', ''config-acara-dua'', true, ''modern-green'')', 'Custom event quota permits a second event');
+select lives_ok('select public.create_owned_event(''a1000000-0000-4000-8000-000000000003'', ''Acara Tiga'', ''Lainnya'', ''Penyelenggara'', now(), '''', '''', ''config-acara-tiga'', true, ''modern-green'')', 'Custom event quota permits the configured third event');
+select throws_ok('select public.create_owned_event(''a1000000-0000-4000-8000-000000000004'', ''Acara Empat'', ''Lainnya'', ''Penyelenggara'', now(), '''', '''', ''config-acara-empat'', true, ''modern-green'')', 'P0001', 'ACCOUNT_EVENT_LIMIT_REACHED', 'Custom event quota is enforced server-side');
 select is((select count(*) from public.events where owner_id = auth.uid())::integer, 3, 'Rejected event does not leave a partial row');
 insert into public.event_staff(event_id, user_id, invited_email, display_name, role, status, can_manage_guests, invited_by)
 values ('a1000000-0000-4000-8000-000000000001', tests.get_supabase_uid('config_other'), 'config-other@example.com', 'Petugas Uji', 'staff', 'active', true, auth.uid());

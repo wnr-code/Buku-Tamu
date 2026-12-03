@@ -22,12 +22,14 @@ describe('server entitlement normalization', () => {
     expect(parseCachedEntitlement(value, now + 8 * 86_400_000)?.premium).toBe(false);
   });
 
-  it('enforces two Free events and only accepts unlimited paid quota from a null server value', () => {
-    expect(normalizeEntitlement({ plan: 'free', premium: false, status: 'active', eventLimit: 2 })).toMatchObject({ eventLimit: 2, planName: 'Free' });
+  it('does not infer a package event cap from legacy responses; only an explicit admin override sets one', () => {
+    expect(normalizeEntitlement({ plan: 'free', premium: false, status: 'active' })).toMatchObject({ eventLimit: null, eventLimitOverride: null, legacyPackageEventLimit: null, planName: 'Free' });
+    expect(normalizeEntitlement({ plan: 'free', premium: false, status: 'active', eventLimit: 2 })).toMatchObject({ eventLimit: null, legacyPackageEventLimit: 2, planName: 'Free' });
     expect(normalizeEntitlement({ plan: 'pro', premium: false, status: 'active', eventLimit: null })).toMatchObject({ eventLimit: null, planName: 'Pro', premium: false });
     expect(normalizeEntitlement({ plan: 'premium', premium: true, status: 'active', eventLimit: null })).toMatchObject({ eventLimit: null, planName: 'Pro / Premium' });
-    expect(normalizeEntitlement({ plan: 'premium', premium: true, status: 'cancelled', eventLimit: null })).toMatchObject({ eventLimit: 2, planName: 'Free' });
-    expect(normalizeEntitlement({ plan: 'free', premium: false, status: 'active', eventLimit: 999999999 }).eventLimit).toBe(10000);
+    expect(normalizeEntitlement({ plan: 'premium', premium: true, status: 'cancelled', eventLimit: 2 })).toMatchObject({ eventLimit: null, planName: 'Free' });
+    expect(normalizeEntitlement({ plan: 'free', premium: false, status: 'active', eventLimit: 3, eventLimitOverride: 3 })).toMatchObject({ eventLimit: 3, eventLimitOverride: 3, legacyPackageEventLimit: null });
+    expect(normalizeEntitlement({ plan: 'free', premium: false, status: 'active', eventLimitOverride: 999999999 }).eventLimit).toBe(10000);
   });
 
   it('normalizes server-owned guest quotas independently from event/theme plans', () => {

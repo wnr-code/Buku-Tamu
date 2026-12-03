@@ -82,7 +82,7 @@ Suspend segera memblokir capability tenant pada RLS/UI dan membuat job purge 30 
 ## 8. Yang belum merupakan fondasi final
 
 - Workflow moderasi penyalahgunaan belum memiliki tabel/endpoint lengkap.
-- Checkout/penagihan otomatis Premium belum diaktifkan; kuota dua acara Free sudah ditegakkan backend dan entitlement dapat diubah admin berdasarkan bukti server.
+- Checkout/penagihan otomatis Premium belum diaktifkan; Free berlaku seumur hidup dengan kuota 50 tamu lintas acara dan satu tema universal Modern Green. Jumlah acara per paket tidak ditetapkan; batas hanya boleh berasal dari override Super Admin eksplisit. Koreksi migrasi masih lokal.
 - Retry dengan Distributed Lock/Durable Object untuk rate limit global yang benar-benar atomik belum diterapkan.
 - Deep health admin tersedia pada PR #20, tetapi alert, observability menyeluruh, dan verifikasi production endpoint tersebut belum dilakukan.
 - Edit/hapus offline generik untuk semua entitas belum diterapkan.

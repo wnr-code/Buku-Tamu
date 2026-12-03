@@ -1,4 +1,4 @@
-import { CalendarDays, Check, CheckCircle2, ChevronRight, Copy, Download, ExternalLink, ImagePlus, Link2, Minus, Plus, QrCode, Trash2, UsersRound } from '../icons';
+import { CalendarDays, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, Download, ExternalLink, ImagePlus, Link2, Minus, Plus, QrCode, Trash2, UsersRound } from '../icons';
 import { useEffect, useRef, useState } from 'react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { Link } from 'react-router-dom';
@@ -14,6 +14,8 @@ import { Avatar, Badge, Button, Field, Input, Modal, Select, Toggle } from './UI
 
 export function GuestFormModal({ open, onClose, entry }: { open: boolean; onClose: () => void; entry?: GuestEntry | null }) {
   const { selectedEvent, events, addGuest, updateGuest, notify, isDemo, getEventPermissions } = useApp();
+  const isNativeAndroid = typeof document !== 'undefined'
+    && document.documentElement.dataset.appPlatform === 'android';
   const [eventId, setEventId] = useState(selectedEvent?.id || '');
   const [guestName, setGuestName] = useState('');
   const [origin, setOrigin] = useState('');
@@ -65,7 +67,29 @@ export function GuestFormModal({ open, onClose, entry }: { open: boolean; onClos
     <div className="themed-checkin" style={themeVariables(receptionTheme)}>
       <div className="themed-checkin__context"><span><CheckCircle2 size={16} />{receptionTheme.name}</span><small>Tampilan penerimaan · fungsi pencatatan tetap standar</small></div>
     <form onSubmit={submit} className="form-stack">
-      <div className="form-grid form-grid--2">
+      {isNativeAndroid ? <>
+        <div className="guest-entry-core">
+          <Field label={formProfile.nameLabel} required error={errors.guestName} className="guest-entry-name">
+            <Input autoFocus value={guestName} onChange={(event) => setGuestName(event.target.value)} placeholder={formProfile.namePlaceholder} maxLength={120} autoComplete="name" />
+          </Field>
+          <div className="guest-entry-core__controls">
+            <Field label="Acara / layanan" required><Select value={eventId} onChange={(event) => { setEventId(event.target.value); setVisitPurpose(''); }} disabled={Boolean(entry)}>{writableEvents.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</Select></Field>
+            <Field label="Jumlah orang hadir" required error={errors.attendeeCount}>
+              <div className="number-stepper"><button type="button" onClick={() => setAttendeeCount((count) => Math.max(1, count - 1))} aria-label="Kurangi jumlah"><Minus size={17} /></button><input type="number" min="1" max="100" value={attendeeCount} onChange={(event) => setAttendeeCount(Number(event.target.value))} aria-label="Jumlah orang hadir" /><button type="button" onClick={() => setAttendeeCount((count) => Math.min(100, count + 1))} aria-label="Tambah jumlah"><Plus size={17} /></button></div>
+            </Field>
+          </div>
+        </div>
+        <details className="guest-extra-fields" open={Boolean(entry && (entry.origin || entry.visitPurpose || entry.whatsapp || entry.wishes || entry.staffNotes))}>
+          <summary><span><strong>Detail tambahan</strong><small>Asal, tujuan, kontak, ucapan, dan catatan</small></span><ChevronDown size={18} aria-hidden="true" /></summary>
+          <div className="form-grid form-grid--2 guest-extra-fields__grid">
+            <Field label={formProfile.originLabel} hint="Opsional" error={errors.origin}><Input value={origin} onChange={(event) => setOrigin(event.target.value)} placeholder={formProfile.originPlaceholder} maxLength={120} /></Field>
+            <Field label="Nomor WhatsApp" hint="Opsional" error={errors.whatsapp}><Input type="tel" value={whatsapp} onChange={(event) => setWhatsapp(event.target.value)} placeholder="+62 812 3456 7890" /></Field>
+            <Field label={formProfile.purposeLabel} hint="Opsional untuk input petugas" error={errors.visitPurpose} className="form-grid__full"><Select value={visitPurpose} onChange={(event) => setVisitPurpose(event.target.value)} aria-label={formProfile.purposeLabel}><option value="">Pilih tujuan kunjungan</option>{formProfile.purposes.map((option) => <option key={option.label} value={option.label}>{option.label}</option>)}{visitPurpose && !formProfile.purposes.some((option) => option.label === visitPurpose) && <option value={visitPurpose}>{visitPurpose}</option>}</Select></Field>
+            <Field label="Ucapan / doa" hint={`${wishes.length}/1.000`} error={errors.wishes} className="form-grid__full"><textarea className="input textarea" value={wishes} onChange={(event) => setWishes(event.target.value)} placeholder="Tuliskan ucapan atau doa dari tamu (opsional)" rows={3} maxLength={1000} /></Field>
+            <Field label="Catatan petugas" hint="Hanya terlihat oleh pemilik dan petugas" error={errors.staffNotes} className="form-grid__full"><textarea className="input textarea" value={staffNotes} onChange={(event) => setStaffNotes(event.target.value)} placeholder="Catatan internal (opsional)" rows={2} maxLength={1000} /></Field>
+          </div>
+        </details>
+      </> : <div className="form-grid form-grid--2">
         <Field label={formProfile.nameLabel} required error={errors.guestName} className="form-grid__full">
           <Input autoFocus value={guestName} onChange={(event) => setGuestName(event.target.value)} placeholder={formProfile.namePlaceholder} maxLength={120} autoComplete="name" />
         </Field>
@@ -78,7 +102,7 @@ export function GuestFormModal({ open, onClose, entry }: { open: boolean; onClos
         <Field label="Nomor WhatsApp" hint="Opsional" error={errors.whatsapp}><Input type="tel" value={whatsapp} onChange={(event) => setWhatsapp(event.target.value)} placeholder="+62 812 3456 7890" /></Field>
         <Field label="Ucapan / doa" hint={`${wishes.length}/1.000`} error={errors.wishes} className="form-grid__full"><textarea className="input textarea" value={wishes} onChange={(event) => setWishes(event.target.value)} placeholder="Tuliskan ucapan atau doa dari tamu (opsional)" rows={3} maxLength={1000} /></Field>
         <Field label="Catatan petugas" hint="Hanya terlihat oleh pemilik dan petugas" error={errors.staffNotes} className="form-grid__full"><textarea className="input textarea" value={staffNotes} onChange={(event) => setStaffNotes(event.target.value)} placeholder="Catatan internal (opsional)" rows={2} maxLength={1000} /></Field>
-      </div>
+      </div>}
       <div className="form-note"><Check size={16} /><span>Setiap catatan memperoleh ID transaksi unik untuk mencegah duplikasi saat sinkronisasi.</span></div>
       <footer className="modal__footer"><Button type="button" variant="ghost" onClick={onClose}>Batal</Button><Button type="submit" loading={submitting} icon={<Plus size={18} />}>{entry ? 'Simpan perubahan' : 'Catat kehadiran'}</Button></footer>
     </form>

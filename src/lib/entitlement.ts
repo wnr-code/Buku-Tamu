@@ -6,8 +6,11 @@ export interface Entitlement {
   premium: boolean;
   status: string;
   currentPeriodEndsAt?: string;
-  /** null means unlimited; paid event state is always decided by the server. */
+  /** null means no package-level event cap; only an explicit account override may set one. */
   eventLimit: number | null;
+  eventLimitOverride: number | null;
+  /** A legacy API's unapproved package limit, retained only to surface backend/UI drift. */
+  legacyPackageEventLimit: number | null;
   guestProductCode: GuestProductCode;
   /** null means unlimited attendee capacity during the server-verified guest license period. */
   guestLimit: number | null;
@@ -36,7 +39,7 @@ export const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
 };
 
 export const FREE_ENTITLEMENT: Entitlement = {
-  plan: 'free', premium: false, status: 'active', eventLimit: 2,
+  plan: 'free', premium: false, status: 'active', eventLimit: null, eventLimitOverride: null, legacyPackageEventLimit: null,
   guestProductCode: 'free', guestLimit: 50, guestUsage: 0, guestReserved: 0,
   guestRemaining: 50, guestAvailable: 50, guestQuotaUnlimited: false,
   planName: 'Free', source: 'demo', verifiedAt: new Date(0).toISOString(),
@@ -59,8 +62,18 @@ export function normalizeEntitlement(value: unknown, source: Entitlement['source
   const currentPeriodEndsAt = typeof row.currentPeriodEndsAt === 'string' ? row.currentPeriodEndsAt : undefined;
   const premium = plan === 'premium' && row.premium === true && isSubscriptionEffective(status, currentPeriodEndsAt, now);
   const paid = (plan === 'pro' || plan === 'premium') && isSubscriptionEffective(status, currentPeriodEndsAt, now);
-  const requestedLimit = typeof row.eventLimit === 'number' && Number.isInteger(row.eventLimit) && row.eventLimit > 0 ? Math.min(row.eventLimit, 10000) : 2;
-  const eventLimit = paid && row.eventLimit === null ? null : requestedLimit;
+  // Older API versions reported Free=2 via `eventLimit`; that package cap was never approved.
+  // Only a specifically named Super Admin override may limit event creation.
+  const requestedOverride = typeof row.eventLimitOverride === 'number'
+    && Number.isInteger(row.eventLimitOverride) && row.eventLimitOverride > 0
+    ? Math.min(row.eventLimitOverride, 10000) : null;
+  const legacyReportedLimit = requestedOverride === null
+    ? typeof row.eventLimit === 'number' && Number.isInteger(row.eventLimit) && row.eventLimit > 0
+      ? Math.min(row.eventLimit, 10000)
+      : typeof row.legacyPackageEventLimit === 'number' && Number.isInteger(row.legacyPackageEventLimit) && row.legacyPackageEventLimit > 0
+        ? Math.min(row.legacyPackageEventLimit, 10000) : null
+    : null;
+  const eventLimit = requestedOverride;
 
   const requestedGuestProduct = ['starter', 'basic', 'standard', 'plus', 'pro', 'unlimited'].includes(String(row.guestProductCode))
     ? row.guestProductCode as GuestProductCode : 'free';
@@ -78,7 +91,8 @@ export function normalizeEntitlement(value: unknown, source: Entitlement['source
   const requestedAvailable = row.guestAvailable === null && guestQuotaUnlimited
     ? null : safeCount(row.guestAvailable, guestLimit === null ? 0 : Math.max(0, guestLimit - guestUsage - guestReserved));
   return {
-    plan, premium, status, currentPeriodEndsAt, eventLimit,
+    plan, premium, status, currentPeriodEndsAt, eventLimit, eventLimitOverride: requestedOverride,
+    legacyPackageEventLimit: legacyReportedLimit,
     guestProductCode: guestQuotaUnlimited ? 'unlimited' : guestLimit === 50 && requestedGuestProduct === 'free' ? 'free' : requestedGuestProduct,
     guestLimit, guestUsage, guestReserved,
     guestRemaining: guestQuotaUnlimited ? null : Math.min(requestedRemaining ?? 0, Math.max(0, guestLimit! - guestUsage)),
@@ -104,7 +118,8 @@ export function parseCachedEntitlement(raw: string | undefined, now = Date.now()
     return {
       ...normalized,
       premium: normalized.premium && !cacheExpired,
-      eventLimit: cacheExpired ? 2 : normalized.eventLimit,
+      eventLimit: cacheExpired ? null : normalized.eventLimit,
+      eventLimitOverride: cacheExpired ? null : normalized.eventLimitOverride,
       guestProductCode: guestExpired ? 'free' : normalized.guestProductCode,
       guestLimit,
       guestReserved: guestExpired ? 0 : normalized.guestReserved,

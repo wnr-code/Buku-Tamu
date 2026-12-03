@@ -8,15 +8,15 @@ select tests.create_supabase_user('owner_b', 'owner-b@example.com');
 select tests.create_supabase_user('staff_a', 'staff-a@example.com');
 
 select tests.authenticate_as('owner_a');
-select public.create_owned_event('10000000-0000-0000-0000-000000000001', 'Acara A', 'Lainnya', 'Penyelenggara A', now(), '', '', 'acara-a-test', true, 'clean-ivory');
-select public.create_owned_event('10000000-0000-0000-0000-000000000002', 'Acara A Kedua', 'Lainnya', 'Penyelenggara A', now(), '', '', 'acara-a-kedua-test', true, 'clean-ivory');
+select public.create_owned_event('10000000-0000-0000-0000-000000000001', 'Acara A', 'Lainnya', 'Penyelenggara A', now(), '', '', 'acara-a-test', true, 'modern-green');
+select public.create_owned_event('10000000-0000-0000-0000-000000000002', 'Acara A Kedua', 'Lainnya', 'Penyelenggara A', now(), '', '', 'acara-a-kedua-test', true, 'modern-green');
 insert into public.event_staff(event_id, user_id, invited_email, status, can_manage_guests, can_export, invited_by)
 values ('10000000-0000-0000-0000-000000000001', tests.get_supabase_uid('staff_a'), 'staff-a@example.com', 'active', true, false, tests.get_supabase_uid('owner_a'));
 insert into public.guests(id, event_id, idempotency_key, guest_name, attendee_count, input_method)
 values ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'Tamu A', 2, 'staff');
 
 select tests.authenticate_as('owner_b');
-select public.create_owned_event('40000000-0000-0000-0000-000000000001', 'Acara B', 'Lainnya', 'Penyelenggara B', now(), '', '', 'acara-b-test', true, 'clean-ivory');
+select public.create_owned_event('40000000-0000-0000-0000-000000000001', 'Acara B', 'Lainnya', 'Penyelenggara B', now(), '', '', 'acara-b-test', true, 'modern-green');
 insert into public.guests(id, event_id, idempotency_key, guest_name, attendee_count, input_method)
 values ('50000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000001', '60000000-0000-0000-0000-000000000001', 'Tamu B', 4, 'staff');
 

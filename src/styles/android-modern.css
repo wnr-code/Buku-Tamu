@@ -1,0 +1,638 @@
+/* Native Android product refresh: navy + cobalt, teal actions, restrained surfaces. */
+html[data-app-platform='android'] {
+  color-scheme: light;
+  --green-950: #102746;
+  --green-900: #153a68;
+  --green-800: #205887;
+  --green-700: #087d86;
+  --green-600: #0c9a9b;
+  --green-100: #e4f4f3;
+  --green-50: #f1f8f8;
+  --gold: #c9942e;
+  --gold-light: #fff3d8;
+  --ink: #182d4b;
+  --muted: #60738b;
+  --line: #e0e9f2;
+  --surface: #ffffff;
+  --page: #f3f7fc;
+  --shadow-sm: 0 1px 3px rgba(21, 47, 78, .035), 0 5px 16px rgba(21, 47, 78, .045);
+  --shadow-lg: 0 22px 64px rgba(11, 31, 61, .23);
+}
+
+html[data-app-platform='android'] body,
+html[data-app-platform='android'] .app-shell,
+html[data-app-platform='android'] .main-shell,
+html[data-app-platform='android'] .page-content {
+  background: var(--page);
+  color: var(--ink);
+}
+
+html[data-app-platform='android'] :focus-visible {
+  outline-color: rgba(8, 125, 134, .42);
+}
+
+/* Compact dark-blue app bar. */
+html[data-app-platform='android'] .topbar {
+  color: #fff;
+  background: linear-gradient(118deg, #0b2854 0%, #103d72 64%, #12557f 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, .12);
+  box-shadow: 0 5px 18px rgba(8, 34, 72, .16);
+}
+html[data-app-platform='android'] .topbar__title { min-width: 0; }
+html[data-app-platform='android'] .topbar__title > div { min-width: 0; }
+html[data-app-platform='android'] .topbar__title > div > span {
+  margin-bottom: 2px;
+  color: rgba(228, 240, 252, .72);
+  font-size: 9px;
+  letter-spacing: .12em;
+}
+html[data-app-platform='android'] .topbar__title h1,
+html[data-app-platform='android'] .topbar .mobile-menu { color: #fff; }
+html[data-app-platform='android'] .topbar__title h1 {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 760;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-app-platform='android'] .topbar__title--android { gap: 7px; }
+html[data-app-platform='android'] .topbar__title--android .brand { flex: 0 0 auto; gap: 0; }
+html[data-app-platform='android'] .topbar__title--android .brand__mark {
+  width: 37px;
+  height: 37px;
+  border: 1px solid rgba(255, 255, 255, .46);
+  border-radius: 12px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .13);
+}
+html[data-app-platform='android'] .topbar__actions { gap: 5px; }
+html[data-app-platform='android'] .topbar .sync-pill {
+  min-width: 34px;
+  height: 34px;
+  justify-content: center;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, .19);
+  border-radius: 11px;
+  color: #eff9ff;
+  background: rgba(255, 255, 255, .1);
+}
+html[data-app-platform='android'] .topbar .sync-pill > svg:last-child { display: none; }
+html[data-app-platform='android'] .topbar .notification-button {
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(255, 255, 255, .15);
+  border-radius: 11px;
+  color: #f5faff;
+  background: rgba(255, 255, 255, .08);
+}
+html[data-app-platform='android'] .topbar .notification-button > i { border-color: #103d72; }
+html[data-app-platform='android'] .topbar-add {
+  min-height: 36px;
+  color: #fff;
+  background: linear-gradient(135deg, #0b9a9c, #087981);
+  border-color: rgba(255, 255, 255, .15);
+  box-shadow: 0 4px 12px rgba(0, 25, 53, .21);
+}
+
+/* Teal is reserved for the action; blue stays in navigation and information. */
+html[data-app-platform='android'] .button--primary {
+  color: #fff;
+  background: #087d86;
+  border-color: #087d86;
+  box-shadow: 0 3px 9px rgba(8, 125, 134, .16);
+}
+html[data-app-platform='android'] .button--primary:hover:not(:disabled) {
+  background: #066b74;
+  border-color: #066b74;
+  box-shadow: 0 6px 14px rgba(8, 125, 134, .2);
+}
+html[data-app-platform='android'] .button--soft {
+  color: #096c74;
+  background: #e4f4f3;
+  border-color: #d3eceb;
+}
+html[data-app-platform='android'] .button--secondary {
+  color: #1b4778;
+  background: #fff;
+  border-color: #d9e5f0;
+}
+html[data-app-platform='android'] .button--secondary:hover:not(:disabled) {
+  color: #123c6d;
+  background: #f7fbff;
+  border-color: #c6d9e9;
+}
+html[data-app-platform='android'] .icon-button { color: #526b86; border-color: #dce7f1; }
+html[data-app-platform='android'] .icon-button:hover { color: #087d86; background: #edf7f8; }
+html[data-app-platform='android'] .badge--blue { color: #245a91; background: #e9f1fb; }
+html[data-app-platform='android'] .badge--gold { color: #8b641e; background: #fff2d7; }
+html[data-app-platform='android'] .input {
+  color: #1c3454;
+  background: #fff;
+  border-color: #d8e4ef;
+  border-radius: 12px;
+}
+html[data-app-platform='android'] .input:focus {
+  border-color: #48a5a7;
+  box-shadow: 0 0 0 3px rgba(8, 125, 134, .12);
+}
+html[data-app-platform='android'] .input::placeholder { color: #73849a; }
+html[data-app-platform='android'] .field__label { color: #27415f; }
+html[data-app-platform='android'] .select-wrap > svg { color: #55708b; }
+
+/* Clearer cards with lighter borders and less visual weight. */
+html[data-app-platform='android'] .panel,
+html[data-app-platform='android'] .stat-card,
+html[data-app-platform='android'] .event-card,
+html[data-app-platform='android'] .guest-card,
+html[data-app-platform='android'] .report-kpis > article,
+html[data-app-platform='android'] .settings-section {
+  border-color: #e0e9f2;
+  border-radius: 18px;
+  box-shadow: 0 3px 13px rgba(19, 48, 81, .045);
+}
+html[data-app-platform='android'] .page-heading h2,
+html[data-app-platform='android'] .panel__header h3,
+html[data-app-platform='android'] .settings-section > header h3 { color: #17365c; }
+html[data-app-platform='android'] .page-heading p,
+html[data-app-platform='android'] .panel__header p { color: #5e738a; }
+html[data-app-platform='android'] .panel__header { padding-left: 18px; padding-right: 18px; }
+html[data-app-platform='android'] .stat-card { min-height: 0; padding: 13px; }
+html[data-app-platform='android'] .stat-card__label { color: #5d7188; }
+html[data-app-platform='android'] .stat-card__value,
+html[data-app-platform='android'] .chart-summary strong { color: #153a68; }
+html[data-app-platform='android'] .stat-card > p { color: #62758b; }
+html[data-app-platform='android'] .stat-icon--green { color: #087d86; background: #e2f4f2; }
+html[data-app-platform='android'] .stat-icon--blue { color: #2869a7; background: #e8f0fb; }
+html[data-app-platform='android'] .stat-icon--gold { color: #a27319; background: #fff2d7; }
+html[data-app-platform='android'] .stat-icon--purple { color: #705b9e; background: #f0ecf8; }
+html[data-app-platform='android'] .event-card--selected { border-color: #68aeb2; box-shadow: 0 0 0 2px rgba(8, 125, 134, .08); }
+html[data-app-platform='android'] .event-card__numbers { background: #f5f9fd; border-color: #e5edf5; }
+html[data-app-platform='android'] .event-card__numbers strong { color: #1e4e7e; }
+html[data-app-platform='android'] .event-card__meta svg { color: #4c83aa; }
+html[data-app-platform='android'] .guest-card {
+  border-left: 1px solid #e0e9f2;
+  background: #fff;
+}
+html[data-app-platform='android'] .guest-card__event { background: #eff7f8; }
+html[data-app-platform='android'] .guest-card__identity strong,
+html[data-app-platform='android'] .guest-card__details strong { color: #18395f; }
+html[data-app-platform='android'] .guest-card__identity > span,
+html[data-app-platform='android'] .guest-card__details small { color: #5e738a; }
+html[data-app-platform='android'] .guest-summary-strip,
+html[data-app-platform='android'] .report-filter-bar,
+html[data-app-platform='android'] .team-event-selector {
+  border-color: #e0e9f2;
+  border-radius: 16px;
+  background: #fff;
+}
+html[data-app-platform='android'] .settings-tabs > button.active {
+  color: #08757d;
+  background: #e3f4f3;
+}
+html[data-app-platform='android'] .settings-tabs > button.active > svg:first-child { color: #087d86; }
+
+/* Dashboard: active event and quota first, with quick navigation kept compact. */
+html[data-app-platform='android'] .welcome-row {
+  min-height: 0;
+  padding: 18px 18px 16px;
+  border: 1px solid #dce8f3;
+  border-radius: 20px;
+  background: linear-gradient(125deg, #fff 0%, #f7fbff 72%, #edf6fb 100%);
+  box-shadow: 0 4px 15px rgba(18, 51, 89, .05);
+}
+html[data-app-platform='android'] .welcome-row::after {
+  right: -53px;
+  top: -72px;
+  width: 166px;
+  height: 166px;
+  border-color: rgba(38, 112, 179, .1);
+  box-shadow: 0 0 0 17px rgba(38, 112, 179, .03), 0 0 0 39px rgba(38, 112, 179, .02);
+}
+html[data-app-platform='android'] .welcome-kicker { color: #1a70a1; }
+html[data-app-platform='android'] .welcome-row h2 { color: #17365c; }
+html[data-app-platform='android'] .welcome-row > div:first-child > p:last-child { color: #60748b; }
+html[data-app-platform='android'] .welcome-row > div:first-child > p:last-child strong { color: #087d86; }
+html[data-app-platform='android'] .preview-notice {
+  border-color: #eadcb9;
+  border-radius: 13px;
+  color: #735b28;
+  background: #fff8e8;
+}
+html[data-app-platform='android'] .dashboard-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+  margin: 0 0 14px;
+}
+html[data-app-platform='android'] .dashboard-shortcut {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 2px 9px;
+  min-width: 0;
+  min-height: 67px;
+  padding: 10px;
+  border: 1px solid #e0e9f2;
+  border-radius: 15px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(19, 48, 81, .035);
+  transition: border-color .18s, transform .18s, box-shadow .18s;
+}
+html[data-app-platform='android'] .dashboard-shortcut:active { transform: scale(.985); }
+html[data-app-platform='android'] .dashboard-shortcut > span {
+  grid-row: 1 / span 2;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+}
+html[data-app-platform='android'] .dashboard-shortcut--blue > span { color: #2865a2; background: #eaf1fb; }
+html[data-app-platform='android'] .dashboard-shortcut--teal > span { color: #087d86; background: #e4f4f3; }
+html[data-app-platform='android'] .dashboard-shortcut--gold > span { color: #a8791d; background: #fff2d7; }
+html[data-app-platform='android'] .dashboard-shortcut--purple > span { color: #6a5c9a; background: #f1eef9; }
+html[data-app-platform='android'] .dashboard-shortcut strong {
+  overflow: hidden;
+  color: #223f60;
+  font-size: 11px;
+  font-weight: 760;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-app-platform='android'] .dashboard-shortcut small {
+  overflow: hidden;
+  color: #73849a;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-app-platform='android'] .dashboard-quota {
+  display: grid;
+  grid-template-columns: minmax(85px, .7fr) minmax(0, 1.6fr) 36px;
+  align-items: center;
+  gap: 11px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid #dce8f3;
+  border-radius: 17px;
+  background: linear-gradient(120deg, #fff, #f6faff);
+  box-shadow: 0 3px 11px rgba(19, 48, 81, .04);
+}
+html[data-app-platform='android'] .dashboard-quota__plan { display: flex; align-items: center; gap: 8px; min-width: 0; }
+html[data-app-platform='android'] .dashboard-quota__plan > span {
+  width: 35px;
+  height: 35px;
+  display: grid;
+  flex: 0 0 35px;
+  place-items: center;
+  border-radius: 11px;
+  color: #a57517;
+  background: #fff2d7;
+}
+html[data-app-platform='android'] .dashboard-quota__plan small,
+html[data-app-platform='android'] .dashboard-quota__plan strong,
+html[data-app-platform='android'] .dashboard-quota__usage strong,
+html[data-app-platform='android'] .dashboard-quota__usage small { display: block; }
+html[data-app-platform='android'] .dashboard-quota__plan small { color: #71839a; font-size: 8px; font-weight: 800; letter-spacing: .09em; }
+html[data-app-platform='android'] .dashboard-quota__plan strong { margin-top: 2px; color: #1b3c63; font-size: 12px; }
+html[data-app-platform='android'] .dashboard-quota__usage { min-width: 0; }
+html[data-app-platform='android'] .dashboard-quota__usage strong { color: #1c3b62; font-size: 13px; font-weight: 780; }
+html[data-app-platform='android'] .dashboard-quota__usage small { margin-top: 3px; color: #718198; font-size: 9px; line-height: 1.35; }
+html[data-app-platform='android'] .dashboard-quota > a {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  color: #087d86;
+  background: #e5f4f3;
+}
+html[data-app-platform='android'] .dashboard-main-grid { gap: 13px; }
+html[data-app-platform='android'] .active-event-card__photo { background: #143a64; }
+html[data-app-platform='android'] .active-event-card__photo-title > span { color: #d6e9f8; }
+html[data-app-platform='android'] .active-event-card__photo-title h3 { color: #fff; }
+html[data-app-platform='android'] .active-event-card__body { padding: 14px 15px; }
+html[data-app-platform='android'] .event-meta svg { color: #397ca5; }
+html[data-app-platform='android'] .event-public-status strong { color: #23466d; }
+html[data-app-platform='android'] .event-public-status small { color: #60758b; }
+html[data-app-platform='android'] .attendance-chart-panel .panel__header .input { background: #f7fbff; }
+html[data-app-platform='android'] .chart-footer { color: #60758b; }
+html[data-app-platform='android'] .dashboard-footnote { color: #63778e; }
+
+/* Five simple Android destinations replace the floating create button. */
+html[data-app-platform='android'] .mobile-bottom-nav {
+  height: calc(62px + env(safe-area-inset-bottom));
+  padding: 3px max(8px, env(safe-area-inset-right)) calc(3px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  justify-content: space-around;
+  border-top-color: #dfe8f1;
+  background: rgba(255, 255, 255, .97);
+  box-shadow: 0 -4px 16px rgba(22, 48, 79, .055);
+  backdrop-filter: blur(14px) saturate(140%);
+}
+html[data-app-platform='android'] .mobile-bottom-nav > a {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 1px 2px;
+  border-radius: 10px;
+  color: #62758b;
+  font-size: 9px;
+  font-weight: 620;
+  line-height: 1.1;
+}
+html[data-app-platform='android'] .mobile-bottom-nav > a > svg {
+  box-sizing: content-box;
+  width: 19px;
+  height: 19px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  color: #607892;
+  transition: color .18s, background .18s;
+}
+html[data-app-platform='android'] .mobile-bottom-nav > a.active {
+  color: #08757d;
+  background: transparent;
+}
+html[data-app-platform='android'] .mobile-bottom-nav > a.active > svg {
+  color: #087d86;
+  background: #e3f4f3;
+}
+html[data-app-platform='android'] .mobile-bottom-nav .mobile-add { display: none; }
+html[data-app-platform='android'] .page-content { padding-bottom: calc(79px + env(safe-area-inset-bottom)); }
+
+/* Theme previews remain local and visual; Premium is distinguished with warm gold. */
+html[data-app-platform='android'] .theme-gallery-heading h2 { color: #17365c; }
+html[data-app-platform='android'] .eyebrow-pill { color: #08757d; background: #e4f4f3; }
+html[data-app-platform='android'] .theme-active-summary,
+html[data-app-platform='android'] .theme-filter-bar { border-color: #dfe8f1; border-radius: 16px; box-shadow: 0 2px 10px rgba(19, 48, 81, .035); }
+html[data-app-platform='android'] .theme-tier-filter { background: #eef3f8; }
+html[data-app-platform='android'] .theme-tier-filter button.active,
+html[data-app-platform='android'] .theme-tier-filter button[aria-pressed='true'] { color: #08757d; background: #fff; }
+html[data-app-platform='android'] .theme-card { border-color: #dfe8f1; border-radius: 17px; box-shadow: 0 3px 12px rgba(19, 48, 81, .045); }
+html[data-app-platform='android'] .theme-card--active { border-color: #55a6aa; box-shadow: 0 0 0 2px rgba(8, 125, 134, .1); }
+html[data-app-platform='android'] .theme-card__body h3 { color: #18395f; font-family: inherit; font-size: 16px; font-weight: 760; }
+html[data-app-platform='android'] .theme-card__body small,
+html[data-app-platform='android'] .theme-card__body p { color: #63778e; }
+html[data-app-platform='android'] .theme-card > footer { border-top-color: #e7edf4; }
+html[data-app-platform='android'] .theme-card > footer > button:first-child { color: #087d86; }
+html[data-app-platform='android'] .theme-card .badge--gold,
+html[data-app-platform='android'] .theme-lock { color: #815d1e; background: #fff0ce; }
+html[data-app-platform='android'] .theme-active-badge { color: #076c72; background: #e4f6f2; }
+html[data-app-platform='android'] .theme-preview-tabs { background: #edf3f8; }
+html[data-app-platform='android'] .theme-preview-tabs button.active { color: #08757d; }
+html[data-app-platform='android'] .theme-detail__active { color: #087279; background: #eff9f8; border-color: #d4ecea; }
+
+/* Package status stays navy; all paid catalog products use a restrained gold cue. */
+html[data-app-platform='android'] .current-plan-card {
+  border: 1px solid #173d6b;
+  border-radius: 19px;
+  background: linear-gradient(130deg, #102b54 0%, #164978 100%);
+  box-shadow: 0 9px 24px rgba(14, 42, 78, .16);
+}
+html[data-app-platform='android'] .current-plan-card:after { color: rgba(255, 210, 117, .08); }
+html[data-app-platform='android'] .current-plan-card li { border-color: rgba(214, 229, 245, .13); background: rgba(255, 255, 255, .055); }
+html[data-app-platform='android'] .current-plan-card li > svg { color: #f3c463; }
+html[data-app-platform='android'] .payment-section { border-color: #dfe8f1; }
+html[data-app-platform='android'] .payment-current-quota { color: #244b72; background: #f0f6fc; }
+html[data-app-platform='android'] .payment-current-quota > span svg { color: #297ea0; }
+html[data-app-platform='android'] .payment-catalog-heading h4 { color: #1c426d; }
+html[data-app-platform='android'] .payment-plan--premium {
+  position: relative;
+  overflow: hidden;
+  border-color: #ebdfc0;
+  border-top: 3px solid #d5a13a;
+  border-radius: 15px;
+  background: linear-gradient(145deg, #fff 0%, #fffdf8 100%);
+  box-shadow: 0 4px 13px rgba(87, 67, 28, .055);
+}
+html[data-app-platform='android'] .payment-plan--premium .badge--green,
+html[data-app-platform='android'] .payment-plan--premium .badge--gold { color: #815d1e; background: #fff1d1; }
+html[data-app-platform='android'] .payment-plan__heading > strong { color: #173b63; }
+html[data-app-platform='android'] .payment-plan__quota svg { color: #b28736; }
+html[data-app-platform='android'] .payment-order { border-color: #e8dfca; background: #fffdf8; }
+html[data-app-platform='android'] .payment-security-note { color: #60738a; }
+
+/* Simplified staff entry: identity and party size first, optional detail on demand. */
+html[data-app-platform='android'] .modal-layer { background: rgba(6, 22, 46, .56); backdrop-filter: blur(7px); }
+html[data-app-platform='android'] .modal {
+  border: 1px solid #e0e9f2;
+  border-radius: 20px;
+  box-shadow: 0 20px 60px rgba(8, 29, 57, .22);
+}
+html[data-app-platform='android'] .modal__header { border-bottom-color: #e6edf4; }
+html[data-app-platform='android'] .modal__header h2 { color: #17365c; }
+html[data-app-platform='android'] .modal__header p { color: #657990; }
+html[data-app-platform='android'] .themed-checkin__context {
+  align-items: center;
+  margin-bottom: 12px;
+  padding: 9px 11px;
+  border-color: var(--theme-border);
+  border-radius: 12px;
+}
+html[data-app-platform='android'] .themed-checkin__context small { color: #687b91; }
+html[data-app-platform='android'] .guest-entry-core { display: grid; gap: 12px; }
+html[data-app-platform='android'] .guest-entry-name .input { min-height: 48px; font-size: 15px; }
+html[data-app-platform='android'] .guest-entry-core__controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(110px, .7fr);
+  align-items: end;
+  gap: 10px;
+}
+html[data-app-platform='android'] .guest-entry-core__controls .select-wrap,
+html[data-app-platform='android'] .guest-entry-core__controls .select { width: 100%; min-width: 0; }
+html[data-app-platform='android'] .guest-entry-core__controls .select { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-app-platform='android'] .number-stepper { height: 48px; grid-template-columns: 38px minmax(0, 1fr) 38px; border-color: #d8e4ef; border-radius: 12px; }
+html[data-app-platform='android'] .number-stepper button { color: #087d86; background: #f1f8f9; }
+html[data-app-platform='android'] .number-stepper input { color: #17365c; }
+html[data-app-platform='android'] .guest-extra-fields {
+  overflow: hidden;
+  border: 1px solid #dfe8f1;
+  border-radius: 14px;
+  background: #f9fbfe;
+}
+html[data-app-platform='android'] .guest-extra-fields > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 13px;
+  color: #254563;
+  cursor: pointer;
+  list-style: none;
+}
+html[data-app-platform='android'] .guest-extra-fields > summary::-webkit-details-marker { display: none; }
+html[data-app-platform='android'] .guest-extra-fields > summary strong,
+html[data-app-platform='android'] .guest-extra-fields > summary small { display: block; }
+html[data-app-platform='android'] .guest-extra-fields > summary strong { font-size: 12px; font-weight: 760; }
+html[data-app-platform='android'] .guest-extra-fields > summary small { margin-top: 3px; color: #708299; font-size: 10px; }
+html[data-app-platform='android'] .guest-extra-fields > summary > svg { color: #5e778e; transition: transform .18s; }
+html[data-app-platform='android'] .guest-extra-fields[open] > summary { border-bottom: 1px solid #e2eaf2; }
+html[data-app-platform='android'] .guest-extra-fields[open] > summary > svg { transform: rotate(180deg); }
+html[data-app-platform='android'] .guest-extra-fields__grid { gap: 13px; padding: 14px; }
+html[data-app-platform='android'] .guest-extra-fields__grid .textarea { min-height: 74px; }
+html[data-app-platform='android'] .themed-checkin .form-note { padding: 9px 11px; border-radius: 11px; }
+html[data-app-platform='android'] .modal__footer { border-top-color: #e4ebf2; }
+
+/* Safe-area aware shell and restrained five-item navigation. */
+@media (max-width: 900px) {
+  html[data-app-platform='android'] .page-content { padding-bottom: calc(79px + env(safe-area-inset-bottom)); }
+  html[data-app-platform='android'] .mobile-bottom-nav { height: calc(62px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 640px) {
+  html[data-app-platform='android'] .topbar {
+    height: calc(69px + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+    padding-right: max(8px, env(safe-area-inset-right));
+    padding-left: max(8px, env(safe-area-inset-left));
+  }
+  html[data-app-platform='android'] .topbar .notification-button { display: grid; }
+  html[data-app-platform='android'] .topbar__actions .sync-pill { width: 32px; min-width: 32px; padding: 0; border: 0; background: rgba(255, 255, 255, .1); }
+  html[data-app-platform='android'] .topbar__actions .sync-pill > svg:last-child { display: none; }
+  html[data-app-platform='android'] .topbar__actions .notification-button { width: 32px; height: 32px; }
+  html[data-app-platform='android'] .topbar-add { width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; font-size: 0; gap: 0; }
+  html[data-app-platform='android'] .page-content { padding: 14px 12px calc(79px + env(safe-area-inset-bottom)); }
+  html[data-app-platform='android'] .page-heading { gap: 12px; margin-bottom: 16px; }
+  html[data-app-platform='android'] .page-heading h2 { font-size: 20px; }
+  html[data-app-platform='android'] .welcome-row { align-items: flex-start; gap: 11px; padding: 15px 14px; margin-bottom: 12px; }
+  html[data-app-platform='android'] .welcome-row h2 { max-width: 300px; font-size: 19px; line-height: 1.25; }
+  html[data-app-platform='android'] .welcome-row > div:first-child > p:last-child { margin-top: 5px; font-size: 11px; line-height: 1.4; }
+  html[data-app-platform='android'] .welcome-actions { width: 100%; gap: 8px; }
+  html[data-app-platform='android'] .welcome-actions > .button { flex: 1 1 0; min-height: 42px; padding: 0 9px; font-size: 11px; }
+  html[data-app-platform='android'] .preview-notice { align-items: flex-start; flex-wrap: wrap; gap: 6px 8px; padding: 9px 10px; margin: 0 0 12px; font-size: 10px; line-height: 1.45; }
+  html[data-app-platform='android'] .preview-notice > a { margin-left: 22px; font-size: 10px; }
+  html[data-app-platform='android'] .dashboard-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+  html[data-app-platform='android'] .dashboard-shortcut { min-height: 60px; padding: 8px 9px; border-radius: 14px; }
+  html[data-app-platform='android'] .dashboard-shortcut > span { width: 34px; height: 34px; }
+  html[data-app-platform='android'] .stats-grid { gap: 8px; margin-bottom: 11px; }
+  html[data-app-platform='android'] .stat-card { min-height: 98px; padding: 10px; border-radius: 15px; }
+  html[data-app-platform='android'] .stat-card__top { gap: 6px; }
+  html[data-app-platform='android'] .stat-card__top .stat-icon { width: 29px; height: 29px; border-radius: 9px; }
+  html[data-app-platform='android'] .stat-card__top .stat-icon svg { width: 16px; }
+  html[data-app-platform='android'] .stat-card__label { font-size: 10px; line-height: 1.25; }
+  html[data-app-platform='android'] .stat-card__value { gap: 4px; margin-top: 10px; font-size: 24px; }
+  html[data-app-platform='android'] .stat-card__value span { font-size: 10px; }
+  html[data-app-platform='android'] .stat-card > p { margin-top: 6px; font-size: 9px; line-height: 1.3; }
+  html[data-app-platform='android'] .dashboard-quota { grid-template-columns: minmax(76px, .75fr) minmax(0, 1.55fr) 32px; gap: 7px; padding: 10px; margin-bottom: 12px; }
+  html[data-app-platform='android'] .dashboard-quota__plan { gap: 6px; }
+  html[data-app-platform='android'] .dashboard-quota__plan > span { width: 31px; height: 31px; flex-basis: 31px; }
+  html[data-app-platform='android'] .dashboard-quota__plan small { font-size: 7px; }
+  html[data-app-platform='android'] .dashboard-quota__plan strong { font-size: 11px; }
+  html[data-app-platform='android'] .dashboard-quota__usage strong { font-size: 11px; }
+  html[data-app-platform='android'] .dashboard-quota__usage small { font-size: 8px; }
+  html[data-app-platform='android'] .dashboard-quota > a { width: 30px; height: 30px; }
+  html[data-app-platform='android'] .dashboard-main-grid { display: flex; flex-direction: column; gap: 11px; margin-bottom: 12px; }
+  html[data-app-platform='android'] .active-event-card { order: -1; display: block; }
+  html[data-app-platform='android'] .active-event-card__photo { height: 154px; min-height: 0; }
+  html[data-app-platform='android'] .active-event-card__body { padding: 12px; }
+  html[data-app-platform='android'] .event-meta { gap: 7px; }
+  html[data-app-platform='android'] .event-public-status { padding: 9px 0; margin: 10px 0; }
+  html[data-app-platform='android'] .event-card-actions .button { min-height: 38px; font-size: 10px; }
+  html[data-app-platform='android'] .attendance-chart { height: 178px; }
+  html[data-app-platform='android'] .chart-summary { padding: 13px 15px 0; }
+  html[data-app-platform='android'] .chart-footer { padding: 7px 15px 12px; font-size: 10px; }
+  html[data-app-platform='android'] .recent-guests-panel .panel__header { padding: 15px 13px 12px; }
+  html[data-app-platform='android'] .mobile-bottom-nav {
+    height: calc(62px + env(safe-area-inset-bottom));
+    padding-right: max(5px, env(safe-area-inset-right));
+    padding-left: max(5px, env(safe-area-inset-left));
+  }
+  html[data-app-platform='android'] .mobile-bottom-nav > a { font-size: 8px; }
+  html[data-app-platform='android'] .mobile-bottom-nav > a > svg { padding: 4px 7px; }
+  html[data-app-platform='android'] .guest-summary-strip { gap: 8px; padding: 11px; }
+  html[data-app-platform='android'] .guest-summary-strip > div > span,
+  html[data-app-platform='android'] .guest-summary-strip strong { font-size: 10px; }
+  html[data-app-platform='android'] .guest-filters { gap: 7px; padding: 11px; }
+  html[data-app-platform='android'] .guest-filters .input { min-height: 42px; }
+  html[data-app-platform='android'] .guest-card-list { gap: 9px; padding: 10px; }
+  html[data-app-platform='android'] .guest-card { padding: 12px; border-radius: 15px; }
+  html[data-app-platform='android'] .guest-card__header > .avatar { width: 38px; height: 38px; }
+  html[data-app-platform='android'] .settings-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    overflow: visible;
+    padding: 0 0 3px;
+  }
+  html[data-app-platform='android'] .settings-tabs > button {
+    justify-content: flex-start;
+    gap: 7px;
+    min-width: 0;
+    min-height: 46px;
+    height: auto;
+    padding: 8px 9px;
+    border: 1px solid #e0e9f2;
+    border-radius: 12px;
+    color: #5b7086;
+    background: #fff;
+    font-size: 10px;
+    line-height: 1.3;
+    text-align: left;
+    white-space: normal;
+  }
+  html[data-app-platform='android'] .settings-tabs > button.active {
+    border-color: #c7e5e2;
+    color: #08757d;
+    background: #e4f4f3;
+  }
+  html[data-app-platform='android'] .settings-tabs > button > svg:first-child { flex: 0 0 auto; width: 16px; height: 16px; }
+  html[data-app-platform='android'] .settings-content { min-width: 0; }
+  html[data-app-platform='android'] .settings-section > header { padding: 16px; }
+  html[data-app-platform='android'] .settings-section > .form-grid { padding: 15px 16px; }
+  html[data-app-platform='android'] .settings-section > footer { padding: 0 16px 16px; }
+  html[data-app-platform='android'] .settings-section .preference-row { padding: 14px 16px; }
+  html[data-app-platform='android'] .current-plan-card { padding: 17px; }
+  html[data-app-platform='android'] .payment-plan-grid { gap: 10px; padding: 7px 13px 10px; }
+  html[data-app-platform='android'] .payment-plan { padding: 14px; border-radius: 14px; }
+  html[data-app-platform='android'] .payment-plan > .button { min-height: 42px; }
+  html[data-app-platform='android'] .theme-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  html[data-app-platform='android'] .theme-card { border-radius: 15px; }
+  html[data-app-platform='android'] .theme-card__preview .theme-preview--compact { min-height: 220px; height: 220px; padding: 11px 9px 12px; }
+  html[data-app-platform='android'] .theme-card__body { gap: 5px; padding: 10px 9px 8px; }
+  html[data-app-platform='android'] .theme-card__body h3 { font-size: 15px; }
+  html[data-app-platform='android'] .theme-card > footer { padding: 7px 8px 9px; }
+  html[data-app-platform='android'] .theme-card > footer .button { min-height: 39px; font-size: 10px; }
+  html[data-app-platform='android'] .modal-layer { align-items: flex-end; padding: 0; }
+  html[data-app-platform='android'] .modal:not(:has(.theme-detail)):not(:has(.theme-apply-confirmation)) {
+    max-height: calc(94dvh - env(safe-area-inset-top));
+    border-radius: 22px 22px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  html[data-app-platform='android'] .modal__header { padding: 18px 18px 14px; }
+  html[data-app-platform='android'] .modal__body { padding: 16px 18px 0; }
+  html[data-app-platform='android'] .modal__body > .modal__footer,
+  html[data-app-platform='android'] .modal__body > div > .modal__footer,
+  html[data-app-platform='android'] .modal__footer { margin-left: -18px; margin-right: -18px; padding: 13px 18px calc(13px + env(safe-area-inset-bottom)); }
+  html[data-app-platform='android'] .themed-checkin__context { align-items: flex-start; flex-direction: column; gap: 3px; }
+  html[data-app-platform='android'] .guest-entry-core { gap: 11px; }
+  html[data-app-platform='android'] .guest-entry-core__controls { grid-template-columns: minmax(0, 1fr) minmax(104px, .72fr); gap: 8px; }
+  html[data-app-platform='android'] .guest-entry-core__controls .field__label { font-size: 10px; }
+  html[data-app-platform='android'] .guest-entry-core__controls .input { min-height: 44px; padding-right: 27px; font-size: 11px; }
+  html[data-app-platform='android'] .guest-entry-core__controls .number-stepper input { padding: 0; font-size: 15px; }
+  html[data-app-platform='android'] .guest-extra-fields__grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  html[data-app-platform='android'] .theme-detail__stage { border-radius: 16px; }
+  html[data-app-platform='android'] .modal:has(.theme-detail),
+  html[data-app-platform='android'] .modal:has(.theme-apply-confirmation) { width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; }
+}
+@media (max-width: 360px) {
+  html[data-app-platform='android'] .topbar__title--android .brand__mark { width: 33px; height: 33px; }
+  html[data-app-platform='android'] .topbar__actions { gap: 2px; }
+  html[data-app-platform='android'] .topbar .sync-pill { display: none; }
+  html[data-app-platform='android'] .dashboard-shortcut { grid-template-columns: 31px minmax(0, 1fr); gap: 2px 7px; padding: 7px; }
+  html[data-app-platform='android'] .dashboard-shortcut > span { width: 31px; height: 31px; }
+  html[data-app-platform='android'] .theme-card__preview .theme-preview--compact { height: 210px; min-height: 210px; }
+  html[data-app-platform='android'] .guest-entry-core__controls { grid-template-columns: minmax(0, 1fr) 108px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-app-platform='android'] .dashboard-shortcut,
+  html[data-app-platform='android'] .mobile-bottom-nav > a > svg,
+  html[data-app-platform='android'] .guest-extra-fields > summary > svg {
+    transition: none;
+  }
+}

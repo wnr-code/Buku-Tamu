@@ -494,9 +494,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const eventCreationBlockedReason = useMemo(() => {
     if (!user) return 'Masuk ke akun untuk membuat buku tamu.';
     if (!canCreateEvents(user, isDemo) || (!isDemo && features.event_creation === false)) return 'Pembuatan acara tidak tersedia untuk akun atau konfigurasi saat ini.';
-    if (eventLimit !== null && ownedEventCount >= eventLimit) return `Batas ${eventLimit} acara paket ${entitlement.planName} telah tercapai. Hubungi Super Admin untuk meninjau paket atau kuota; acara lama tetap aman.`;
+    if (eventLimit !== null && ownedEventCount >= eventLimit) return `Batas khusus ${eventLimit} acara pada akun ini telah tercapai. Hubungi Super Admin untuk meninjau pengaturan; acara lama tetap aman.`;
     return null;
-  }, [entitlement.planName, eventLimit, features.event_creation, isDemo, ownedEventCount, user]);
+  }, [eventLimit, features.event_creation, isDemo, ownedEventCount, user]);
   const canCreateEvent = eventCreationBlockedReason === null;
 
   const addEvent = useCallback(async (input: CreateEventInput) => {
@@ -521,7 +521,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         p_starts_at: event.startsAt, p_location: event.location, p_description: event.description,
         p_public_slug: event.publicSlug, p_self_service_enabled: event.selfServiceEnabled, p_theme_id: event.requestedThemeId,
       });
-      if (error) throw new Error(error.message.includes('ACCOUNT_EVENT_LIMIT_REACHED') || error.message.includes('FREE_EVENT_LIMIT_REACHED') ? 'Batas acara paket Anda telah tercapai. Hubungi Super Admin untuk meninjau kuota; acara lama tetap aman.' : error.message);
+      if (error?.message.includes('ACCOUNT_EVENT_LIMIT_REACHED')) {
+        throw new Error('Batas khusus jumlah acara pada akun ini telah tercapai. Hubungi Super Admin untuk meninjau pengaturan; acara lama tetap aman.');
+      }
+      if (error?.message.includes('FREE_EVENT_LIMIT_REACHED')) {
+        throw new Error('Server yang terhubung masih menolak acara berdasarkan batas Free lama. Jumlah acara bukan batas paket yang disepakati; backend perlu diselaraskan. Acara yang sudah ada tetap aman.');
+      }
+      if (error) throw new Error(error.message);
       const uploadedPaths: string[] = [];
       try {
         if (event.photoMediaId) {

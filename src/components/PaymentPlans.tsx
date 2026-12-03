@@ -78,18 +78,21 @@ function safeMidtransRedirect(value: unknown): string | null {
   } catch { return null; }
 }
 
-async function responseError(response: Response, fallback: string): Promise<Error> {
+async function responseError(response: Response, fallback: string): Promise<Error & { status: number }> {
   const body = await response.json().catch(() => null) as { error?: string } | null;
-  return new Error(typeof body?.error === 'string' ? body.error : fallback);
+  const error = new Error(typeof body?.error === 'string' ? body.error : fallback) as Error & { status: number };
+  error.status = response.status;
+  return error;
 }
 
 export function PaymentPlans() {
-  const { user, isDemo, entitlement, refreshData, syncNow } = useApp();
+  const { user, isDemo, isOnline, entitlement, refreshData, syncNow } = useApp();
   const paymentSurface = Capacitor.isNativePlatform() ? 'native' : 'web';
   const isNativeApp = paymentSurface === 'native';
   const [catalog, setCatalog] = useState<BillingCatalog | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState('');
+  const [catalogEndpointMissing, setCatalogEndpointMissing] = useState(false);
   const [order, setOrder] = useState<BillingOrder | null>(null);
   const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
   const [orderError, setOrderError] = useState('');
@@ -100,6 +103,7 @@ export function PaymentPlans() {
     if (isDemo || !user || user.role !== 'owner') return;
     setCatalogLoading(true);
     setCatalogError('');
+    setCatalogEndpointMissing(false);
     try {
       const response = await workerApiFetch('/payments/catalog', { headers: { Accept: 'application/json' } });
       if (!response.ok) throw await responseError(response, 'Katalog paket belum dapat dimuat.');
@@ -107,7 +111,11 @@ export function PaymentPlans() {
       if (!Array.isArray(value.products) || !value.providers?.midtrans || !value.providers?.googlePlay) throw new Error('Format katalog paket tidak valid.');
       setCatalog(value);
     } catch (error) {
-      setCatalogError(error instanceof Error ? error.message : 'Katalog paket belum dapat dimuat.');
+      const endpointMissing = typeof error === 'object' && error !== null && 'status' in error && error.status === 404;
+      setCatalogEndpointMissing(endpointMissing);
+      setCatalogError(endpointMissing
+        ? 'API katalog paket (/api/payments/catalog) belum tersedia pada server yang terhubung. Ringkasan kuota di atas berasal dari entitlement akun; katalog dan transaksi tetap tidak tersedia sampai route Worker diperbarui.'
+        : error instanceof Error ? error.message : 'Katalog paket belum dapat dimuat.');
     } finally { setCatalogLoading(false); }
   }, [isDemo, user]);
 
@@ -194,16 +202,27 @@ export function PaymentPlans() {
   const quotaSummary = entitlement.guestQuotaUnlimited
     ? `${new Intl.NumberFormat('id-ID').format(entitlement.guestUsage)} tamu digunakan · tanpa batas selama lisensi aktif`
     : `${new Intl.NumberFormat('id-ID').format(entitlement.guestUsage)} / ${new Intl.NumberFormat('id-ID').format(entitlement.guestLimit ?? 50)} tamu digunakan`;
+  const verifiedAt = Date.parse(entitlement.verifiedAt);
+  const verifiedAtLabel = Number.isFinite(verifiedAt) && verifiedAt > 0
+    ? new Date(verifiedAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : 'waktu tidak tersedia';
+  const entitlementStatus = isDemo
+    ? 'Pratinjau lokal · server tidak dihubungi'
+    : entitlement.source === 'server'
+      ? `${isOnline ? 'Online' : 'Offline'} · ${isOnline ? 'diverifikasi' : 'terakhir diverifikasi'} ${verifiedAtLabel}`
+      : entitlement.source === 'cache'
+        ? `${isOnline ? 'Online · data cache' : 'Offline · cache'} · ${verifiedAtLabel}`
+        : 'Status verifikasi belum tersedia';
 
   return <section className="panel settings-section payment-section">
-    <header><div><h3>Paket kuota tamu</h3><p>Paket berlaku untuk akun dan dibagikan ke semua acara. Penggunaan dihitung dari jumlah orang pada setiap catatan tamu.</p></div><Badge tone={entitlement.source === 'server' ? 'green' : 'neutral'} dot>{entitlement.source === 'server' ? 'Kuota server' : 'Kuota cache'}</Badge></header>
+    <header><div><h3>Paket kuota tamu</h3><p>Lisensi akun dibagikan ke semua acara. Kuota menghitung total orang pada catatan tamu; katalog pembelian dimuat terpisah melalui API.</p></div><div className="payment-entitlement-status"><Badge tone={entitlement.source === 'server' ? 'green' : 'neutral'} dot>{isDemo ? 'Data demo' : entitlement.source === 'server' ? 'Kuota server' : 'Kuota cache'}</Badge><small>{entitlementStatus}</small></div></header>
     {canViewAccountQuota ? <div className="payment-current-quota"><span><Sparkles size={17} />{quotaSummary}</span>{entitlement.guestReserved > 0 && <small>{new Intl.NumberFormat('id-ID').format(entitlement.guestReserved)} tamu dialokasikan untuk sinkronisasi perangkat.</small>}{entitlement.guestQuotaExpiresAt && <small>Paket aktif hingga {new Date(entitlement.guestQuotaExpiresAt).toLocaleDateString('id-ID')}.</small>}</div> : <div className="payment-current-quota"><span><Info size={17} />Kuota tamu mengikuti pemilik akun masing-masing acara.</span><small>Hubungi pemilik acara jika sinkronisasi tertahan karena kuota.</small></div>}
 
     {isDemo && <div className="payment-notice"><Info size={17} /><span>Mode pratinjau tidak membuat pesanan atau mengubah kuota production.</span></div>}
     {!isDemo && !canBuy && <div className="payment-notice"><Info size={17} /><span>Pembelian tersedia untuk pemilik akun. Petugas dapat terus mencatat tamu sesuai akses acara.</span></div>}
     {canBuy && <>
-      {catalogLoading && <div className="payment-loading"><LoaderCircle className="spin" size={18} />Memuat katalog dari server…</div>}
-      {catalogError && <div className="payment-notice payment-notice--error"><AlertTriangle size={17} /><span>{catalogError}</span><Button size="sm" variant="secondary" onClick={() => void loadCatalog()}>Coba lagi</Button></div>}
+      <div className="payment-catalog-heading"><div><h4>Katalog paket</h4><p>Daftar produk dan ketersediaan checkout berasal dari Worker API.</p></div></div>
+      {catalogLoading && <div className="payment-loading"><LoaderCircle className="spin" size={18} />Memuat katalog dari API…</div>}
+      {catalogError && <div className="payment-notice payment-notice--error" role="status"><AlertTriangle size={17} /><span>{catalogError}</span>{!catalogEndpointMissing && <Button size="sm" variant="secondary" onClick={() => void loadCatalog()}>Coba lagi</Button>}</div>}
       {!catalogLoading && !catalogError && catalog && <>
         {!isNativeApp && <div className="payment-provider-note">
           <ShieldCheck size={18} />
@@ -212,7 +231,7 @@ export function PaymentPlans() {
         <div className="payment-plan-grid">
           {products.map((product) => {
             const canStartCheckout = canStartMidtransCheckout(paymentSurface, product.webAvailable, isDemo);
-            return <article className="payment-plan" key={product.productCode}>
+            return <article className="payment-plan payment-plan--premium" data-product-code={product.productCode} key={product.productCode}>
               <div className="payment-plan__heading"><div><Badge tone={product.productCode === 'unlimited' ? 'gold' : 'green'}>{product.name}</Badge><p>{product.durationMonths ? `${product.durationMonths} bulan` : 'Durasi paket belum tersedia'}</p></div><strong>{formatIdr(product.amountIdr)}</strong></div>
               <div className="payment-plan__quota"><Check size={15} />{formatGuests(product.guestLimit)}</div>
               <Button size="sm" variant="secondary" disabled={!canBuy || !canStartCheckout || checkoutCode !== null} loading={checkoutCode === product.productCode} onClick={() => void startCheckout(product)}>

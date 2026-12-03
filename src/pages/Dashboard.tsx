@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpenCheck, CalendarDays, CheckCircle2, Clock3, ExternalLink, Eye, Link2, MapPin, MessageSquareText, MoreHorizontal, QrCode, Smartphone, TrendingUp, UserCheck, Users, UsersRound } from '../icons';
+import { ArrowRight, BookOpenCheck, CalendarDays, CheckCircle2, Clock3, Crown, ExternalLink, Eye, Link2, MapPin, MessageSquareText, MoreHorizontal, Palette, Plus, QrCode, Smartphone, TrendingUp, UserCheck, Users, UsersRound } from '../icons';
 import { useMemo, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Link, useOutletContext } from 'react-router-dom';
@@ -11,7 +11,7 @@ import { calculateEventStats, calculateHourlyStats } from '../lib/stats';
 import type { GuestEntry } from '../types';
 
 export default function Dashboard() {
-  const { user, selectedEvent, guests, staff, isDemo, notify } = useApp();
+  const { user, selectedEvent, guests, staff, isDemo, entitlement, notify } = useApp();
   const { openGuestModal } = useOutletContext<AppOutletContext>();
   const [qrOpen, setQrOpen] = useState(false);
   const [chartMetric, setChartMetric] = useState<'entries' | 'attendees'>('attendees');
@@ -25,6 +25,16 @@ export default function Dashboard() {
   const hourly = useMemo(() => calculateHourlyStats(eventGuests), [eventGuests]);
   const eventStaff = staff.filter((member) => member.eventId === selectedEvent?.id && member.status !== 'revoked');
   const peak = hourly.reduce((best, item) => item.attendees > best.attendees ? item : best, hourly[0]);
+  const guestQuotaValue = entitlement.guestQuotaUnlimited
+    ? `${formatNumber(entitlement.guestUsage)} tamu digunakan`
+    : `${formatNumber(entitlement.guestUsage)} / ${formatNumber(entitlement.guestLimit ?? 50)} tamu`;
+  const guestQuotaCaption = isDemo
+    ? 'Pratinjau demo · kuota production tidak diterapkan'
+    : entitlement.source === 'server'
+      ? 'Kuota akun diverifikasi server'
+      : entitlement.source === 'cache'
+        ? 'Kuota akun dari cache perangkat'
+        : 'Status kuota belum diverifikasi';
 
   if (!selectedEvent) return <EmptyState icon={<CalendarDays size={28} />} title="Belum ada acara" description="Buat acara pertama Anda untuk mulai mencatat kehadiran tamu." action={<Link to="/app/events" className="button button--primary button--md">Buat acara</Link>} />;
 
@@ -38,12 +48,23 @@ export default function Dashboard() {
   return <div className="dashboard-page">
     <section className="welcome-row">
       <div><p className="welcome-kicker">{greeting()}, {user?.name.split(' ')[0]} <span>👋</span></p><h2>Setiap sambutan, tercatat dengan baik.</h2><p>Berikut ringkasan kehadiran untuk <strong>{selectedEvent.name}</strong>.</p></div>
-      <div className="welcome-actions"><Link to={`/e/${selectedEvent.publicSlug}`} target="_blank" className="button button--secondary button--md"><ExternalLink size={17} />Halaman tamu</Link><Button icon={<QrCode size={17} />} variant="soft" onClick={() => setQrOpen(true)}>Bagikan QR</Button></div>
+      <div className="welcome-actions">{isNativeAndroid ? <Button icon={<Plus size={18} />} onClick={openGuestModal}>Catat tamu</Button> : <Link to={`/e/${selectedEvent.publicSlug}`} target="_blank" className="button button--secondary button--md"><ExternalLink size={17} />Halaman tamu</Link>}<Button icon={<QrCode size={17} />} variant={isNativeAndroid ? 'secondary' : 'soft'} onClick={() => setQrOpen(true)}>Bagikan QR</Button></div>
     </section>
     {isDemo && <div className="preview-notice"><Eye size={16} /><span><strong>Pratinjau dengan data contoh.</strong> Perubahan disimpan di browser ini dan tidak dikirim ke Supabase.</span><Link to="/app/settings">Lihat status integrasi<ArrowRight size={14} /></Link></div>}
+    {isNativeAndroid && <nav className="dashboard-shortcuts" aria-label="Akses cepat">
+      <Link to="/app/events" className="dashboard-shortcut dashboard-shortcut--blue"><span><CalendarDays size={20} /></span><strong>Acara</strong><small>Jadwal & lokasi</small></Link>
+      <Link to="/app/themes" className="dashboard-shortcut dashboard-shortcut--teal"><span><Palette size={20} /></span><strong>Galeri tema</strong><small>Pratinjau desain</small></Link>
+      <Link to="/app/settings?section=plan" className="dashboard-shortcut dashboard-shortcut--gold"><span><Crown size={20} /></span><strong>Paket</strong><small>Kuota & produk</small></Link>
+      <Link to="/app/reports" className="dashboard-shortcut dashboard-shortcut--purple"><span><TrendingUp size={20} /></span><strong>Laporan</strong><small>Ringkasan tamu</small></Link>
+    </nav>}
     <section className="stats-grid" aria-label="Statistik kehadiran">
       {cards.map(({ label, value, icon: Icon, color, note }) => <article className="stat-card" key={label}><div className="stat-card__top"><span className={`stat-icon stat-icon--${color}`}><Icon size={21} /></span><span className="stat-card__label">{label}</span><button aria-label={`Informasi ${label}`} onClick={() => notify(label, note, 'info')}><MoreHorizontal size={18} /></button></div><div className="stat-card__value">{formatNumber(value)}<span>{label === 'Total orang hadir' ? 'orang' : 'entri'}</span></div><p><TrendingUp size={13} />{note}</p></article>)}
     </section>
+    {isNativeAndroid && user?.role === 'owner' && <section className="dashboard-quota" aria-label="Paket dan kuota tamu">
+      <div className="dashboard-quota__plan"><span><Crown size={18} /></span><div><small>PAKET AKTIF</small><strong>{entitlement.planName}</strong></div></div>
+      <div className="dashboard-quota__usage"><strong>{guestQuotaValue}</strong><small>{guestQuotaCaption}</small></div>
+      <Link to="/app/settings?section=plan" aria-label="Lihat paket dan kuota"><ArrowRight size={18} /></Link>
+    </section>}
     <section className="dashboard-main-grid">
       <article className="panel attendance-chart-panel">
         <header className="panel__header"><div><h3>Grafik kedatangan tamu</h3><p>Distribusi berdasarkan waktu pencatatan</p></div><Select value={chartMetric} onChange={(event) => setChartMetric(event.target.value as 'entries' | 'attendees')} aria-label="Metrik grafik"><option value="attendees">Orang hadir</option><option value="entries">Entri tamu</option></Select></header>

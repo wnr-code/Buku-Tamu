@@ -48,8 +48,8 @@ select is((select string_agg(product_code || ':' || google_play_product_id || ':
 
 select tests.authenticate_as('payment_quota_free');
 select is((public.get_my_entitlement() ->> 'guestLimit')::int, 50, 'Free account falls back to fifty attendees');
-select lives_ok($$select public.create_owned_event('a1000000-0000-4000-8000-000000000001', 'Quota Event One', 'Lainnya', 'Owner', now(), '', '', 'quota-event-one', true, 'clean-ivory')$$, 'First quota event is created');
-select lives_ok($$select public.create_owned_event('a1000000-0000-4000-8000-000000000002', 'Quota Event Two', 'Lainnya', 'Owner', now(), '', '', 'quota-event-two', true, 'clean-ivory')$$, 'Second quota event is created');
+select lives_ok($$select public.create_owned_event('a1000000-0000-4000-8000-000000000001', 'Quota Event One', 'Lainnya', 'Owner', now(), '', '', 'quota-event-one', true, 'modern-green')$$, 'First quota event is created');
+select lives_ok($$select public.create_owned_event('a1000000-0000-4000-8000-000000000002', 'Quota Event Two', 'Lainnya', 'Owner', now(), '', '', 'quota-event-two', true, 'modern-green')$$, 'Second quota event is created');
 select set_config('test.reservation_one', (public.reserve_guest_quota('a1000000-0000-4000-8000-000000000001', 'a2000000-0000-4000-8000-000000000001', 'a3000000-0000-4000-8000-000000000001', 30) ->> 'reservationId'), true);
 select set_config('test.reservation_two_result', public.reserve_guest_quota('a1000000-0000-4000-8000-000000000002', 'a2000000-0000-4000-8000-000000000003', 'a3000000-0000-4000-8000-000000000003', 30)::text, true);
 select is((current_setting('test.reservation_two_result')::jsonb ->> 'units')::int, 20, 'Reservation grants only remaining account-wide capacity across events');

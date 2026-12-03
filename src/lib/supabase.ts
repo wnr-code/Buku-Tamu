@@ -2,7 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import { createClient } from '@supabase/supabase-js';
 import type { GuestEntry, OutboxItem, PublicEventPayload } from '../types';
 import { rememberMeStorage } from './auth-storage';
-import { resolveRuntimeConfig } from './runtime-config';
+import { buildWorkerApiUrl, resolveRuntimeConfig } from './runtime-config';
 
 const runtime = resolveRuntimeConfig({
   mode: import.meta.env.VITE_APP_MODE,
@@ -23,7 +23,7 @@ export const supabase = supabaseUrl && supabaseAnonKey
   : null;
 
 function apiPath(path: string): string {
-  return `${publicApiUrl}/api${path}`;
+  return buildWorkerApiUrl(publicApiUrl, path);
 }
 
 export async function workerApiFetch(path: string, init: RequestInit = {}, client = supabase): Promise<Response> {

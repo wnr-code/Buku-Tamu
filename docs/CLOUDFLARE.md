@@ -7,6 +7,8 @@ The primary deployment configuration is **`wrangler.jsonc` at the repository roo
 Entry point: `cloudflare/worker.ts`; binding/runtime: `cloudflare/env.ts`.
 
 - `GET /api/health`: ketersediaan binding, **bukan** deep health check.
+- `GET /api/payments/catalog`: katalog server dan readiness provider Midtrans/Google Play.
+- `POST /api/payments/midtrans/checkout` dan `GET /api/payments/orders/:id`: checkout serta rekonsiliasi order yang selalu diverifikasi server.
 - `GET /api/public/events/:slug`: metadata acara publik yang disanitasi.
 - `POST /api/public/guests`: input mandiri, validasi, rate-limit, idempotency.
 - `POST /api/sync/guests`: input petugas dengan Bearer JWT pengguna; PostgREST/RLS tetap menegakkan hak akses.
@@ -18,6 +20,8 @@ Entry point: `cloudflare/worker.ts`; binding/runtime: `cloudflare/env.ts`.
 - `DELETE /api/platform/events/:eventId`: khusus Super Admin aktif; bersihkan/verifikasi R2 + legacy Storage sebelum RPC hapus acara.
 - `POST /api/platform/purge`: khusus Super Admin aktif; picu hingga 10 job purge yang sudah jatuh tempo, dengan rate limit terpisah.
 - Scheduled handler setiap 15 menit: klaim dan proses purge akun yang jatuh tempo.
+
+Untuk APK Android, `VITE_PUBLIC_API_URL` adalah origin Worker; klien membentuk `GET {origin}/api/payments/catalog`. Respons JSON 404 `Endpoint tidak ditemukan.` berarti route tidak ada pada Worker/origin yang sedang dipakai (misalnya deployment tertinggal atau domain menunjuk Worker lain); permintaan belum mencapai RPC Supabase. Respons 503 dari route katalog berbeda: Worker ada tetapi katalog/database belum siap. Kuota yang ditampilkan aplikasi berasal dari RPC `get_my_entitlement` di Supabase, terpisah dari katalog pembelian. Jangan menafsirkan 404 katalog sebagai hilangnya lisensi atau mengulang request tanpa memperbarui routing/deployment yang disetujui.
 
 Service-role key hanya ada di Worker. Request sinkronisasi petugas memakai JWT pengguna sebagai `Authorization`, bukan Bearer service role. Error internal tidak dikirim sebagai SQL/stack trace ke browser.
 

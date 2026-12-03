@@ -2,7 +2,7 @@
 
 ## Status implementasi
 
-Pekerjaan ini berada di branch Arena dan belum di-deploy. Migrasi `202612020012_midtrans_guest_quota_checkout.sql` dan tes SQL `008_midtrans_guest_quota_checkout.sql` adalah **file lokal saja**; tidak ada migrasi remote, konfigurasi production, atau transaksi live yang dijalankan.
+Pekerjaan ini berada di branch Arena dan belum di-deploy. Migrasi `202612020012_midtrans_guest_quota_checkout.sql`, tes SQL `008_midtrans_guest_quota_checkout.sql`, koreksi batas acara `202612020013_remove_unapproved_free_event_limit.sql`, dan kebijakan tema tunggal `202612020014_single_universal_free_theme_modern_green.sql` adalah **file lokal saja**; tidak ada migrasi remote, konfigurasi production, atau transaksi live yang dijalankan.
 
 - Web/PWA: backend Midtrans Snap checkout, rekonsiliasi status, webhook handler, katalog, dan panel paket sudah dibuat. Rumus tanda tangan telah dicocokkan dengan dokumentasi resmi Midtrans terkini: verifikasi memakai **Signature Secret Key**, sementara Server Key mengotorisasi API server. Runtime tetap **fail-closed** sampai secret Worker, environment sandbox/production, dan acknowledgement `MIDTRANS_SIGNATURE_CONFIG_VERIFIED=verified` siap. Super Admin hanya dapat mengaktifkan provider ketika readiness Worker lulus. URL notifikasi publik dan pengujian sandbox adalah prasyarat operasional sebelum production, tetapi tidak dapat diverifikasi otomatis oleh Worker. Belum ada secret production, checkout aktif, atau transaksi live.
 - Android Google Play: katalog harga, kuota, product ID, dan base-plan ID final telah dicatat di migrasi lokal. Produk masih harus dibuat/diaktifkan di Play Console setelah app bundle pertama diunggah ke app. Plugin billing dan verifikasi purchase server belum dipasang. Android checkout tetap nonaktif; Midtrans checkout hanya ditawarkan pada Web/PWA dan disembunyikan di app native. Alternative billing tetap nonaktif.
@@ -34,7 +34,7 @@ Pemetaan ID Google Play final sudah disimpan di migrasi lokal. ID belum diregist
 | Pro | `pro` | `prepaid-3m` |
 | Unlimited | `unlimited` | `prepaid-6m` |
 
-Free adalah kuota bawaan aplikasi dan tidak memiliki produk Google Play berbayar. Tema berbayar dan kuota tema masih belum dikonfirmasi.
+Free adalah paket bawaan aplikasi yang berlaku selamanya: 50 attendee lintas semua acara dan satu tema universal Modern Green. Tidak ada produk Google Play berbayar untuk Free. Empat desain yang sebelumnya Free kini berstatus Premium; tema tersimpan pengguna tetap dicatat, tetapi pengguna tanpa entitlement Premium melihat fallback Modern Green. Perubahan tema tidak mengubah harga, masa aktif, atau batas produk berbayar.
 
 ## Model kuota bersama
 

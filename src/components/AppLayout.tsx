@@ -12,6 +12,13 @@ const mainNav = [
   { to: '/app/guests', label: 'Buku tamu', icon: BookOpenCheck },
   { to: '/app/reports', label: 'Laporan', icon: BarChart3 },
 ];
+const androidBottomNav = [
+  { to: '/app', label: 'Beranda', icon: LayoutDashboard, end: true },
+  { to: '/app/events', label: 'Acara', icon: CalendarDays },
+  { to: '/app/guests', label: 'Tamu', icon: BookOpenCheck },
+  { to: '/app/reports', label: 'Laporan', icon: BarChart3 },
+  { to: '/app/settings', label: 'Pengaturan', icon: Settings },
+];
 const managementNav = [
   { to: '/app/themes', label: 'Galeri tema', icon: Palette },
   { to: '/app/team', label: 'Tim & petugas', icon: UsersRound },
@@ -51,7 +58,11 @@ export function AppLayout() {
   const isNativeAndroid = typeof document !== 'undefined'
     && document.documentElement.dataset.appPlatform === 'android';
 
-  useEffect(() => { setSidebarOpen(false); setEventMenu(false); setUserMenu(false); }, [location.pathname]);
+  useEffect(() => {
+    setSidebarOpen(false); setEventMenu(false); setUserMenu(false);
+    const pageContent = document.querySelector<HTMLElement>('.page-content');
+    if (pageContent) pageContent.scrollTop = 0;
+  }, [location.pathname]);
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
@@ -87,7 +98,7 @@ export function AppLayout() {
         {managementNav.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} className={({ isActive }) => isActive ? 'active' : ''}><Icon size={19} /><span>{label}</span></NavLink>)}
       </nav>
       <div className="sidebar__bottom">
-        <div className="plan-card"><div><span><Sparkles size={15} />Paket {entitlement.planName}</span><Badge tone={entitlement.source === 'server' ? 'green' : 'gold'}>{isDemo ? 'Demo' : entitlement.source === 'cache' ? 'Cache' : entitlement.status === 'trialing' ? 'Uji coba' : entitlement.status === 'active' ? 'Aktif' : entitlement.status}</Badge></div><p>{isDemo ? 'Data contoh; kuota production tidak diterapkan.' : eventLimit === null ? `${ownedEventCount} acara digunakan; kuota tidak dibatasi.` : `${ownedEventCount}/${eventLimit} acara digunakan pada paket saat ini.`}</p><Link to="/app/settings">Lihat informasi paket<ChevronRight size={14} /></Link></div>
+        <div className="plan-card"><div><span><Sparkles size={15} />Paket {entitlement.planName}</span><Badge tone={entitlement.source === 'server' ? 'green' : 'gold'}>{isDemo ? 'Demo' : entitlement.source === 'cache' ? 'Cache' : entitlement.status === 'trialing' ? 'Uji coba' : entitlement.status === 'active' ? 'Aktif' : entitlement.status}</Badge></div><p>{isDemo ? 'Data contoh; kuota production tidak diterapkan.' : eventLimit === null ? `${ownedEventCount} acara; jumlah acara paket tidak dibatasi.` : `${ownedEventCount}/${eventLimit} acara · batas khusus akun.`}</p><Link to="/app/settings">Lihat informasi paket<ChevronRight size={14} /></Link></div>
         <div className="sidebar-user-wrap">
           <button className="sidebar-user" onClick={() => setUserMenu((open) => !open)}><Avatar name={user?.name || 'Pengguna'} /><span><strong>{user?.name}</strong><small>{user?.email}</small></span><ChevronDown size={15} /></button>
           {userMenu && <div className="user-menu"><div><strong>{user?.name}</strong><span>{isDemo ? 'Akun demonstrasi' : user?.email}</span></div><Link to="/app/settings"><Settings size={16} />Pengaturan akun</Link><button onClick={() => void doLogout()}><LogOut size={16} />Keluar</button></div>}
@@ -113,7 +124,7 @@ export function AppLayout() {
       </header>
       <div className="page-content"><Outlet context={{ openGuestModal } satisfies AppOutletContext} /></div>
     </main>
-    <nav className="mobile-bottom-nav" aria-label="Navigasi seluler">{mainNav.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => isActive ? 'active' : ''}>{({ isActive }) => <><Icon size={22} weight={isActive ? 'fill' : 'regular'} /><span>{label === 'Acara saya' ? 'Acara' : label === 'Buku tamu' ? 'Tamu' : label}</span></>}</NavLink>)}<button onClick={openGuestModal} className="mobile-add" aria-label="Catat tamu" disabled={!canManageGuests}><Plus size={22} weight="bold" /><span className="mobile-add__label">Catat</span></button></nav>
+    <nav className="mobile-bottom-nav" aria-label="Navigasi seluler">{isNativeAndroid ? androidBottomNav.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => isActive ? 'active' : ''}>{({ isActive }) => <><Icon size={21} weight={isActive ? 'fill' : 'regular'} /><span>{label}</span></>}</NavLink>) : <>{mainNav.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => isActive ? 'active' : ''}>{({ isActive }) => <><Icon size={22} weight={isActive ? 'fill' : 'regular'} /><span>{label === 'Acara saya' ? 'Acara' : label === 'Buku tamu' ? 'Tamu' : label}</span></>}</NavLink>)}<button onClick={openGuestModal} className="mobile-add" aria-label="Catat tamu" disabled={!canManageGuests}><Plus size={22} weight="bold" /><span className="mobile-add__label">Catat</span></button></>}</nav>
     <GuestFormModal open={guestModal} onClose={() => setGuestModal(false)} />
     {selectedEvent && <Link className="floating-public-link" to={`/e/${selectedEvent.publicSlug}`} target="_blank" title="Buka halaman publik"><ExternalLink size={17} /></Link>}
   </div>;
