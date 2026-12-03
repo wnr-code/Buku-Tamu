@@ -24,9 +24,13 @@ select throws_ok('select public.schedule_platform_account_purge(''90000000-0000-
 
 select tests.authenticate_as('deletion_owner');
 select public.create_owned_event('90000000-0000-0000-0000-000000000001', 'Acara Hapus Admin', 'Lainnya', 'Penyelenggara', now(), '', '', 'acara-hapus-admin', true, 'modern-green');
-insert into public.guests(id, event_id, idempotency_key, guest_name, attendee_count, input_method, created_by)
+select set_config('test.deletion_reservation', public.reserve_guest_quota(
+  '90000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000004', '90000000-0000-0000-0000-000000000005', 1
+) ->> 'reservationId', true);
+insert into public.guests(id, event_id, idempotency_key, guest_name, attendee_count, input_method, created_by, quota_reservation_id, quota_device_id)
 values ('90000000-0000-0000-0000-000000000002', '90000000-0000-0000-0000-000000000001',
-  '90000000-0000-0000-0000-000000000003', 'Tamu Hapus', 1, 'staff', auth.uid());
+  '90000000-0000-0000-0000-000000000003', 'Tamu Hapus', 1, 'staff', auth.uid(),
+  current_setting('test.deletion_reservation')::uuid, '90000000-0000-0000-0000-000000000004');
 
 select tests.authenticate_as('deletion_admin');
 select results_eq(

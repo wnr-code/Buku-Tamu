@@ -12,20 +12,28 @@ select public.create_owned_event('10000000-0000-0000-0000-000000000001', 'Acara 
 select public.create_owned_event('10000000-0000-0000-0000-000000000002', 'Acara A Kedua', 'Lainnya', 'Penyelenggara A', now(), '', '', 'acara-a-kedua-test', true, 'modern-green');
 insert into public.event_staff(event_id, user_id, invited_email, status, can_manage_guests, can_export, invited_by)
 values ('10000000-0000-0000-0000-000000000001', tests.get_supabase_uid('staff_a'), 'staff-a@example.com', 'active', true, false, tests.get_supabase_uid('owner_a'));
-insert into public.guests(id, event_id, idempotency_key, guest_name, attendee_count, input_method)
-values ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'Tamu A', 2, 'staff');
+select set_config('test.owner_a_reservation', public.reserve_guest_quota(
+  '10000000-0000-0000-0000-000000000001', '70000000-0000-0000-0000-000000000001', '70000000-0000-0000-0000-000000000002', 2
+) ->> 'reservationId', true);
+insert into public.guests(id, event_id, idempotency_key, guest_name, attendee_count, input_method, quota_reservation_id, quota_device_id)
+values ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'Tamu A', 2, 'staff',
+  current_setting('test.owner_a_reservation')::uuid, '70000000-0000-0000-0000-000000000001');
 
 select tests.authenticate_as('owner_b');
 select public.create_owned_event('40000000-0000-0000-0000-000000000001', 'Acara B', 'Lainnya', 'Penyelenggara B', now(), '', '', 'acara-b-test', true, 'modern-green');
-insert into public.guests(id, event_id, idempotency_key, guest_name, attendee_count, input_method)
-values ('50000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000001', '60000000-0000-0000-0000-000000000001', 'Tamu B', 4, 'staff');
+select set_config('test.owner_b_reservation', public.reserve_guest_quota(
+  '40000000-0000-0000-0000-000000000001', '80000000-0000-0000-0000-000000000001', '80000000-0000-0000-0000-000000000002', 4
+) ->> 'reservationId', true);
+insert into public.guests(id, event_id, idempotency_key, guest_name, attendee_count, input_method, quota_reservation_id, quota_device_id)
+values ('50000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000001', '60000000-0000-0000-0000-000000000001', 'Tamu B', 4, 'staff',
+  current_setting('test.owner_b_reservation')::uuid, '80000000-0000-0000-0000-000000000001');
 
 select results_eq('select count(*)::int from public.events', 'select 1::int', 'Owner B sees only their own event');
 select results_eq('select count(*)::int from public.guests', 'select 1::int', 'Owner B sees only their own guest list');
 select is((select count(*) from public.events where id = '10000000-0000-0000-0000-000000000001')::int, 0, 'Owner B cannot read Owner A event by id');
 select is((select count(*) from public.guests where id = '20000000-0000-0000-0000-000000000001')::int, 0, 'Owner B cannot read Owner A guest by id');
 select results_eq('with attempted as (update public.events set name = ''Dibajak'' where id = ''10000000-0000-0000-0000-000000000001'' returning id) select count(*)::int from attempted', 'select 0::int', 'Cross-tenant event update affects zero rows');
-select throws_ok('insert into public.guests(event_id, idempotency_key, guest_name, attendee_count, input_method) values (''10000000-0000-0000-0000-000000000001'', gen_random_uuid(), ''Penyusup'', 1, ''staff'')', null, null, 'Cross-tenant guest insert must fail');
+select throws_ok('insert into public.guests(event_id, idempotency_key, guest_name, attendee_count, input_method) values (''10000000-0000-0000-0000-000000000001'', gen_random_uuid(), ''Penyusup'', 1, ''staff'')', 'P0001', 'GUEST_QUOTA_RESERVATION_REQUIRED', 'Unreserved guest insert is rejected before it can bypass quota or tenant isolation');
 
 select tests.authenticate_as('staff_a');
 select results_eq('select count(*)::int from public.events', 'select 1::int', 'Staff sees exactly the invited event');
