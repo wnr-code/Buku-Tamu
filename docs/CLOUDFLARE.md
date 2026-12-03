@@ -166,7 +166,9 @@ Use these production settings for the `buku-tamu` service:
 4. Deploy command: `npx wrangler deploy --config wrangler.jsonc`.
 5. Build variable: `VITE_APP_MODE=production`.
 
-The build must create `dist/` before deployment because `wrangler.jsonc` points to that directory. `npx wrangler preview` is not a production deployment command. Do not treat a preview build as proof of a production deployment. Preserve the existing Worker secrets and bindings.
+The build must create `dist/` before deployment because `wrangler.jsonc` points to that directory. The PR Workers Builds log showed the integration runs `npx wrangler preview`; this open-beta command requires a `previews` block. The root config intentionally sets `"previews": {}` so Preview does not inherit production KV, R2, or vars/secrets. The preview can serve the Web assets, but API routes that require those bindings are not a production-like test and may fail closed. Do not copy production resource IDs or secrets into the Preview block. If full API preview testing is needed, first provision dedicated non-production KV/R2 resources and explicitly configure only those under `previews`.
+
+`npx wrangler preview` is not a production deployment command. For the production branch, use the `npx wrangler deploy --config wrangler.jsonc` deploy command above. Do not treat a preview build as proof of a production deployment. Preserve the existing Worker secrets and bindings.
 
 After Cloudflare reports a successful production build for the `main` commit, manually run the **Production read-only smoke** workflow. It uses the live production API and blocks requests other than GET/HEAD. Do not run it against preview or mock data.
 
