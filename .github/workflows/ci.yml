@@ -161,7 +161,7 @@ jobs:
             exit 1
           fi
       - name: Diagnose Google Play pgTAP in isolation
-        if: steps.pgtap.outcome == 'failure'
+        if: ${{ failure() && steps.pgtap.outcome == 'failure' }}
         shell: bash
         run: |
           if output=$(supabase --debug db test supabase/tests/009_google_play_prepaid_billing.sql 2>&1); then
