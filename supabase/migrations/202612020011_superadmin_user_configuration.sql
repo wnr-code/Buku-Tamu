@@ -222,7 +222,7 @@ begin
       select e.owner_id, count(distinct e.id)::bigint as event_count, count(g.id)::bigint as guest_entry_count
       from public.events e left join public.guests g on g.event_id = e.id group by e.owner_id
     ), matched as (
-      select p.id, p.full_name, coalesce(u.email, '') as email, p.account_status, p.is_platform_admin, p.created_at,
+      select p.id, p.full_name, coalesce(u.email, '')::text as email, p.account_status, p.is_platform_admin, p.created_at,
         coalesce(m.event_count, 0)::bigint as event_count, coalesce(m.guest_entry_count, 0)::bigint as guest_entry_count,
         d.purge_after, d.status::text as deletion_status, coalesce(s.plan_code, 'free') as plan_code,
         coalesce(s.status, 'active') as subscription_status, s.current_period_ends_at,

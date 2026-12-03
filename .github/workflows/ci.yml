@@ -98,14 +98,34 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      # GitHub-hosted Ubuntu runners already provide Android SDK/cmdline-tools.
+      - uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+      - name: Install Android API 36 SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
       - run: npm ci --no-audit --no-fund
       - name: Sync the latest Web UI with explicit production data configuration
         run: npm run android:sync
         env:
           VITE_APP_MODE: production
-      - run: ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
+      - name: Run Android unit tests and debug build
+        shell: bash
         working-directory: android
+        run: |
+          log="$RUNNER_TEMP/android-gradle.log"
+          if ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace >"$log" 2>&1; then
+            cat "$log"
+          else
+            status=$?
+            cat "$log"
+            details=$(grep -Ei 'FAILURE:|What went wrong|Execution failed|Could not|Exception|Caused by:|error:' "$log" | tail -n 12 | paste -sd ' ' - || true)
+            if [[ -z "$details" ]]; then details=$(tail -n 12 "$log" | paste -sd ' ' -); fi
+            details=${details//'%'/'%25'}
+            details=${details//$'\r'/'%0D'}
+            details=${details//$'\n'/'%0A'}
+            printf '::error title=Android Gradle failure::%s\n' "$details"
+            exit "$status"
+          fi
       - name: Verify the APK packages this exact Web UI build
         run: npm run test:android-apk
       - uses: actions/upload-artifact@v4
