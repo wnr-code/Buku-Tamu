@@ -2,7 +2,7 @@
 
 ## Status build pada branch ini
 
-`npm run android:sync` berhasil pada pemeriksaan lokal terbaru. Project Android tersinkron dengan web build saat ini: **59/59 file dist cocok byte-for-byte** dengan asset Capacitor (ditambah `cordova.js` dan `cordova_plugins.js` yang dibuat Capacitor). Capacitor mengenali plugin SQLite, App, Browser, dan `@capgo/native-purchases@7.19.3`. Namun, app bundle `.aab` belum berhasil dibuat di sandbox ini: Java/JDK, Android SDK, dan upload keystore tidak tersedia. Percobaan `npm run android:bundle` sebelumnya berhenti karena `JAVA_HOME`/`java` tidak ada, sebelum Gradle dapat memulai build native. Jangan mengunggah file web `dist` atau APK debug sebagai pengganti AAB rilis.
+`npm run android:sync` berhasil pada pemeriksaan lokal terbaru. Project Android tersinkron dengan web build saat ini: **59/59 file dist cocok byte-for-byte** dengan asset Capacitor (ditambah `cordova.js` dan `cordova_plugins.js` yang dibuat Capacitor). Capacitor mengenali plugin SQLite, App, Browser, dan `@capgo/native-purchases@7.19.3`. Sandbox lokal tidak memiliki Java/JDK atau Android SDK sehingga tidak dapat membangun native secara lokal, tetapi GitHub Actions run [47105736481](https://github.com/wnr-code/Buku-Tamu/actions/runs/47105736481) berhasil membangun debug APK dan signed release AAB/APK untuk commit `3299cdc`. Artifact `bukutamu-debug-apk` dan `bukutamu-play-release` tersedia pada halaman run tersebut. Build berhasil bukan bukti login/perangkat, transaksi, atau upload ke Play Console. Jangan mengunggah APK debug sebagai pengganti AAB rilis.
 
 ## Konfigurasi aplikasi
 
@@ -81,7 +81,7 @@ Di komputer sendiri, ubah JKS menjadi satu baris Base64—contohnya PowerShell:
 
 Tambahkan hasil Base64 dan tiga nilai signing lainnya melalui repository GitHub → **Settings → Secrets and variables → Actions → New repository secret**. Jangan masukkan JKS/password ke chat atau commit ke repository; workflow hanya menyimpan JKS sementara di runner dan tidak mengunggahnya sebagai artifact.
 
-Setelah secrets tersedia, jalankan workflow **Android APK and Play AAB** pada branch ini. Unduh artifact `bukutamu-play-release` untuk `app-release.aab` dan `app-release.apk`. Artifact `bukutamu-debug-apk` hanya untuk instalasi/pengujian, bukan upload Play. Tanpa secrets signing lengkap, workflow hanya menghasilkan debug APK dan memberi catatan bahwa release bundle dilewati.
+Jalankan workflow **Android APK and Play AAB** pada branch ini. Unduh artifact `bukutamu-play-release` untuk `app-release.aab` dan `app-release.apk`. Artifact `bukutamu-debug-apk` hanya untuk instalasi/pengujian, bukan upload Play. Pada `workflow_dispatch`, input `google_android_login_enabled=true` menyalakan tombol Google hanya untuk build uji tersebut; default-nya tetap false. Run [47105736481](https://github.com/wnr-code/Buku-Tamu/actions/runs/47105736481) sudah menghasilkan kedua artifact dengan tombol Google aktif. Tanpa secrets signing lengkap, workflow hanya menghasilkan debug APK dan memberi catatan bahwa release bundle dilewati.
 
 ## Batas aktivasi pembayaran
 

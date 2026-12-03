@@ -8,7 +8,7 @@ Alur browser ini sengaja tidak menanam client secret atau OAuth client ID ke APK
 
 ## Status konfigurasi dan verifikasi operator
 
-Read-back Supabase pada **1 Desember 2026** mengonfirmasi Google provider **enabled**, kolom client ID/secret terisi, dan callback aplikasi ada pada Redirect URLs. Ini hanya memastikan nilai konfigurasi tersimpan di Supabase; validitas kredensial, Authorized redirect URI di Google Cloud, dan login end-to-end belum diuji. Tombol Android tetap dikunci default (`VITE_GOOGLE_ANDROID_LOGIN_ENABLED` belum `true`) sampai pemeriksaan tersebut, build Android baru, dan uji perangkat selesai.
+Read-back Supabase pada **1 Desember 2026** mengonfirmasi Google provider **enabled**, kolom client ID/secret terisi, dan callback aplikasi ada pada Redirect URLs. Ini hanya memastikan nilai konfigurasi tersimpan di Supabase; validitas kredensial, Authorized redirect URI di Google Cloud, dan login end-to-end belum diuji. Tombol tetap off secara default (`VITE_GOOGLE_ANDROID_LOGIN_ENABLED=false`); workflow test dapat mengaktifkannya hanya untuk satu build agar alur nyata bisa dicoba. Build uji tersebut bukan tanda kesiapan produksi; pertahankan variable build release nonaktif sampai redirect dan login pada perangkat lulus.
 
 1. Di Google Cloud project `buku-tamu-516610`, buka **Google Auth Platform → Clients** dan pastikan client yang dipakai provider Supabase bertipe **Web application**. Jika belum ada atau tidak valid, buat/ganti dengan Web client yang benar.
 2. Pada Web client tersebut, pastikan Authorized redirect URI sama persis dengan nilai yang ditampilkan Supabase di **Authentication → Providers → Google**. Untuk project saat ini bentuknya `https://gicdhnetxwnsptjicxpu.supabase.co/auth/v1/callback`; cocokkan dengan dashboard, jangan menebak.
@@ -27,4 +27,4 @@ OAuth client Android berisi package name dan sidik jari sertifikat. Client semac
 
 ## Pemeriksaan
 
-Test parser menguji callback scheme/host/path dan menolak URL lain; `npm run build`, `npm test`, lint, Worker check, dan `npm run android:sync` dapat memeriksa kode lokal. Login Google tetap memerlukan konfigurasi provider dan uji browser/deep-link di perangkat Android. APK/AAB native belum dibangun atau diuji pada perangkat dari perubahan ini.
+Test parser menguji callback scheme/host/path dan menolak URL lain; `npm run build`, `npm test`, lint, Worker check, dan `npm run android:sync` memeriksa kode lokal. GitHub Actions run [47105736481](https://github.com/wnr-code/Buku-Tamu/actions/runs/47105736481) berhasil membangun debug APK dan signed release artifacts dengan input `google_android_login_enabled=true` untuk pengujian. Ambil artifact `bukutamu-debug-apk` dari halaman run tersebut. APK/AAB sudah terbangun, tetapi belum diuji pada perangkat; login nyata tetap perlu membuktikan browser, deep-link, pertukaran code, dan sesi Supabase.
