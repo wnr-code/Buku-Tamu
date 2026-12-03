@@ -147,6 +147,7 @@ jobs:
       - run: supabase db start
       - run: docker pull --quiet public.ecr.aws/supabase/pg_prove:3.36
       - name: Run Supabase pgTAP
+        id: pgtap
         shell: bash
         run: |
           if output=$(supabase db test 2>&1); then
@@ -158,6 +159,19 @@ jobs:
               printf '::error::%s\n' "$line"
             done
             exit 1
+          fi
+      - name: Diagnose Google Play pgTAP in isolation
+        if: steps.pgtap.outcome == 'failure'
+        shell: bash
+        run: |
+          if output=$(supabase --debug db test supabase/tests/009_google_play_prepaid_billing.sql 2>&1); then
+            printf '%s\n' "$output"
+            echo '::notice::The isolated Google Play database test passes; inspect the full-suite test runner output.'
+          else
+            printf '%s\n' "$output"
+            printf '%s\n' "$output" | tr '\r' '\n' | sed -E 's/\x1B\[[0-9;]*[[:alpha:]]//g' | tail -n 45 | while IFS= read -r line; do
+              printf '::error title=Isolated Google Play pgTAP failure::%s\n' "$line"
+            done
           fi
       - run: supabase stop --no-backup
         if: always()
