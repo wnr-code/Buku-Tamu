@@ -17,6 +17,7 @@
     "test:accessibility": "node tests/browser/accessibility.mjs",
     "test:production": "node tests/browser/production-readonly.mjs",
     "test:android-apk": "node tests/android-apk-assets.mjs",
+    "postinstall": "node scripts/patch-native-purchases.mjs",
     "android:sync": "npm run build && cap sync android",
     "android:open": "cap open android",
     "android:build": "node scripts/run-android-gradle.mjs assembleDebug",
@@ -31,7 +32,10 @@
   "dependencies": {
     "@capacitor-community/sqlite": "^7.0.3",
     "@capacitor/android": "^7.4.3",
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/browser": "^7.0.5",
     "@capacitor/core": "^7.4.3",
+    "@capgo/native-purchases": "7.19.3",
     "@fontsource-variable/plus-jakarta-sans": "^5.2.8",
     "@fontsource/dm-serif-display": "^5.2.6",
     "@phosphor-icons/react": "^2.1.10",

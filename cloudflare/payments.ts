@@ -1,4 +1,5 @@
 import type { Env } from './env';
+import { googlePlayRuntimeConfigured } from './google-play';
 
 export type PaymentProvider = 'trakteer' | 'xendit' | 'midtrans' | 'google_play';
 export type MidtransEnvironment = 'sandbox' | 'production';
@@ -19,8 +20,8 @@ export function paymentProviderRuntime(env: Env): Record<PaymentProvider, { conf
         && midtransEnvironment(env) && env.MIDTRANS_SIGNATURE_CONFIG_VERIFIED === 'verified'),
       checkoutImplemented: true,
     },
-    // Google Play is intentionally fail-closed until a Play Console prepaid product is configured.
-    google_play: { configured: Boolean(env.GOOGLE_PLAY_PACKAGE_NAME && env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON), checkoutImplemented: false },
+    // Play checkout remains fail-closed until server credentials and authenticated RTDN are configured.
+    google_play: { configured: googlePlayRuntimeConfigured(env), checkoutImplemented: true },
   };
 }
 

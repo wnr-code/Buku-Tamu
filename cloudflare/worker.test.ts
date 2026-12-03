@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from './worker';
 import type { Env } from './env';
 
@@ -17,7 +17,42 @@ function environment(): Env {
   };
 }
 
+let googlePlayPrivateKeyPem = '';
+let googleRtdnKeyPair: CryptoKeyPair;
+function base64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  return btoa(binary);
+}
+function base64Url(value: string | Uint8Array): string {
+  return base64(typeof value === 'string' ? new TextEncoder().encode(value) : value)
+    .replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+beforeAll(async () => {
+  const keys = await crypto.subtle.generateKey({
+    name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256',
+  }, true, ['sign', 'verify']);
+  googlePlayPrivateKeyPem = `-----BEGIN PRIVATE KEY-----\n${base64(new Uint8Array(await crypto.subtle.exportKey('pkcs8', keys.privateKey)))}\n-----END PRIVATE KEY-----\n`;
+  googleRtdnKeyPair = await crypto.subtle.generateKey({
+    name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256',
+  }, true, ['sign', 'verify']);
+});
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn()); });
+
+function configuredGooglePlayEnvironment(): Env {
+  return {
+    ...environment(),
+    GOOGLE_PLAY_PACKAGE_NAME: 'id.bukutamu.app',
+    GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: JSON.stringify({
+      type: 'service_account', client_email: 'bukutamu-publisher@example.iam.gserviceaccount.com',
+      private_key_id: 'unit-test-key-id', private_key: googlePlayPrivateKeyPem,
+    }),
+    GOOGLE_PLAY_RTDN_AUDIENCE: 'https://api.example.com/api/webhooks/google-play',
+    GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL: 'bukutamu-rtdn@example.iam.gserviceaccount.com',
+    GOOGLE_PLAY_CONFIG_VERIFIED: 'verified',
+  };
+}
 
 describe('authenticated Worker contracts', () => {
   it('serves only the server-owned payment catalog and reports disabled providers', async () => {
@@ -51,6 +86,366 @@ describe('authenticated Worker contracts', () => {
     });
   });
 
+  it('keeps restore verification available while withholding new checkout after the readiness marker is removed', async () => {
+    const env = configuredGooglePlayEnvironment();
+    delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/rest/v1/rpc/list_billing_products')) return json([]);
+      if (url.includes('/rest/v1/payment_provider_settings?')) return json([{ provider: 'google_play', enabled: true }]);
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/payments/catalog'), env, {} as ExecutionContext);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      providers: { googlePlay: { enabled: true, configured: false, verificationAvailable: true, operational: false } },
+    });
+  });
+
+  it('blocks new Google Play orders after readiness is withdrawn before database order creation', async () => {
+    const env = configuredGooglePlayEnvironment();
+    delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/payments/google-play/checkout', {
+      method: 'POST', headers: { Authorization: 'Bearer user-jwt', 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify({ productCode: 'starter', idempotencyKey }),
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(503);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects unauthenticated Google Play Pub/Sub pushes even when new checkout readiness is withdrawn', async () => {
+    const env = configuredGooglePlayEnvironment();
+    delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
+    const response = await worker.fetch(new Request('https://api.example.com/api/webhooks/google-play', {
+      method: 'POST', headers: { Authorization: 'Bearer invalid.jwt.signature', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: { data: 'eyJwYWNrYWdlTmFtZSI6ImlkLmJ1a3V0YW11LmFwcCJ9' } }),
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(401);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('processes an authenticated RTDN revocation through Google even when new checkout readiness is withdrawn', async () => {
+    const env = configuredGooglePlayEnvironment();
+    delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
+    const accountId = 'abcdef0123456789abcdef0123456789';
+    const orderId = '40500000-0000-4000-8000-000000000004';
+    const purchaseToken = 'purchase-token-for-rtdn-route-0001';
+    const startTime = new Date(Date.now() - 60_000);
+    const expiryTime = new Date(startTime);
+    const day = expiryTime.getUTCDate();
+    expiryTime.setUTCDate(1);
+    expiryTime.setUTCMonth(expiryTime.getUTCMonth() + 2);
+    expiryTime.setUTCDate(Math.min(day, new Date(Date.UTC(expiryTime.getUTCFullYear(), expiryTime.getUTCMonth() + 1, 0)).getUTCDate()));
+    const order = {
+      id: orderId, ownerId: userId, provider: 'google_play', productCode: 'starter', productName: 'Starter',
+      amountIdr: 19000, currency: 'IDR', externalOrderId: `BT-${orderId.replace(/-/g, '')}`, status: 'paid',
+      durationMonths: 2, googlePlayProductId: 'starter', googlePlayBasePlanId: 'prepaid-2m', googlePlayAccountId: accountId,
+      createdAt: new Date(Date.now() - 120_000).toISOString(),
+    };
+    const rtdnKeys = googleRtdnKeyPair!;
+    const kid = `rtdn-worker-test-${Date.now()}`;
+    const now = Math.floor(Date.now() / 1000);
+    const header = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid }));
+    const claims = base64Url(JSON.stringify({
+      iss: 'https://accounts.google.com', aud: env.GOOGLE_PLAY_RTDN_AUDIENCE,
+      email: env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL, email_verified: true, iat: now, exp: now + 300,
+    }));
+    const unsigned = `${header}.${claims}`;
+    const signature = new Uint8Array(await crypto.subtle.sign(
+      'RSASSA-PKCS1-v1_5', rtdnKeys.privateKey, new TextEncoder().encode(unsigned),
+    ));
+    const authorization = `Bearer ${unsigned}.${base64Url(signature)}`;
+    const publicJwk = await crypto.subtle.exportKey('jwk', rtdnKeys.publicKey);
+    const event = {
+      packageName: 'id.bukutamu.app',
+      subscriptionNotification: { notificationType: 12, purchaseToken, subscriptionId: 'starter' },
+    };
+    const pubsubBody = JSON.stringify({ message: {
+      messageId: 'google-play-revoke-message-1', data: base64(new TextEncoder().encode(JSON.stringify(event))),
+    } });
+    const apiCalls: string[] = [];
+    let appliedPayload: Record<string, unknown> | null = null;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input); apiCalls.push(url);
+      if (url === 'https://www.googleapis.com/oauth2/v3/certs') return new Response(JSON.stringify({ keys: [{ ...publicJwk, kid, alg: 'RS256', use: 'sig' }] }), {
+        status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' },
+      });
+      if (url === 'https://oauth2.googleapis.com/token') return json({ access_token: 'google-access-token-rtdn-test', token_type: 'Bearer', expires_in: 3600 });
+      if (url.includes('/purchases/subscriptionsv2/tokens/')) return json({
+        subscriptionState: 'SUBSCRIPTION_STATE_EXPIRED', acknowledgementState: 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
+        startTime: startTime.toISOString(), latestOrderId: 'GPA.1234-5678-9012-34567',
+        externalAccountIdentifiers: { obfuscatedExternalAccountId: accountId },
+        lineItems: [{ productId: 'starter', expiryTime: expiryTime.toISOString(), offerDetails: { basePlanId: 'prepaid-2m' }, prepaidPlan: {} }],
+      });
+      if (url.includes('/rest/v1/billing_orders?provider=eq.google_play&google_play_account_id=eq.')) return json([{ id: orderId }]);
+      if (url.endsWith('/rest/v1/rpc/get_billing_order_for_worker')) return json(order);
+      if (url.endsWith('/rest/v1/rpc/apply_google_play_status')) {
+        appliedPayload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return json({ status: 'revoked', entitlementGranted: false });
+      }
+      throw new Error(`Unexpected ${url}`);
+    });
+
+    const response = await worker.fetch(new Request('https://api.example.com/api/webhooks/google-play', {
+      method: 'POST', headers: { Authorization: authorization, 'Content-Type': 'application/json' }, body: pubsubBody,
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, status: 'revoked', entitlementGranted: false });
+    expect(appliedPayload).toMatchObject({
+      p_order_id: orderId, p_google_play_account_id: accountId, p_order_status: 'revoked',
+      p_provider_status: 'SUBSCRIPTION_REVOKED_BY_RTDN', p_source: 'play_rtdn',
+    });
+    expect(apiCalls.some((url) => url.endsWith(':acknowledge'))).toBe(false);
+  });
+
+  it('creates a Google Play prepaid order with server-owned product mapping and per-order account ID', async () => {
+    const env = configuredGooglePlayEnvironment();
+    const googlePlayAccountId = 'abcdef0123456789abcdef0123456789';
+    const orderId = '41000000-0000-4000-8000-000000000004';
+    const createdPayloads: unknown[] = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.includes('/rest/v1/payment_provider_settings?provider=eq.google_play')) return json([{ enabled: true }]);
+      if (url.endsWith('/rest/v1/rpc/create_billing_order')) {
+        createdPayloads.push(JSON.parse(String(init?.body)));
+        return json({
+          id: orderId, provider: 'google_play', productCode: 'starter', productName: 'Starter', amountIdr: 19000,
+          currency: 'IDR', status: 'created', googlePlayProductId: 'starter', googlePlayBasePlanId: 'prepaid-2m', googlePlayAccountId,
+        });
+      }
+      if (url.endsWith('/rest/v1/rpc/get_billing_order_for_worker')) return json({
+        id: orderId, ownerId: userId, provider: 'google_play', productCode: 'starter', productName: 'Starter',
+        amountIdr: 19000, currency: 'IDR', externalOrderId: `BT-${orderId.replace(/-/g, '')}`, status: 'created',
+        durationMonths: 2, googlePlayProductId: 'starter', googlePlayBasePlanId: 'prepaid-2m', googlePlayAccountId,
+        createdAt: new Date().toISOString(),
+      });
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/payments/google-play/checkout', {
+      method: 'POST', headers: { Authorization: 'Bearer user-jwt', 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify({ productCode: 'starter', idempotencyKey }),
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({
+      order: { id: orderId, productCode: 'starter', amountIdr: 19000, status: 'created' },
+      googlePlayAccountId,
+    });
+    expect(createdPayloads).toEqual([{ p_provider: 'google_play', p_product_code: 'starter', p_idempotency_key: idempotencyKey }]);
+  });
+
+  it('verifies a purchase through Google, grants only the matching prepaid order, and acknowledges after database commit', async () => {
+    const env = configuredGooglePlayEnvironment();
+    const googlePlayAccountId = 'abcdef0123456789abcdef0123456789';
+    const orderId = '42000000-0000-4000-8000-000000000004';
+    const purchaseToken = 'purchase-token-for-worker-test-0001';
+    const start = new Date(Date.now() - 60_000);
+    const expiry = new Date(start);
+    const day = expiry.getUTCDate();
+    expiry.setUTCDate(1);
+    expiry.setUTCMonth(expiry.getUTCMonth() + 2);
+    expiry.setUTCDate(Math.min(day, new Date(Date.UTC(expiry.getUTCFullYear(), expiry.getUTCMonth() + 1, 0)).getUTCDate()));
+    const order = {
+      id: orderId, ownerId: userId, provider: 'google_play', productCode: 'starter', productName: 'Starter',
+      amountIdr: 19000, currency: 'IDR', externalOrderId: `BT-${orderId.replace(/-/g, '')}`, status: 'created',
+      durationMonths: 2, googlePlayProductId: 'starter', googlePlayBasePlanId: 'prepaid-2m', googlePlayAccountId,
+      createdAt: new Date(Date.now() - 120_000).toISOString(),
+    };
+    const databaseWrites: Array<{ url: string; body: string }> = [];
+    const googleCalls: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.endsWith('/rest/v1/rpc/get_billing_order_for_worker')) return json(order);
+      if (url === 'https://oauth2.googleapis.com/token') return json({ access_token: 'google-access-token-for-worker-test', token_type: 'Bearer', expires_in: 3600 });
+      if (url.includes('/purchases/subscriptionsv2/tokens/')) {
+        googleCalls.push(url);
+        return json({
+          subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE', acknowledgementState: 'ACKNOWLEDGEMENT_STATE_PENDING',
+          startTime: start.toISOString(), latestOrderId: 'GPA.1234-5678-9012-34567',
+          externalAccountIdentifiers: { obfuscatedExternalAccountId: googlePlayAccountId },
+          lineItems: [{ productId: 'starter', expiryTime: expiry.toISOString(), offerDetails: { basePlanId: 'prepaid-2m' }, prepaidPlan: {} }],
+        });
+      }
+      if (url.endsWith('/rest/v1/rpc/apply_google_play_status')) {
+        const body = String(init?.body);
+        databaseWrites.push({ url, body });
+        return json({ status: 'paid', entitlementGranted: true, licenseExpiresAt: expiry.toISOString() });
+      }
+      if (url.endsWith('/purchases/subscriptions/starter/tokens/purchase-token-for-worker-test-0001:acknowledge')) {
+        googleCalls.push(url);
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith('/rest/v1/rpc/get_my_billing_order')) return json({
+        id: orderId, productCode: 'starter', productName: 'Starter', amountIdr: 19000, currency: 'IDR',
+        status: 'paid', licenseExpiresAt: expiry.toISOString(),
+      });
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/payments/google-play/verify', {
+      method: 'POST', headers: { Authorization: 'Bearer user-jwt', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId, purchaseToken }),
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ entitlementGranted: true, order: { id: orderId, status: 'paid' } });
+    expect(databaseWrites).toHaveLength(1);
+    const applied = JSON.parse(databaseWrites[0].body) as Record<string, unknown>;
+    expect(applied).toMatchObject({
+      p_order_id: orderId, p_google_play_account_id: googlePlayAccountId,
+      p_product_id: 'starter', p_base_plan_id: 'prepaid-2m', p_order_status: 'active',
+      p_source: 'play_verification', p_acknowledgement_state: 'ACKNOWLEDGEMENT_STATE_PENDING',
+    });
+    expect(applied.p_purchase_token_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(databaseWrites[0].body).not.toContain(purchaseToken);
+    expect(googleCalls).toHaveLength(2);
+    expect(googleCalls.some((url) => url.endsWith(':acknowledge'))).toBe(true);
+  });
+
+  it('rejects a Google Play prepaid purchase made with an unsupported promotional offer', async () => {
+    const env = configuredGooglePlayEnvironment();
+    const accountId = 'abcdef0123456789abcdef0123456789';
+    const orderId = '43200000-0000-4000-8000-000000000004';
+    const purchaseToken = 'purchase-token-with-promo-offer-0001';
+    const order = {
+      id: orderId, ownerId: userId, provider: 'google_play', productCode: 'starter', productName: 'Starter',
+      amountIdr: 19000, currency: 'IDR', status: 'created', durationMonths: 2,
+      googlePlayProductId: 'starter', googlePlayBasePlanId: 'prepaid-2m', googlePlayAccountId: accountId,
+    };
+    let reviewPayload: Record<string, unknown> | null = null;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.endsWith('/rest/v1/rpc/get_billing_order_for_worker')) return json(order);
+      if (url === 'https://oauth2.googleapis.com/token') return json({ access_token: 'google-access-token-for-promo-test', token_type: 'Bearer', expires_in: 3600 });
+      if (url.includes('/purchases/subscriptionsv2/tokens/')) return json({
+        subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE', acknowledgementState: 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
+        externalAccountIdentifiers: { obfuscatedExternalAccountId: accountId },
+        lineItems: [{
+          productId: 'starter', expiryTime: new Date(Date.now() + 60 * 86_400_000).toISOString(),
+          offerDetails: { basePlanId: 'prepaid-2m', offerId: 'intro-30-days' }, prepaidPlan: {},
+        }],
+      });
+      if (url.endsWith('/rest/v1/rpc/flag_google_play_order_review')) {
+        reviewPayload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return json({ status: 'review_required' });
+      }
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/payments/google-play/verify', {
+      method: 'POST', headers: { Authorization: 'Bearer user-jwt', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId, purchaseToken }),
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(409);
+    expect(reviewPayload).toMatchObject({ p_order_id: orderId, p_provider_status: 'OFFER_NOT_SUPPORTED', p_source: 'play_verification' });
+    expect(fetch).not.toHaveBeenCalledWith(expect.stringContaining('/rpc/apply_google_play_status'), expect.anything());
+  });
+
+  it('recovers a token-only Play purchase after checkout readiness is withdrawn', async () => {
+    const env = configuredGooglePlayEnvironment();
+    delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
+    const googlePlayAccountId = 'abcdef0123456789abcdef0123456789';
+    const orderId = '42500000-0000-4000-8000-000000000004';
+    const purchaseToken = 'purchase-token-for-token-only-recovery-001';
+    const start = new Date(Date.now() - 60_000);
+    const expiry = new Date(start);
+    const day = expiry.getUTCDate();
+    expiry.setUTCDate(1);
+    expiry.setUTCMonth(expiry.getUTCMonth() + 2);
+    expiry.setUTCDate(Math.min(day, new Date(Date.UTC(expiry.getUTCFullYear(), expiry.getUTCMonth() + 1, 0)).getUTCDate()));
+    const order = {
+      id: orderId, ownerId: userId, provider: 'google_play', productCode: 'starter', productName: 'Starter',
+      amountIdr: 19000, currency: 'IDR', externalOrderId: `BT-${orderId.replace(/-/g, '')}`, status: 'created',
+      durationMonths: 2, googlePlayProductId: 'starter', googlePlayBasePlanId: 'prepaid-2m', googlePlayAccountId,
+      createdAt: new Date(Date.now() - 120_000).toISOString(),
+    };
+    const calls: string[] = [];
+    const writes: Array<Record<string, unknown>> = [];
+    const processingOrder: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input); calls.push(url);
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url === 'https://oauth2.googleapis.com/token') return json({ access_token: 'google-access-token-for-recovery-test', token_type: 'Bearer', expires_in: 3600 });
+      if (url.includes('/purchases/subscriptionsv2/tokens/')) return json({
+        subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE', acknowledgementState: 'ACKNOWLEDGEMENT_STATE_PENDING',
+        startTime: start.toISOString(), latestOrderId: 'GPA.1234-5678-9012-34567',
+        externalAccountIdentifiers: { obfuscatedExternalAccountId: googlePlayAccountId },
+        lineItems: [{ productId: 'starter', expiryTime: expiry.toISOString(), offerDetails: { basePlanId: 'prepaid-2m' }, prepaidPlan: {} }],
+      });
+      if (url.includes(`/rest/v1/billing_orders?provider=eq.google_play&google_play_account_id=eq.${googlePlayAccountId}`)) return json([{ id: orderId }]);
+      if (url.endsWith('/rest/v1/rpc/get_billing_order_for_worker')) return json(order);
+      if (url.endsWith('/rest/v1/rpc/apply_google_play_status')) {
+        writes.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        processingOrder.push('database-commit');
+        return json({ status: 'paid', entitlementGranted: true, licenseExpiresAt: expiry.toISOString() });
+      }
+      if (url.endsWith(`/purchases/subscriptions/starter/tokens/${purchaseToken}:acknowledge`)) {
+        processingOrder.push('google-acknowledgement');
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith('/rest/v1/rpc/get_my_billing_order')) return json({
+        id: orderId, productCode: 'starter', productName: 'Starter', amountIdr: 19000, currency: 'IDR',
+        status: 'paid', licenseExpiresAt: expiry.toISOString(),
+      });
+      throw new Error(`Unexpected ${url}`);
+    });
+
+    const response = await worker.fetch(new Request('https://api.example.com/api/payments/google-play/verify', {
+      method: 'POST', headers: { Authorization: 'Bearer user-jwt', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ purchaseToken }),
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      entitlementGranted: true, order: { id: orderId, productCode: 'starter', status: 'paid' },
+    });
+    expect(calls.some((url) => url.includes(`/rest/v1/billing_orders?provider=eq.google_play&google_play_account_id=eq.${googlePlayAccountId}`))).toBe(true);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      p_order_id: orderId, p_google_play_account_id: googlePlayAccountId, p_order_status: 'active',
+      p_product_id: 'starter', p_base_plan_id: 'prepaid-2m', p_source: 'play_verification',
+    });
+    expect(processingOrder).toEqual(['database-commit', 'google-acknowledgement']);
+    expect(calls.some((url) => url.includes('/payment_provider_settings?provider=eq.google_play'))).toBe(false);
+  });
+
+  it('does not grant an order when a verified token reports a different Play product', async () => {
+    const env = configuredGooglePlayEnvironment();
+    const googlePlayAccountId = 'abcdef0123456789abcdef0123456789';
+    const orderId = '43000000-0000-4000-8000-000000000004';
+    const purchaseToken = 'purchase-token-for-worker-mismatch-01';
+    const order = {
+      id: orderId, ownerId: userId, provider: 'google_play', productCode: 'starter', productName: 'Starter',
+      amountIdr: 19000, currency: 'IDR', status: 'created', durationMonths: 2,
+      googlePlayProductId: 'starter', googlePlayBasePlanId: 'prepaid-2m', googlePlayAccountId,
+    };
+    const requests: Array<{ url: string; body?: string }> = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input); requests.push({ url, body: typeof init?.body === 'string' ? init.body : undefined });
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.endsWith('/rest/v1/rpc/get_billing_order_for_worker')) return json(order);
+      if (url === 'https://oauth2.googleapis.com/token') return json({ access_token: 'google-access-token-for-worker-test', token_type: 'Bearer', expires_in: 3600 });
+      if (url.includes('/purchases/subscriptionsv2/tokens/')) return json({
+        subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE', acknowledgementState: 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
+        startTime: new Date().toISOString(), externalAccountIdentifiers: { obfuscatedExternalAccountId: googlePlayAccountId },
+        lineItems: [{ productId: 'standard', expiryTime: new Date(Date.now() + 60 * 86400000).toISOString(), offerDetails: { basePlanId: 'prepaid-2m' }, prepaidPlan: {} }],
+      });
+      if (url.endsWith('/rest/v1/rpc/flag_google_play_order_review')) return json({ status: 'review_required' });
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/payments/google-play/verify', {
+      method: 'POST', headers: { Authorization: 'Bearer user-jwt', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId, purchaseToken }),
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(409);
+    expect((await response.json() as { error: string }).error).toContain('ditahan untuk pemeriksaan');
+    expect(requests.some((item) => item.url.endsWith('/rest/v1/rpc/flag_google_play_order_review'))).toBe(true);
+    expect(requests.some((item) => item.url.endsWith('/rest/v1/rpc/apply_google_play_status'))).toBe(false);
+  });
+
   it('fails closed before creating a Midtrans order when signature configuration is unverified', async () => {
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = String(input);
@@ -63,6 +458,25 @@ describe('authenticated Worker contracts', () => {
     }), environment(), {} as ExecutionContext);
     expect(response.status).toBe(503);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the Google Play provider disabled when its operator readiness marker is withdrawn', async () => {
+    const env = configuredGooglePlayEnvironment();
+    delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
+    const calls: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input); calls.push(url);
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.includes('/rest/v1/profiles?')) return json([{ account_status: 'active', is_platform_admin: true }]);
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/platform/payments', {
+      method: 'PUT', headers: { Authorization: 'Bearer admin-jwt', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'google_play', enabled: true, publicConfig: {} }),
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(409);
+    expect((await response.json() as { error: string }).error).toContain('GOOGLE_PLAY_CONFIG_VERIFIED=verified');
+    expect(calls.some((url) => url.endsWith('/rest/v1/rpc/set_google_play_provider_setting_by_worker'))).toBe(false);
   });
 
   it('allows Super Admin to enable Midtrans only after Worker readiness and uses the server-only SQL gate', async () => {

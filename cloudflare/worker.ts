@@ -2,6 +2,10 @@ import { getRuntimeConfig, type Env } from './env';
 import { createMediaKey, eventMediaPrefix, MAX_MEDIA_BYTES, mediaExtension, parseMediaKey, validateImageBytes } from './media-security';
 import { emptyLegacySupabaseEventMedia, emptyR2Prefix, purgeDueAccounts } from './purge';
 import {
+  acknowledgeGooglePlaySubscription, getGooglePlaySubscription, googlePlayIntegrationConfigured, googlePlayValidation,
+  parseGooglePlayRtdn, verifyGooglePlayRtdnAuthorization,
+} from './google-play';
+import {
   createMidtransSnapSession, getMidtransStatus, normalizeIdrGrossAmount,
   parseMidtransNotification, parseMidtransStatus, parseTrakteerReceipt, paymentProviderRuntime,
   readBoundedRequestText, sha256, verifyMidtransNotification, verifyWebhookToken, type PaymentProvider,
@@ -735,7 +739,14 @@ async function getPaymentProviders(request: Request, env: Env): Promise<Response
   const settings = await settingsResult.json() as PaymentProviderRow[];
   const runtime = paymentProviderRuntime(env);
   return respond(request, env, 200, {
-    providers: settings.map((setting) => ({ ...setting, public_config: setting.public_config, serverConfigured: runtime[setting.provider]?.configured === true, checkoutImplemented: runtime[setting.provider]?.checkoutImplemented === true, operational: setting.enabled && runtime[setting.provider]?.configured === true && (setting.provider === 'trakteer' || runtime[setting.provider]?.checkoutImplemented === true) })),
+    providers: settings.map((setting) => ({
+      ...setting, public_config: setting.public_config,
+      serverConfigured: runtime[setting.provider]?.configured === true,
+      verificationAvailable: setting.provider === 'google_play' && googlePlayIntegrationConfigured(env),
+      checkoutImplemented: runtime[setting.provider]?.checkoutImplemented === true,
+      operational: setting.enabled && runtime[setting.provider]?.configured === true
+        && (setting.provider === 'trakteer' || runtime[setting.provider]?.checkoutImplemented === true),
+    })),
     receipts: await receiptsResult.json(),
   });
 }
@@ -750,19 +761,28 @@ async function setPaymentProvider(request: Request, env: Env): Promise<Response>
   const provider = body.provider as PaymentProvider;
   const allowedKeys = ['profileUrl', 'note'];
   if (Object.keys(body.publicConfig).some((key) => !allowedKeys.includes(key)) || Object.values(body.publicConfig).some((value) => typeof value !== 'string' || value.length > 1000)) throw new HttpError(400, 'Hanya URL profil dan catatan publik yang dapat disimpan. Secret wajib melalui Cloudflare.');
-  if (body.enabled && provider !== 'trakteer' && provider !== 'midtrans') throw new HttpError(409, 'Checkout provider ini belum diimplementasikan; status aktif tidak diizinkan.');
+  if (body.enabled && !['trakteer', 'midtrans', 'google_play'].includes(provider)) throw new HttpError(409, 'Checkout provider ini belum diimplementasikan; status aktif tidak diizinkan.');
   const runtime = paymentProviderRuntime(env)[provider];
-  if (body.enabled && !runtime.configured) throw new HttpError(409, 'Secret server, environment, atau acknowledgement keamanan belum lengkap. Provider tetap nonaktif.');
-  if (body.enabled && provider === 'midtrans' && !runtime.checkoutImplemented) throw new HttpError(409, 'Checkout Midtrans belum tersedia.');
+  if (body.enabled && !runtime.configured) throw new HttpError(409, provider === 'google_play'
+    ? googlePlayIntegrationConfigured(env)
+      ? 'GOOGLE_PLAY_CONFIG_VERIFIED=verified belum diatur. Checkout baru tetap nonaktif; verifikasi order dan RTDN yang sudah ada tetap tersedia.'
+      : 'Service account Google Play, audience RTDN HTTPS, dan email service account push belum lengkap. Provider tetap nonaktif.'
+    : 'Secret server, environment, atau acknowledgement keamanan belum lengkap. Provider tetap nonaktif.');
+  if (body.enabled && !runtime.checkoutImplemented && provider !== 'trakteer') throw new HttpError(409, 'Checkout provider belum tersedia.');
   const result = body.provider === 'midtrans'
     ? await supabaseRest(env, '/rpc/set_midtrans_provider_setting_by_worker', {
       method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ p_updated_by: admin.id, p_enabled: body.enabled, p_public_config: body.publicConfig }),
     })
-    : await supabaseAsUser(env, admin.token, '/rest/v1/rpc/set_payment_provider_setting', {
-      method: 'POST', headers: { Prefer: 'return=representation' },
-      body: JSON.stringify({ p_provider: body.provider, p_enabled: body.enabled, p_public_config: body.publicConfig }),
-    });
+    : body.provider === 'google_play'
+      ? await supabaseRest(env, '/rpc/set_google_play_provider_setting_by_worker', {
+        method: 'POST', headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ p_updated_by: admin.id, p_enabled: body.enabled, p_public_config: body.publicConfig }),
+      })
+      : await supabaseAsUser(env, admin.token, '/rest/v1/rpc/set_payment_provider_setting', {
+        method: 'POST', headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ p_provider: body.provider, p_enabled: body.enabled, p_public_config: body.publicConfig }),
+      });
   if (!result.ok) throw new HttpError(502, 'Konfigurasi ditolak database dan tidak dianggap tersimpan.');
   return getPaymentProviders(request, env);
 }
@@ -822,6 +842,11 @@ interface WorkerBillingOrder {
   durationMonths?: number;
   paidAt?: string | null;
   licenseExpiresAt?: string | null;
+  googlePlayProductId?: string | null;
+  googlePlayBasePlanId?: string | null;
+  googlePlayAccountId?: string | null;
+  googlePlayExpiryTime?: string | null;
+  createdAt?: string;
 }
 
 async function providerEnabled(env: Env, provider: PaymentProvider): Promise<boolean> {
@@ -908,7 +933,10 @@ async function getPaymentCatalog(request: Request, env: Env): Promise<Response> 
     })),
     providers: {
       midtrans: { enabled: enabled.get('midtrans') === true, configured: runtime.midtrans.configured, operational: midtransOperational },
-      googlePlay: { enabled: enabled.get('google_play') === true, configured: runtime.google_play.configured, operational: playOperational, alternativeBillingEnabled: false },
+      googlePlay: {
+        enabled: enabled.get('google_play') === true, configured: runtime.google_play.configured,
+        verificationAvailable: googlePlayIntegrationConfigured(env), operational: playOperational, alternativeBillingEnabled: false,
+      },
     },
   });
 }
@@ -999,6 +1027,279 @@ async function getUserBillingOrder(request: Request, env: Env, orderId: string):
     }
   }
   return respond(request, env, 200, { order: ownOrder });
+}
+
+async function postGooglePlayCheckout(request: Request, env: Env): Promise<Response> {
+  const user = await requireUser(request, env);
+  if (!env.RATE_LIMIT) throw new HttpError(503, 'Checkout Google Play belum dapat digunakan.');
+  const limited = await checkRateLimit(env, `payment:google-play:checkout:${user.id}`, 10, 60);
+  if (!limited.allowed) throw new HttpError(429, 'Terlalu banyak percobaan checkout. Coba kembali sebentar lagi.');
+  if (!request.headers.get('Content-Type')?.toLowerCase().includes('application/json')) throw new HttpError(415, 'Format permintaan checkout tidak valid.');
+  let raw: string;
+  try { raw = await readBoundedRequestText(request, 4096); } catch { throw new HttpError(413, 'Permintaan checkout terlalu besar.'); }
+  let input: unknown;
+  try { input = JSON.parse(raw); } catch { throw new HttpError(400, 'Permintaan checkout tidak valid.'); }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, 'Permintaan checkout tidak valid.');
+  const body = input as Record<string, unknown>;
+  const productCode = body.productCode;
+  const idempotencyKey = body.idempotencyKey;
+  if (!['starter', 'basic', 'standard', 'plus', 'pro', 'unlimited'].includes(String(productCode))
+    || typeof idempotencyKey !== 'string' || !UUID.test(idempotencyKey)
+    || request.headers.get('Idempotency-Key') !== idempotencyKey) {
+    throw new HttpError(400, 'Paket atau idempotency key tidak valid.');
+  }
+  if (!paymentProviderRuntime(env).google_play.configured) throw new HttpError(503, 'Verifikasi Google Play dan Pub/Sub RTDN belum dikonfigurasi.');
+  if (!await providerEnabled(env, 'google_play')) throw new HttpError(409, 'Checkout Google Play sedang dinonaktifkan.');
+
+  const created = await supabaseAsUser(env, user.token, '/rest/v1/rpc/create_billing_order', {
+    method: 'POST', body: JSON.stringify({ p_provider: 'google_play', p_product_code: productCode, p_idempotency_key: idempotencyKey }),
+  });
+  if (!created.ok) {
+    const message = await supabaseErrorMessage(created);
+    if (message.includes('NOT_AUTHORIZED') || message.includes('NOT_TENANT_OWNER')) throw new HttpError(403, 'Akun tidak diizinkan membuat pesanan.');
+    if (message.includes('PROVIDER_DISABLED')) throw new HttpError(409, 'Checkout Google Play sedang dinonaktifkan.');
+    if (message.includes('PRODUCT_UNAVAILABLE')) throw new HttpError(409, 'Paket belum tersedia untuk dibeli.');
+    if (message.includes('IDEMPOTENCY_KEY_REUSED')) throw new HttpError(409, 'ID checkout sudah dipakai untuk paket lain.');
+    throw new HttpError(502, 'Pesanan Google Play belum dapat dibuat. Coba kembali.');
+  }
+  const publicOrder = await created.json() as Record<string, unknown>;
+  if (typeof publicOrder.id !== 'string' || !UUID.test(publicOrder.id)) throw new HttpError(502, 'Pesanan belum dapat diverifikasi.');
+  const order = await loadWorkerBillingOrder(env, publicOrder.id);
+  if (!order || order.ownerId !== user.id || order.provider !== 'google_play' || order.productCode !== productCode
+    || !order.googlePlayProductId || !order.googlePlayBasePlanId
+    || typeof order.googlePlayAccountId !== 'string' || !googlePlayValidation.accountIdPattern.test(order.googlePlayAccountId)
+    || publicOrder.googlePlayAccountId !== order.googlePlayAccountId
+    || publicOrder.googlePlayProductId !== order.googlePlayProductId
+    || publicOrder.googlePlayBasePlanId !== order.googlePlayBasePlanId) {
+    throw new HttpError(502, 'Pesanan Google Play belum dapat diverifikasi.');
+  }
+  const result = {
+    order: {
+      id: order.id, productCode: order.productCode, productName: order.productName,
+      amountIdr: Number(order.amountIdr), currency: order.currency, status: order.status,
+      licenseExpiresAt: order.licenseExpiresAt || null,
+    },
+  };
+  if (order.status !== 'created') return respond(request, env, 200, result);
+  return respond(request, env, 201, { ...result, googlePlayAccountId: order.googlePlayAccountId });
+}
+
+function googlePlayPeriodMatches(startTime: string, expiryTime: string, durationMonths: number): boolean {
+  const start = new Date(startTime);
+  const expiry = new Date(expiryTime);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(expiry.getTime()) || durationMonths < 1 || durationMonths > 36) return false;
+  const expected = new Date(start);
+  const dayOfMonth = expected.getUTCDate();
+  expected.setUTCDate(1);
+  expected.setUTCMonth(expected.getUTCMonth() + durationMonths);
+  const lastDay = new Date(Date.UTC(expected.getUTCFullYear(), expected.getUTCMonth() + 1, 0)).getUTCDate();
+  expected.setUTCDate(Math.min(dayOfMonth, lastDay));
+  return Math.abs(expiry.getTime() - expected.getTime()) <= 3 * 24 * 60 * 60 * 1000;
+}
+
+async function flagGooglePlayOrderReview(
+  env: Env, order: WorkerBillingOrder, reason: string, tokenHash: string, source: 'play_verification' | 'play_rtdn',
+): Promise<Record<string, unknown>> {
+  const eventKey = await sha256(JSON.stringify(['google-play-review', order.id, tokenHash, reason, source]));
+  const result = await supabaseRest(env, '/rpc/flag_google_play_order_review', {
+    method: 'POST', body: JSON.stringify({
+      p_order_id: order.id, p_provider_status: reason, p_event_key: eventKey, p_source: source,
+    }),
+  });
+  if (!result.ok) throw new HttpError(503, 'Pembelian perlu ditinjau; status belum dapat disimpan.');
+  return await result.json() as Record<string, unknown>;
+}
+
+interface GooglePlayApplyResult {
+  status: string;
+  entitlementGranted: boolean;
+  licenseExpiresAt?: string | null;
+  reviewRequired?: boolean;
+}
+
+async function applyVerifiedGooglePlayPurchase(
+  env: Env,
+  order: WorkerBillingOrder,
+  purchaseToken: string,
+  tokenHash: string,
+  subscription: NonNullable<Awaited<ReturnType<typeof getGooglePlaySubscription>>>,
+  source: 'play_verification' | 'play_rtdn',
+  forceRevoked = false,
+): Promise<GooglePlayApplyResult> {
+  const expectedAccountId = order.googlePlayAccountId;
+  if (!expectedAccountId || !googlePlayValidation.accountIdPattern.test(expectedAccountId)
+    || subscription.obfuscatedExternalAccountId !== expectedAccountId) {
+    await flagGooglePlayOrderReview(env, order, 'ACCOUNT_MISMATCH', tokenHash, source);
+    return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
+  }
+  const matchingItems = subscription.lineItems.filter((item) =>
+    item.productId === order.googlePlayProductId && item.basePlanId === order.googlePlayBasePlanId);
+  if (matchingItems.length !== 1) {
+    const hasProduct = subscription.lineItems.some((item) => item.productId === order.googlePlayProductId);
+    await flagGooglePlayOrderReview(env, order, hasProduct ? 'BASE_PLAN_MISMATCH' : 'PRODUCT_MISMATCH', tokenHash, source);
+    return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
+  }
+  const lineItem = matchingItems[0];
+  if (lineItem.offerId !== null) {
+    await flagGooglePlayOrderReview(env, order, 'OFFER_NOT_SUPPORTED', tokenHash, source);
+    return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
+  }
+  if (!lineItem.prepaid || lineItem.autoRenewing) {
+    await flagGooglePlayOrderReview(env, order, 'NOT_PREPAID', tokenHash, source);
+    return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
+  }
+  const expiryTime = lineItem.expiryTime;
+  const expiryEpoch = Date.parse(expiryTime);
+  const startTime = subscription.startTime;
+  const startEpoch = startTime ? Date.parse(startTime) : Number.NaN;
+  const now = Date.now();
+  const active = subscription.subscriptionState === 'SUBSCRIPTION_STATE_ACTIVE';
+  if (active && (!startTime || !Number.isFinite(startEpoch) || !googlePlayPeriodMatches(startTime, expiryTime, order.durationMonths || 0)
+    || (order.createdAt && startEpoch < Date.parse(order.createdAt) - 5 * 60 * 1000)
+    || startEpoch > now + 5 * 60 * 1000)) {
+    await flagGooglePlayOrderReview(env, order, 'EXPIRY_MISMATCH', tokenHash, source);
+    return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
+  }
+  if (active && expiryEpoch <= now) {
+    // Google remains authoritative about the purchase token; an elapsed expiry never grants access.
+  }
+  let orderStatus: 'active' | 'pending' | 'failed' | 'expired' | 'revoked' | 'review_required';
+  let providerStatus = subscription.subscriptionState;
+  if (forceRevoked) {
+    orderStatus = 'revoked';
+    providerStatus = 'SUBSCRIPTION_REVOKED_BY_RTDN';
+  } else if (active) {
+    orderStatus = expiryEpoch > now ? 'active' : 'expired';
+  } else if (subscription.subscriptionState === 'SUBSCRIPTION_STATE_PENDING') {
+    orderStatus = 'pending';
+  } else if (subscription.subscriptionState === 'SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED') {
+    orderStatus = 'failed';
+  } else if (subscription.subscriptionState === 'SUBSCRIPTION_STATE_EXPIRED') {
+    orderStatus = 'expired';
+  } else {
+    orderStatus = 'review_required';
+  }
+  const transactionId = lineItem.latestOrderId || subscription.latestOrderId;
+  const eventKey = await sha256(JSON.stringify([
+    'google-play', order.id, tokenHash, subscription.subscriptionState, orderStatus,
+    lineItem.productId, lineItem.basePlanId, expiryTime, startTime || '', transactionId || '',
+    subscription.acknowledgementState, source,
+  ]));
+  const applied = await supabaseRest(env, '/rpc/apply_google_play_status', {
+    method: 'POST', body: JSON.stringify({
+      p_order_id: order.id,
+      p_google_play_account_id: expectedAccountId,
+      p_purchase_token_hash: tokenHash,
+      p_product_id: lineItem.productId,
+      p_base_plan_id: lineItem.basePlanId,
+      p_order_status: orderStatus,
+      p_provider_status: providerStatus,
+      p_expiry_time: Number.isFinite(expiryEpoch) ? new Date(expiryEpoch).toISOString() : null,
+      p_start_time: Number.isFinite(startEpoch) ? new Date(startEpoch).toISOString() : null,
+      p_transaction_id: transactionId,
+      p_acknowledgement_state: subscription.acknowledgementState,
+      p_event_key: eventKey,
+      p_source: source,
+    }),
+  });
+  if (!applied.ok) throw new HttpError(503, 'Status Google Play belum dapat dicatat. Verifikasi dapat dicoba kembali.');
+  const result = await applied.json() as GooglePlayApplyResult;
+  if (orderStatus === 'active' && result.entitlementGranted === true
+    && subscription.acknowledgementState === 'ACKNOWLEDGEMENT_STATE_PENDING') {
+    try { await acknowledgeGooglePlaySubscription(env, lineItem.productId, purchaseToken); }
+    catch { throw new HttpError(503, 'Lisensi sudah diverifikasi; konfirmasi Google Play belum selesai. Periksa status kembali untuk mencoba ulang.'); }
+  }
+  return result;
+}
+
+async function loadGooglePlayOrderByAccountId(env: Env, accountId: string): Promise<WorkerBillingOrder | null> {
+  if (!googlePlayValidation.accountIdPattern.test(accountId)) return null;
+  const lookup = await supabaseRest(env, `/billing_orders?provider=eq.google_play&google_play_account_id=eq.${accountId}&select=id&limit=1`);
+  if (!lookup.ok) throw new HttpError(503, 'Pesanan Google Play belum dapat dicocokkan.');
+  const rows = await lookup.json() as Array<{ id: string }>;
+  if (!rows[0] || !UUID.test(rows[0].id)) return null;
+  return await loadWorkerBillingOrder(env, rows[0].id);
+}
+
+async function postGooglePlayVerify(request: Request, env: Env): Promise<Response> {
+  const user = await requireUser(request, env);
+  if (!env.RATE_LIMIT) throw new HttpError(503, 'Verifikasi pembelian belum dapat digunakan.');
+  const limited = await checkRateLimit(env, `payment:google-play:verify:${user.id}`, 30, 60);
+  if (!limited.allowed) throw new HttpError(429, 'Verifikasi terlalu sering. Coba kembali sebentar lagi.');
+  if (!googlePlayIntegrationConfigured(env)) throw new HttpError(503, 'Verifikasi Google Play belum dikonfigurasi.');
+  if (!request.headers.get('Content-Type')?.toLowerCase().includes('application/json')) throw new HttpError(415, 'Format permintaan verifikasi tidak valid.');
+  let raw: string;
+  try { raw = await readBoundedRequestText(request, 8192); } catch { throw new HttpError(413, 'Permintaan verifikasi terlalu besar.'); }
+  let input: unknown;
+  try { input = JSON.parse(raw); } catch { throw new HttpError(400, 'Permintaan verifikasi tidak valid.'); }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, 'Permintaan verifikasi tidak valid.');
+  const body = input as Record<string, unknown>;
+  const orderId = body.orderId;
+  const purchaseToken = body.purchaseToken;
+  if ((orderId !== undefined && (typeof orderId !== 'string' || !UUID.test(orderId)))
+    || typeof purchaseToken !== 'string' || !googlePlayValidation.purchaseTokenPattern.test(purchaseToken)) {
+    throw new HttpError(400, 'Pesanan atau token Google Play tidak valid.');
+  }
+  const tokenHash = await sha256(purchaseToken);
+  let order: WorkerBillingOrder | null = null;
+  if (typeof orderId === 'string') {
+    order = await loadWorkerBillingOrder(env, orderId);
+    if (!order || order.ownerId !== user.id || order.provider !== 'google_play') throw new HttpError(404, 'Pesanan Google Play tidak ditemukan.');
+  }
+  let subscription;
+  try { subscription = await getGooglePlaySubscription(env, purchaseToken); }
+  catch { throw new HttpError(503, 'Transaksi belum dapat diverifikasi oleh Google Play. Coba kembali.'); }
+  if (!subscription) throw new HttpError(404, 'Google Play tidak menemukan transaksi ini.');
+  if (!order) {
+    const accountId = subscription.obfuscatedExternalAccountId;
+    if (!accountId || !googlePlayValidation.accountIdPattern.test(accountId)) throw new HttpError(404, 'Transaksi tidak terhubung dengan pesanan BukuTamu.');
+    order = await loadGooglePlayOrderByAccountId(env, accountId);
+    if (!order || order.ownerId !== user.id || order.provider !== 'google_play') throw new HttpError(404, 'Pesanan Google Play tidak ditemukan.');
+  }
+  const result = await applyVerifiedGooglePlayPurchase(env, order, purchaseToken, tokenHash, subscription, 'play_verification');
+  if (result.reviewRequired) throw new HttpError(409, 'Detail pembelian tidak cocok dengan pesanan. Status ditahan untuk pemeriksaan dan kuota belum diaktifkan.');
+  const ownOrder = await supabaseAsUser(env, user.token, '/rest/v1/rpc/get_my_billing_order', {
+    method: 'POST', body: JSON.stringify({ p_order_id: order.id }),
+  });
+  if (!ownOrder.ok) throw new HttpError(503, 'Status pesanan belum dapat dimuat.');
+  return respond(request, env, 200, { order: await ownOrder.json(), entitlementGranted: result.entitlementGranted === true });
+}
+
+async function postGooglePlayRtdn(request: Request, env: Env): Promise<Response> {
+  if (!env.RATE_LIMIT) throw new HttpError(503, 'Penerimaan notifikasi Google Play belum tersedia.');
+  const limited = await checkRateLimit(env, `payment:google-play:rtdn:${request.headers.get('CF-Connecting-IP') || 'unknown'}`, 120, 60);
+  if (!limited.allowed) throw new HttpError(429, 'Terlalu banyak notifikasi Google Play.');
+  if (!googlePlayIntegrationConfigured(env)) throw new HttpError(503, 'Verifikasi Google Play dan Pub/Sub RTDN belum dikonfigurasi.');
+  if (!await verifyGooglePlayRtdnAuthorization(env, request.headers.get('Authorization'))) throw new HttpError(401, 'Notifikasi Pub/Sub tidak diizinkan.');
+  let raw: string;
+  try { raw = await readBoundedRequestText(request, 16_384); } catch { throw new HttpError(413, 'Notifikasi terlalu besar.'); }
+  const notification = parseGooglePlayRtdn(raw);
+  if (!notification) throw new HttpError(400, 'Notifikasi Google Play tidak valid.');
+  if (notification.packageName !== googlePlayValidation.packageName) return respond(request, env, 200, { ok: true, ignored: true });
+  if (notification.testNotification) return respond(request, env, 200, { ok: true, testNotification: true });
+  if (!notification.purchaseToken || !notification.subscriptionId || notification.notificationType === null) {
+    return respond(request, env, 200, { ok: true, ignored: true });
+  }
+  let subscription;
+  try { subscription = await getGooglePlaySubscription(env, notification.purchaseToken); }
+  catch { throw new HttpError(503, 'Status pembelian belum dapat dimuat dari Google Play; Pub/Sub dapat mencoba ulang.'); }
+  if (!subscription) return respond(request, env, 200, { ok: true, ignored: true });
+  const accountId = subscription.obfuscatedExternalAccountId;
+  if (!accountId || !googlePlayValidation.accountIdPattern.test(accountId)) return respond(request, env, 200, { ok: true, ignored: true });
+  const order = await loadGooglePlayOrderByAccountId(env, accountId);
+  if (!order || order.provider !== 'google_play' || order.googlePlayAccountId !== accountId) return respond(request, env, 200, { ok: true, ignored: true });
+  const tokenHash = await sha256(notification.purchaseToken);
+  if (order.googlePlayProductId !== notification.subscriptionId) {
+    await flagGooglePlayOrderReview(env, order, 'RTDN_PRODUCT_MISMATCH', tokenHash, 'play_rtdn');
+    return respond(request, env, 200, { ok: true, reviewRequired: true, entitlementGranted: false });
+  }
+  const result = await applyVerifiedGooglePlayPurchase(
+    env, order, notification.purchaseToken, tokenHash, subscription, 'play_rtdn', notification.notificationType === 12,
+  );
+  return respond(request, env, 200, {
+    ok: true, status: result.status, reviewRequired: result.reviewRequired === true,
+    entitlementGranted: result.entitlementGranted === true,
+  });
 }
 
 async function postMidtransWebhook(request: Request, env: Env): Promise<Response> {
@@ -1140,8 +1441,11 @@ export default {
       if (url.pathname === '/api/errors' && request.method === 'POST') return await postErrorReport(request, env, ctx);
       if (url.pathname === '/api/webhooks/trakteer' && request.method === 'POST') return await postTrakteerWebhook(request, env);
       if (url.pathname === '/api/webhooks/midtrans' && request.method === 'POST') return await postMidtransWebhook(request, env);
+      if (url.pathname === '/api/webhooks/google-play' && request.method === 'POST') return await postGooglePlayRtdn(request, env);
       if (url.pathname === '/api/payments/catalog' && request.method === 'GET') return await getPaymentCatalog(request, env);
       if (url.pathname === '/api/payments/midtrans/checkout' && request.method === 'POST') return await postMidtransCheckout(request, env);
+      if (url.pathname === '/api/payments/google-play/checkout' && request.method === 'POST') return await postGooglePlayCheckout(request, env);
+      if (url.pathname === '/api/payments/google-play/verify' && request.method === 'POST') return await postGooglePlayVerify(request, env);
       const paymentOrderMatch = url.pathname.match(/^\/api\/payments\/orders\/([0-9a-f-]+)$/i);
       if (paymentOrderMatch && request.method === 'GET') return await getUserBillingOrder(request, env, paymentOrderMatch[1]);
       if (url.pathname === '/api/platform/health' && request.method === 'GET') return await getPlatformHealth(request, env);

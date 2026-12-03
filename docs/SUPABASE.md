@@ -82,6 +82,7 @@ Column privilege mencegah pengguna authenticated memperbarui `is_platform_admin`
 - Gunakan provider email produksi; batas default bukan untuk skala publik.
 - Uji registrasi, login, logout, refresh token, reset password, dan undangan staff dengan dua akun berbeda.
 - `accept_pending_invitations` menghubungkan undangan berdasarkan email sesi yang sudah login; pengguna tidak dapat memilih email orang lain melalui parameter RPC.
+- Login Google Android menggunakan Supabase Auth OAuth melalui browser sistem, PKCE, dan callback `id.bukutamu.app://auth/callback` yang sudah ditambahkan ke Redirect URLs project. Read-back 1 Desember 2026 mengonfirmasi Google provider enabled dan kolom client ID/secret terisi; ini belum membuktikan Authorized redirect URI Google Cloud atau login end-to-end. Verifikasi client Web dan uji perangkat mengikuti [`ANDROID_GOOGLE_LOGIN.md`](ANDROID_GOOGLE_LOGIN.md). Jangan menaruh client secret di APK atau frontend.
 
 ## 6. RLS yang harus diuji
 
@@ -143,9 +144,9 @@ Migrasi `0009` sudah terdaftar di production dan lulus pgTAP CI, tetapi runtime 
 
 `get_my_entitlement` menghitung entitlement dan lisensi tamu dari server. Kuota tamu Free adalah 50 attendee lintas semua acara; jumlah acara per paket tidak ditetapkan. Migrasi lokal `202612020013_remove_unapproved_free_event_limit.sql` mengubah resolver agar hanya override Super Admin yang eksplisit membatasi jumlah acara. `create_owned_event` tetap memakai advisory lock, direct insert pada `events` tetap dicabut dari `authenticated`, dan data acara lama tidak dihapus. Migrasi koreksi belum diterapkan ke database.
 
-Migrasi juga menambahkan konfigurasi provider non-secret dan receipt webhook dengan RLS admin. Secret-shaped config ditolak; Xendit, Midtrans, dan Play Billing tidak dapat diaktifkan sebelum checkout server diimplementasikan. Trakteer tetap memerlukan secret Worker dan bukti pembayaran yang diverifikasi.
+Migrasi juga menambahkan konfigurasi provider non-secret dan receipt webhook dengan RLS admin. Secret-shaped config ditolak. Midtrans checkout/status worker dan Google Play prepaid order/verification/RTDN sudah ditambahkan pada migration lokal `202612020012`–`202612020015`; RPC browser menolak enablement dan provider tetap disabled sampai readiness server lulus. Xendit masih belum diimplementasikan. Trakteer tetap memerlukan secret Worker dan bukti pembayaran yang diverifikasi.
 
-Migrasi `0010` dan tesnya lulus pada CI database sekali pakai di PR #21 [`46914995813`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46914995813); hasil CI bukan bukti schema production. Tidak ada migrasi production yang dijalankan dalam pekerjaan ini. Koreksi batas acara `202612020013` masih lokal dan harus ditinjau sebelum penerapan. Status kuota pada akun/database production tidak diverifikasi melalui perubahan ini.
+Migrasi `0010` dan tesnya lulus pada CI database sekali pakai di PR #21 [`46914995813`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46914995813); hasil CI bukan bukti schema production. Migration `202612020013`–`202612020015` dan test Google Play baru tetap lokal, belum diterapkan atau diuji pada database Supabase production/disposable. Tidak ada migration production yang dijalankan dalam pekerjaan ini. Koreksi batas acara `202612020013` masih lokal dan harus ditinjau sebelum penerapan. Status kuota pada akun/database production tidak diverifikasi melalui perubahan ini.
 
 ## 13. Satu tema Free universal `202612020014`
 

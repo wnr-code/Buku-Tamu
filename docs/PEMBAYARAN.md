@@ -2,10 +2,10 @@
 
 ## Status implementasi
 
-Pekerjaan ini berada di branch Arena dan belum di-deploy. Migrasi `202612020012_midtrans_guest_quota_checkout.sql`, tes SQL `008_midtrans_guest_quota_checkout.sql`, koreksi batas acara `202612020013_remove_unapproved_free_event_limit.sql`, dan kebijakan tema tunggal `202612020014_single_universal_free_theme_modern_green.sql` adalah **file lokal saja**; tidak ada migrasi remote, konfigurasi production, atau transaksi live yang dijalankan.
+Pekerjaan ini berada di branch Arena dan belum di-deploy. Migrasi `202612020012_midtrans_guest_quota_checkout.sql` sampai `202612020015_google_play_prepaid_billing.sql`, tes SQL `008_midtrans_guest_quota_checkout.sql` dan `009_google_play_prepaid_billing.sql`, koreksi batas acara `202612020013_remove_unapproved_free_event_limit.sql`, serta kebijakan tema tunggal `202612020014_single_universal_free_theme_modern_green.sql` adalah **file lokal saja**. Tidak ada migrasi remote, konfigurasi production, aktivasi provider, atau transaksi live yang dilakukan.
 
 - Web/PWA: backend Midtrans Snap checkout, rekonsiliasi status, webhook handler, katalog, dan panel paket sudah dibuat. Rumus tanda tangan telah dicocokkan dengan dokumentasi resmi Midtrans terkini: verifikasi memakai **Signature Secret Key**, sementara Server Key mengotorisasi API server. Runtime tetap **fail-closed** sampai secret Worker, environment sandbox/production, dan acknowledgement `MIDTRANS_SIGNATURE_CONFIG_VERIFIED=verified` siap. Super Admin hanya dapat mengaktifkan provider ketika readiness Worker lulus. URL notifikasi publik dan pengujian sandbox adalah prasyarat operasional sebelum production, tetapi tidak dapat diverifikasi otomatis oleh Worker. Belum ada secret production, checkout aktif, atau transaksi live.
-- Android Google Play: katalog harga, kuota, product ID, dan base-plan ID final telah dicatat di migrasi lokal. Produk masih harus dibuat/diaktifkan di Play Console setelah app bundle pertama diunggah ke app. Plugin billing dan verifikasi purchase server belum dipasang. Android checkout tetap nonaktif; Midtrans checkout hanya ditawarkan pada Web/PWA dan disembunyikan di app native. Alternative billing tetap nonaktif.
+- Android Google Play: plugin `@capgo/native-purchases@7.19.3` telah dipasang dan disinkronkan ke Gradle Android, izin Billing ditambahkan, checkout native, verifikasi token Developer API, server acknowledgement, pemulihan pembelian, entitlement kuota, dan RTDN Pub/Sub terautentikasi telah diimplementasikan. Hook `postinstall` mem-patch pemanggilan Android `Log` upstream agar purchase/offer token dan objek transaksi tidak tercetak; test regresi memeriksa source plugin terpasang. Migration dan tes SQL baru masih lokal; belum ada service-account production, pengujian end-to-end di Play, atau deployment. Provider tetap nonaktif secara default dan readiness memerlukan flag operator `GOOGLE_PLAY_CONFIG_VERIFIED=verified`; Play Console/base plan tetap dikelola operator. Export Play Console terbaru yang diberikan pengguna menunjukkan keenam base plan berstatus `active` dan `prepaid`, dengan durasi/harga yang cocok dengan katalog final serta tanpa `offerId`. Ini membuktikan data export yang diberikan, bukan transaksi internal-test, akses Developer API/RTDN, atau readiness production. Alternative billing tetap nonaktif.
 - Server selalu menjadi sumber harga, status pembayaran, lisensi, dan kuota. Redirect/callback browser, token di klien, atau status `pending` tidak memberi lisensi.
 - Tidak ada akses ke `wnr-code/donation-blog`, hubungan antar-repository, atau dependency dari repo tersebut.
 
@@ -23,7 +23,7 @@ Katalog server disimpan di `billing_products`; checkout tidak menerima harga/lim
 | Pro | 3.000 | Rp149.000 | 3 bulan |
 | Unlimited | Tanpa batas | Rp500.000 | 6 bulan |
 
-Pemetaan ID Google Play final sudah disimpan di migrasi lokal. ID belum diregistrasikan di Play Console dan tetap tidak membuat checkout Android aktif:
+Pemetaan ID Google Play final disimpan di migrasi lokal. Export Play Console terbaru yang diberikan pengguna menunjukkan keenam base plan `active`/`prepaid`, seluruh durasi dan harga sesuai katalog, serta kolom offer ID kosong. Mapping database ini tetap tidak membuktikan transaksi internal-test atau mengaktifkan checkout Android:
 
 | Paket | Product ID | Base Plan ID |
 | --- | --- | --- |
@@ -78,7 +78,29 @@ Tombol admin meminta Worker memeriksa user sebagai Super Admin aktif dan readine
 
 Panduan workstation untuk app bundle pertama: [`docs/ANDROID_PLAY_RELEASE.md`](ANDROID_PLAY_RELEASE.md).
 
-Product ID/base-plan ID final tercantum pada tabel katalog, tetapi belum dibuat atau diaktifkan di Play Console. Pembuatan produk menunggu app bundle pertama diunggah untuk `id.bukutamu.app`; setelah upload, buat produk/base plan persis sesuai tabel di atas. Tidak ada plugin billing, validasi purchase token melalui Google Play Developer API, acknowledgement, RTDN, refund, atau restore flow yang diaktifkan. Android tidak dapat memulai Midtrans checkout dan Google Play checkout tetap fail-closed sampai integrasi billing serta verifikasi server selesai. Jangan mengirim service-account private key ke chat; bila integrasi backend siap, credential disimpan hanya sebagai Cloudflare Worker Secret. Alternative billing tetap dimatikan.
+Worker endpoints:
+
+- `POST /api/payments/google-play/checkout` — membuat order idempotent melalui RPC dengan product ID/base plan, harga, durasi, dan kuota dari katalog database. Server memberi obfuscated account ID acak khusus order; klien tidak dapat mengirim nominal atau entitlement.
+- `POST /api/payments/google-play/verify` — menerima purchase token, lalu mengambil status terkini lewat Google Play Developer API `purchases.subscriptionsv2.get`. Order dapat dipulihkan dengan token saja; server mencocokkan account ID, pemilik akun, product ID, base plan, prepaid flag, status, waktu pembelian, dan masa berlaku dengan snapshot order.
+- `POST /api/webhooks/google-play` — menerima Pub/Sub RTDN hanya setelah memverifikasi OIDC/JWT Google (signature JWKS, issuer, audience, email service account terverifikasi, dan masa berlaku), lalu membaca ulang status subscription melalui Developer API. Notifikasi revoke mencabut lisensi; payload RTDN sendiri tidak dianggap bukti entitlement.
+
+Aplikasi Android hanya menampilkan paket jika Play Store mengembalikan product/base plan yang tepat, tanpa promo offer yang bridge ini tidak dapat pilih eksplisit, serta harga IDR sama dengan katalog. Developer API response juga diperiksa server-side untuk memastikan `offerId` kosong; purchase promo/offer yang tidak didukung ditahan untuk review, bukan diberi entitlement. Di perangkat, purchase token hanya menjadi input verifikasi; server tidak mempercayai status pembelian, product mapping, nominal, atau kuota dari klien. Purchase yang lolos API Google disimpan sebagai hash token, entitlement diproses atomik dari snapshot order, dan acknowledgement server baru dipanggil setelah commit database berhasil. Jika acknowledgement gagal, verifikasi dapat dicoba kembali. Pemulihan memakai riwayat Play sebagai kandidat token, lalu server tetap memverifikasi dan mencocokkan order serta user sebelum lisensi diberikan. Alternative billing tetap nonaktif.
+
+Migration `202612020015_google_play_prepaid_billing.sql` menambahkan snapshot order, idempotency/token-dedup, RPC service-role, pencatatan entitlement, dan perlindungan dari mismatch atau reaktivasi order revoked. Migration dan tes SQL `009_google_play_prepaid_billing.sql` belum diterapkan/dijalankan pada database Supabase remote. Provider disemai nonaktif; tidak ada perubahan status provider otomatis.
+
+### Konfigurasi dan gerbang readiness
+
+Jangan mengaktifkan provider sebelum migration diterapkan dan diuji, app `id.bukutamu.app` memiliki produk/base plan yang aktif dan harga benar di Play Console, service account dapat mengakses Google Play Developer API, Pub/Sub RTDN authenticated push berhasil diuji, serta pembelian internal-test berhasil diverifikasi end-to-end. Produk/base plan dan publikasi track Play Console menjadi tanggung jawab operator; integrasi tidak mengaktifkannya.
+
+Simpan hanya di Cloudflare Worker:
+
+- Secret `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` — JSON service account, dengan akses publisher yang diperlukan.
+- Variable `GOOGLE_PLAY_PACKAGE_NAME=id.bukutamu.app`.
+- Variable `GOOGLE_PLAY_RTDN_AUDIENCE=https://<host-publik-worker>/api/webhooks/google-play` — gunakan URL HTTPS persis yang disetel sebagai Pub/Sub push OIDC audience; tanpa query/fragment.
+- Variable `GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL=<email-service-account-push>` — harus sama dengan email pada OIDC token Pub/Sub.
+- Variable `GOOGLE_PLAY_CONFIG_VERIFIED=verified` — pengakuan eksplisit operator setelah migration, API, RTDN, keenam product/base plan aktif, dan harga Play diuji. Tanpa nilai persis ini, checkout baru dan tombol enable di panel Super Admin tetap tertutup.
+
+Service-account key tidak boleh dimasukkan ke APK, Vite env, database, Git, log, atau chat. Menghapus pengakuan readiness menghentikan checkout baru, tetapi tidak mematikan API verifikasi order lama atau RTDN yang masih memakai credential dan konfigurasi push valid—pemulihan/revoke tetap dapat diproses. Jika credential/audience/email RTDN ikut dihapus, verifikasi dan RTDN memang berhenti sampai konfigurasi diperbaiki. Tombol enable hanya meminta RPC Worker service-role setelah gerbang konfigurasi lulus; provider tetap disabled secara default. Produk unavailable di Play Store tetap tidak bisa dibeli walaupun mapping database benar.
 
 ### Menyiapkan app bundle untuk Play Console
 
@@ -89,8 +111,8 @@ Product ID/base-plan ID final tercantum pada tabel katalog, tetapi belum dibuat 
 
 ## Pengujian dan aktivasi yang masih tertunda
 
-Validasi kode terbaru: `npm test` (151 tes/27 berkas), `npm run worker:check`, `npm run lint`, `npm run build`, dan `git diff --check` lulus; `npm audit` 0 vulnerability setelah pembaruan Vitest dan override transitive yang kompatibel. Build masih memberi peringatan bundle utama lebih dari 500 kB. Build AAB native belum tervalidasi karena JDK, Android SDK, dan upload keystore tidak ada pada sandbox.
+Validasi kode lokal terbaru: `npm test` (181 tes/31 berkas), `npm run worker:check`, `npm run lint`, `npm run android:sync` (production web build + Capacitor sync), asset parity Android (59/59 byte-for-byte), dan `git diff --check` lulus. Build web memberi peringatan nonfatal karena bundle utama lebih dari 500 kB. Capacitor mengenali plugin SQLite, App, Browser, dan `@capgo/native-purchases@7.19.3`. APK/AAB native dan login Google nyata belum dibangun/diuji karena JDK/Android SDK/keystore tidak tersedia dan Google Web OAuth client/provider Supabase belum dikonfigurasi.
 
-Migrasi-migrasi sampai `202612020012` dan pgTAP tests 007/008 juga dijalankan dalam PGlite lokal dengan schema Auth/Storage tiruan dan shim assertion TAP: migrasi berhasil diparse/dijalankan, test 007 lulus 32/32 dan test 008 lulus 49/49. Ini hanya simulasi kompatibilitas, **bukan** eksekusi Supabase PostgreSQL/pgTAP sebenarnya; Supabase CLI, Docker, `psql`, dan `pg_prove` tidak tersedia. Migrasi `202612020011` dan `202612020012` tetap lokal saja dan belum diterapkan ke database.
+Sebelumnya migration sampai `202612020012` dan pgTAP tests 007/008 pernah dijalankan dalam PGlite lokal dengan schema Auth/Storage tiruan dan shim assertion TAP. Itu hanya simulasi, **bukan** eksekusi Supabase PostgreSQL/pgTAP sebenarnya. Migration baru `202612020015` dan test baru `009_google_play_prepaid_billing.sql` belum dijalankan; Supabase CLI, Docker, `psql`, dan `pg_prove` tidak tersedia pada sandbox ini. Tidak ada migration remote yang diterapkan.
 
-Sebelum enable/deploy: jalankan migrasi dan test di database disposable Supabase/Postgres sebenarnya; periksa ulang RLS, RPC, dan permission; pasang secret sandbox dan jalankan end-to-end Midtrans termasuk pending/settlement, replay, amount mismatch, refund, expire, challenge, rotasi secret, dan retry; baru pertimbangkan konfigurasi production. ID produk/base-plan Google Play sudah final, tetapi produk Play Console belum dibuat (menunggu upload app bundle pertama), dan verifikasi purchase server belum tersedia. Tidak ada production migration, deployment, checkout aktif, atau transaksi live yang dilakukan.
+Sebelum enable/deploy: jalankan seluruh migration dan pgTAP tests di database disposable Supabase/Postgres sebenarnya; tinjau RLS/RPC/grants dan hasil constraint; pastikan keenam product/base plan aktif dengan harga tepat di Play Console; siapkan service account serta Pub/Sub OIDC dan uji RTDN; uji checkout, mismatch, retry/acknowledgement, pemulihan, expiry, dan revoke dengan license tester/internal track. Jangan menyalakan provider production sebelum semua pemeriksaan tersebut lulus. Tidak ada deployment, aktivasi provider, checkout, atau transaksi live yang dilakukan.

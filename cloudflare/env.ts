@@ -19,6 +19,12 @@ export interface Env {
   MIDTRANS_SIGNATURE_CONFIG_VERIFIED?: string;
   GOOGLE_PLAY_PACKAGE_NAME?: string;
   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON?: string;
+  /** Exact HTTPS URL used as the Pub/Sub push OIDC audience. */
+  GOOGLE_PLAY_RTDN_AUDIENCE?: string;
+  /** Email of the service account configured for authenticated Pub/Sub push. */
+  GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL?: string;
+  /** Operator acknowledgement set only after Developer API, RTDN, and active Play base plans are tested. */
+  GOOGLE_PLAY_CONFIG_VERIFIED?: string;
   RATE_LIMIT: KVNamespace;
   APP_CONFIG: KVNamespace;
   BukuTamu: R2Bucket;

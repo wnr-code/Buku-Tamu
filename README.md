@@ -44,7 +44,7 @@ Form pengunjung menampilkan satu kolom, petunjuk dan contoh pada setiap pertanya
 - **Supabase PostgreSQL/Auth/RLS** — sumber kebenaran online; migrasi tersedia di `supabase/migrations`.
 - **Cloudflare Worker + KV + R2** — sinkronisasi, public API, rate limit/config, media pada bucket `cloud/bukutamu/`, diagnostik/error issue opsional, dan lifecycle purge; tanpa service-role/GitHub key di frontend.
 - **Tema & entitlement backend** — 15 tema presentasi: satu Free universal Modern Green dan 14 Premium; Free/Pro/Premium, grant admin, feature flags, fallback offline. Kuota tamu Free 50 attendee berlaku lintas acara; jumlah acara paket tidak dibatasi kecuali ada override admin eksplisit.
-- **Konfigurasi pembayaran fail-closed** — panel Super Admin dan webhook Trakteer terverifikasi/deduplikasi tanpa menyimpan PII; belum ada checkout atau grant otomatis. Xendit/Midtrans/Play Billing belum dapat diaktifkan. Lihat [panduan pembayaran](docs/PEMBAYARAN.md).
+- **Pembayaran fail-closed** — katalog order server-owned, checkout/status Midtrans, dan Google Play prepaid termasuk Developer API verification, acknowledgement, restore, serta RTDN OIDC sudah diimplementasikan pada branch. Semua provider checkout tetap nonaktif sampai migration, kredensial, readiness operator, dan uji provider siap; tidak ada klaim payment/Play production. Xendit tetap belum diimplementasikan. Lihat [panduan pembayaran](docs/PEMBAYARAN.md).
 - **Capacitor Android** — satu `applicationId`: `id.bukutamu.app`.
 - **Vitest + fake-indexeddb** — unit test validasi, statistik, CSV, dan outbox.
 

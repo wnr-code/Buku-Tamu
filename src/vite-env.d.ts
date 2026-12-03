@@ -8,6 +8,8 @@ interface ImportMetaEnv {
   /** Use "production" for real-data builds or "demo" for an intentional local preview. */
   readonly VITE_APP_MODE?: 'demo' | 'production';
   readonly VITE_DEV_API_ORIGIN?: string;
+  /** Enable only after the Supabase Google provider and Android redirect are configured. */
+  readonly VITE_GOOGLE_ANDROID_LOGIN_ENABLED?: 'true' | 'false';
 }
 
 interface ImportMeta {

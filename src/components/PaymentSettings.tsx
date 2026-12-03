@@ -10,6 +10,7 @@ interface Provider {
   public_config: { profileUrl?: string; note?: string };
   updated_at: string;
   serverConfigured: boolean;
+  verificationAvailable: boolean;
   checkoutImplemented: boolean;
   operational: boolean;
 }
@@ -33,9 +34,14 @@ const metadata: Record<ProviderId, { name: string; description: string; docs: Ar
     docs: [{ label: 'Panduan integrasi Snap', url: 'https://docs.midtrans.com/docs/snap-snap-integration-guide' }, { label: 'Access Keys resmi', url: 'https://docs.midtrans.com/docs/access-keys' }],
   },
   google_play: {
-    name: 'Google Pay / Google Play', description: 'Untuk fitur digital di APK, gunakan Google Play Billing sesuai kebijakan. Google Pay menghasilkan token untuk gateway, bukan bukti entitlement.',
-    secrets: 'GOOGLE_PLAY_PACKAGE_NAME, GOOGLE_PLAY_SERVICE_ACCOUNT_JSON',
-    docs: [{ label: 'Google Pay Android', url: 'https://developers.google.com/pay/api/android/overview' }, { label: 'Google Play Billing', url: 'https://developer.android.com/google/play/billing' }],
+    name: 'Google Play Billing', description: 'Pembelian prepaid diverifikasi server melalui Google Play Developer API. Aktivasi juga memerlukan pengakuan readiness operator setelah produk/base plan dan RTDN diuji.',
+    secrets: 'GOOGLE_PLAY_SERVICE_ACCOUNT_JSON',
+    docs: [
+      { label: 'Google Play Billing', url: 'https://developer.android.com/google/play/billing' },
+      { label: 'Subscriptions v2 API', url: 'https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.subscriptionsv2/get' },
+      { label: 'Real-time developer notifications', url: 'https://developer.android.com/google/play/billing/rtdn-reference' },
+      { label: 'Pub/Sub push authentication', url: 'https://cloud.google.com/pubsub/docs/authenticate-push-subscriptions' },
+    ],
   },
 };
 
@@ -85,15 +91,30 @@ export default function PaymentSettings({ isDemo, onSaved }: { isDemo: boolean; 
       const draft = drafts[provider.provider] || { profileUrl: '', note: '' };
       return <article className="payment-provider" key={provider.provider}>
         <header><div><h4>{info.name}</h4><p>{info.description}</p></div><Badge tone={provider.operational ? 'green' : 'neutral'}>{provider.operational ? provider.provider === 'trakteer' ? 'Webhook aktif' : 'Checkout aktif' : provider.enabled ? 'Tidak operasional' : 'Nonaktif'}</Badge></header>
-        <div className="payment-provider__server">{provider.serverConfigured ? <CheckCircle2 size={17} /> : <KeyRound size={17} />}<span>Konfigurasi Worker: <strong>{provider.serverConfigured ? 'lengkap' : 'belum lengkap'}</strong></span></div>
+        <div className="payment-provider__server">
+          {(provider.provider === 'google_play' ? provider.verificationAvailable : provider.serverConfigured)
+            ? <CheckCircle2 size={17} /> : <KeyRound size={17} />}
+          <span>{provider.provider === 'google_play'
+            ? <>Env service-account + RTDN: <strong>{provider.verificationAvailable ? 'terkonfigurasi (akses nyata belum diuji di sini)' : 'belum lengkap'}</strong></>
+            : <>Konfigurasi Worker: <strong>{provider.serverConfigured ? 'lengkap' : 'belum lengkap'}</strong></>}</span>
+        </div>
+        {provider.provider === 'google_play' && <div className="payment-provider__server">
+          {provider.serverConfigured ? <CheckCircle2 size={17} /> : <KeyRound size={17} />}
+          <span>Pengakuan readiness checkout: <strong>{provider.serverConfigured ? 'ada' : 'belum ada — checkout baru tertutup'}</strong></span>
+        </div>}
         {provider.provider === 'trakteer' && <div className="payment-provider__fields">
           <Field label="URL profil Trakteer (opsional)"><Input type="url" value={draft.profileUrl} placeholder="https://trakteer.id/nama-akun" onChange={(event) => setDrafts((current) => ({ ...current, trakteer: { ...draft, profileUrl: event.target.value } }))} /></Field>
           <Field label="Catatan internal tanpa data rahasia"><Input value={draft.note} maxLength={1000} onChange={(event) => setDrafts((current) => ({ ...current, trakteer: { ...draft, note: event.target.value } }))} /></Field>
         </div>}
-        <p className="payment-provider__secrets"><ShieldCheck size={15} />{provider.provider === 'midtrans' ? <>Cloudflare Dashboard → Workers &amp; Pages → <code>buku-tamu</code> → Settings → Variables and Secrets → Add secret:</> : 'Simpan di Cloudflare Worker Secrets:'} <code>{info.secrets}</code></p>
+        <p className="payment-provider__secrets"><ShieldCheck size={15} />{provider.provider === 'midtrans'
+          ? <>Cloudflare Dashboard → Workers &amp; Pages → <code>buku-tamu</code> → Settings → Variables and Secrets → Add secret:</>
+          : provider.provider === 'google_play'
+            ? <>Cloudflare Worker Secret: <code>{info.secrets}</code>. Set these as Worker variables: <code>GOOGLE_PLAY_PACKAGE_NAME, GOOGLE_PLAY_RTDN_AUDIENCE, GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL, GOOGLE_PLAY_CONFIG_VERIFIED</code>.</>
+            : 'Simpan di Cloudflare Worker Secrets:'}{provider.provider !== 'google_play' && <> <code>{info.secrets}</code></>}</p>
         {provider.provider === 'midtrans' && <p className="payment-provider__secrets"><ShieldCheck size={15} />Tambahkan juga Variable <code>MIDTRANS_ENVIRONMENT=sandbox</code>. Isi <code>MIDTRANS_SIGNATURE_CONFIG_VERIFIED=verified</code> hanya setelah konfigurasi Signature Secret Key akun diperiksa.</p>}
+        {provider.provider === 'google_play' && <p className="payment-provider__secrets"><ShieldCheck size={15} />Isi <code>GOOGLE_PLAY_CONFIG_VERIFIED=verified</code> hanya setelah migrasi database diterapkan, akses service account ke Google Play Developer API diuji, RTDN authenticated push berhasil diuji, dan seluruh product/base plan serta harga Play Console sudah aktif dan cocok dengan katalog. Hapus pengakuan ini jika konfigurasi berubah.</p>}
         <div className="payment-provider__links">{info.docs.map((doc) => <a key={doc.url} href={doc.url} target="_blank" rel="noreferrer">{doc.label}<ExternalLink size={13} /></a>)}</div>
-        {provider.provider === 'trakteer' || provider.provider === 'midtrans' ? <Button size="sm" variant={provider.enabled ? 'secondary' : 'primary'} icon={<Save size={15} />} loading={busy === provider.provider} disabled={!provider.enabled && (!provider.serverConfigured || (provider.provider === 'midtrans' && !provider.checkoutImplemented))} onClick={() => void save(provider, !provider.enabled)}>{provider.enabled ? 'Simpan & nonaktifkan' : provider.provider === 'midtrans' ? 'Simpan & aktifkan Snap' : 'Simpan & aktifkan webhook'}</Button> : <Button size="sm" disabled title="Checkout dan verifikasi entitlement belum diimplementasikan">Checkout belum tersedia</Button>}
+        {provider.provider === 'trakteer' || provider.provider === 'midtrans' || provider.provider === 'google_play' ? <Button size="sm" variant={provider.enabled ? 'secondary' : 'primary'} icon={<Save size={15} />} loading={busy === provider.provider} disabled={!provider.enabled && (!provider.serverConfigured || (provider.provider !== 'trakteer' && !provider.checkoutImplemented))} onClick={() => void save(provider, !provider.enabled)}>{provider.enabled ? 'Simpan & nonaktifkan' : provider.provider === 'midtrans' ? 'Simpan & aktifkan Snap' : provider.provider === 'google_play' ? 'Simpan & aktifkan Google Play' : 'Simpan & aktifkan webhook'}</Button> : <Button size="sm" disabled title="Checkout dan verifikasi entitlement belum diimplementasikan">Checkout belum tersedia</Button>}
       </article>;
     })}</div>}
     {!isDemo && !loading && <div className="payment-receipts"><h4>Receipt webhook terbaru</h4><p>Payload mentah, nama pendukung, email, dan isi pesan tidak disimpan. Status ini bukan bukti langganan aktif.</p>{receipts.length ? <div className="table-scroll"><table><thead><tr><th>Waktu</th><th>Provider</th><th>ID transaksi</th><th>Status</th></tr></thead><tbody>{receipts.map((receipt) => <tr key={`${receipt.provider}-${receipt.external_id}`}><td>{new Date(receipt.received_at).toLocaleString('id-ID')}</td><td>{receipt.provider}</td><td><code>{receipt.external_id}</code></td><td>{receipt.status === 'review_required' ? 'Perlu pencocokan order' : receipt.status}</td></tr>)}</tbody></table></div> : <p className="muted">Belum ada receipt yang diterima.</p>}</div>}

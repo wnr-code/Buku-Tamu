@@ -38,7 +38,7 @@ Paket akun yang dapat dikelola Super Admin: **Free, Pro, Premium**. Free adalah 
 - Status langganan efektif: `active` dan `trialing`.
 - `past_due`, `cancelled`, dan periode yang sudah berakhir tidak membuka Premium.
 - `entitlement_grants` menyiapkan pembelian satu kali/manual grant, refund, revocation, periode, dan referensi eksternal.
-- Tidak ada checkout, payment gateway, atau klaim kepatuhan Google Play. Kebijakan pembelian harus ditentukan sebelum pembayaran diimplementasikan.
+- Order prepaid Google Play dan verifikasi server Developer API/RTDN telah diimplementasikan terpisah dari entitlement tema. Migration belum diterapkan, provider tetap disabled, dan kebijakan pembelian/kepatuhan Play belum dinyatakan lulus; tidak ada klaim compliance.
 - Jika langganan kedaluwarsa tetapi grant masih aktif, tanggal grant yang berlaku digunakan; tanggal kedaluwarsa lama tidak menutupi hak aktif lainnya.
 
 Frontend menyimpan entitlement per akun pada IndexedDB. Cache Premium tanpa tanggal akhir tetap kedaluwarsa setelah tujuh hari dan wajib diverifikasi online. Cache dengan `currentPeriodEndsAt` berakhir pada tanggal tersebut. Perubahan tema tidak pernah mengandalkan boolean buatan client tanpa RPC backend.

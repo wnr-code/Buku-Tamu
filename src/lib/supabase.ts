@@ -18,7 +18,7 @@ export const publicApiUrl = runtime.publicApiUrl;
 
 export const supabase = supabaseUrl && supabaseAnonKey
   ? createClient(supabaseUrl, supabaseAnonKey, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storage: rememberMeStorage },
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce', storage: rememberMeStorage },
     })
   : null;
 

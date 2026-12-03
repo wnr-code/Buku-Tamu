@@ -261,6 +261,12 @@
 .auth-demo-notice { display: flex; align-items: flex-start; gap: 9px; border: 1px solid #ede3cb; background: #fbf7ed; color: #ac894b; border-radius: 9px; padding: 11px; margin-top: 19px; }
 .auth-demo-notice strong { display: block; font-size: 12px; color: #88713f; }
 .auth-demo-notice p { font-size: 12px; line-height: 1.55; color: #a29371; margin-top: 3px; }
+.auth-google-actions { margin-top: 20px; }
+.auth-google-button { width: 100%; display: flex; align-items: center; justify-content: center; gap: 11px; color: #33453a; background: #fff; border-color: #dce2dc; }
+.auth-google-button:hover:not(:disabled) { background: #fafcfa; border-color: #b8c9bd; }
+.auth-google-mark { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: #4285f4; font: 800 17px/1 Arial, sans-serif; }
+.auth-divider { display: flex; align-items: center; gap: 12px; margin-top: 16px; color: #98a39b; font-size: 11px; }
+.auth-divider::before, .auth-divider::after { content: ''; height: 1px; flex: 1; background: #e6ebe6; }
 .auth-form { display: flex; flex-direction: column; gap: 15px; margin-top: 23px; }
 .auth-form .field__label { font-size: 12px; }
 .auth-form .input { min-height: 44px; font-size: 12px; }

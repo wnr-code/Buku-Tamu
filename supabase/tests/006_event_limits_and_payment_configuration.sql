@@ -28,8 +28,8 @@ select tests.authenticate_as('quota_admin');
 select lives_ok(format('select public.set_account_entitlement(%L, %L)', tests.get_supabase_uid('quota_free'), 'premium'), 'Admin can activate paid entitlement');
 select lives_ok('select public.set_payment_provider_setting(''xendit'', false, ''{"note":"Disiapkan"}''::jsonb)', 'Admin can save non-secret provider metadata while disabled');
 select throws_ok('select public.set_payment_provider_setting(''xendit'', true, ''{}''::jsonb)', 'P0001', 'PROVIDER_CHECKOUT_NOT_IMPLEMENTED', 'Unimplemented Xendit checkout cannot be enabled');
-select throws_ok('select public.set_payment_provider_setting(''midtrans'', true, ''{}''::jsonb)', 'P0001', 'PROVIDER_CHECKOUT_NOT_IMPLEMENTED', 'Unimplemented Midtrans checkout cannot be enabled');
-select throws_ok('select public.set_payment_provider_setting(''google_play'', true, ''{}''::jsonb)', 'P0001', 'PROVIDER_CHECKOUT_NOT_IMPLEMENTED', 'Unimplemented Play Billing cannot be enabled');
+select throws_ok('select public.set_payment_provider_setting(''midtrans'', true, ''{}''::jsonb)', 'P0001', 'MIDTRANS_REQUIRES_WORKER_READINESS', 'Midtrans cannot bypass the Worker readiness gate');
+select throws_ok('select public.set_payment_provider_setting(''google_play'', true, ''{}''::jsonb)', 'P0001', 'GOOGLE_PLAY_REQUIRES_WORKER_READINESS', 'Play Billing cannot bypass the Worker readiness gate');
 select throws_ok('select public.set_payment_provider_setting(''trakteer'', false, ''{"server_key":"do-not-store"}''::jsonb)', 'P0001', 'INVALID_OR_SECRET_CONFIG_KEY', 'Secret-shaped provider configuration is rejected');
 select lives_ok('select public.set_payment_provider_setting(''trakteer'', true, ''{"profileUrl":"https://trakteer.id/example"}''::jsonb)', 'Trakteer requested state can be saved; Worker still requires its secret');
 

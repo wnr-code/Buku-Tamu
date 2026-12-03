@@ -15,6 +15,12 @@ on:
       - 'public/**'
       - 'config/**'
   workflow_dispatch:
+    inputs:
+      google_android_login_enabled:
+        description: Include Google sign-in in this Android test build
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -24,6 +30,8 @@ jobs:
     name: Build APK and signed AAB
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      VITE_GOOGLE_ANDROID_LOGIN_ENABLED: ${{ inputs.google_android_login_enabled && 'true' || vars.GOOGLE_ANDROID_LOGIN_ENABLED }}
     steps:
       - name: Checkout current branch
         uses: actions/checkout@v7.0.1
