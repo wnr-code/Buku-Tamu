@@ -39,8 +39,6 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 30
-    env:
-      VITE_APP_MODE: production
     steps:
       - name: Check out the requested commit
         uses: actions/checkout@v5
@@ -66,9 +64,13 @@ jobs:
         run: npm run worker:check
 
       - name: Build production assets
+        env:
+          VITE_APP_MODE: production
         run: npm run build
 
       - name: Validate Worker upload without deploying
+        env:
+          VITE_APP_MODE: production
         run: npm run worker:dry-run
 
       - name: Verify Cloudflare authentication
