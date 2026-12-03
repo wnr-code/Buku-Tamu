@@ -407,7 +407,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
         notify('Data lokal sudah diperbarui', 'Mode pratinjau tidak mengirim data ke server.', 'info');
       } else {
-        const result = await syncPending(currentUser.id, pushOutboxItem, isOnline);
+        const result = await syncPending(currentUser.id, pushOutboxItem, isOnline, true);
         if (result.skippedOffline) notify('Anda sedang offline', 'Data tetap aman di perangkat dan akan dikirim saat koneksi pulih.', 'info');
         else if (result.failed) notify('Sebagian data belum terkirim', `${result.synced} berhasil, ${result.failed} perlu dicoba kembali.`, 'error');
         else notify('Sinkronisasi selesai', `${result.synced} perubahan dikonfirmasi server.`);
@@ -432,7 +432,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const currentUser = userRef.current;
     if (!currentUser) throw new Error('Sesi tidak tersedia.');
     assertEventPermission(draft.eventId, 'manageGuests');
-    const entry = await queueGuest(draft, currentUser);
+    const entry = await queueGuest(draft, currentUser, currentUser.id, { reserveQuota: !isDemo, online: navigator.onLine });
     await db.auditLogs.add({
       id: crypto.randomUUID(), ownerId: currentUser.id, eventId: entry.eventId,
       actorId: currentUser.id, actorName: currentUser.name, action: 'guest.created',
@@ -494,7 +494,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const eventCreationBlockedReason = useMemo(() => {
     if (!user) return 'Masuk ke akun untuk membuat buku tamu.';
     if (!canCreateEvents(user, isDemo) || (!isDemo && features.event_creation === false)) return 'Pembuatan acara tidak tersedia untuk akun atau konfigurasi saat ini.';
-    if (eventLimit !== null && ownedEventCount >= eventLimit) return `Batas ${eventLimit} acara paket ${entitlement.planName} telah tercapai. Upgrade paket untuk membuat acara baru; acara lama tetap aman.`;
+    if (eventLimit !== null && ownedEventCount >= eventLimit) return `Batas ${eventLimit} acara paket ${entitlement.planName} telah tercapai. Hubungi Super Admin untuk meninjau paket atau kuota; acara lama tetap aman.`;
     return null;
   }, [entitlement.planName, eventLimit, features.event_creation, isDemo, ownedEventCount, user]);
   const canCreateEvent = eventCreationBlockedReason === null;
@@ -521,7 +521,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         p_starts_at: event.startsAt, p_location: event.location, p_description: event.description,
         p_public_slug: event.publicSlug, p_self_service_enabled: event.selfServiceEnabled, p_theme_id: event.requestedThemeId,
       });
-      if (error) throw new Error(error.message.includes('FREE_EVENT_LIMIT_REACHED') ? 'Batas 2 acara Free telah tercapai. Upgrade paket untuk membuat acara baru; acara lama tetap aman.' : error.message);
+      if (error) throw new Error(error.message.includes('ACCOUNT_EVENT_LIMIT_REACHED') || error.message.includes('FREE_EVENT_LIMIT_REACHED') ? 'Batas acara paket Anda telah tercapai. Hubungi Super Admin untuk meninjau kuota; acara lama tetap aman.' : error.message);
       const uploadedPaths: string[] = [];
       try {
         if (event.photoMediaId) {

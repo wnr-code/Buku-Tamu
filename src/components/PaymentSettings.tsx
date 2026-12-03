@@ -29,7 +29,7 @@ const metadata: Record<ProviderId, { name: string; description: string; docs: Ar
   },
   midtrans: {
     name: 'Midtrans', description: 'Snap token hanya dibuat backend. Verifikasi notifikasi mengikuti konfigurasi Signature Secret Key akun.',
-    secrets: 'MIDTRANS_SERVER_KEY, MIDTRANS_SIGNATURE_SECRET_KEY',
+    secrets: 'MIDTRANS_SERVER_KEY, MIDTRANS_SIGNATURE_SECRET_KEY; optional rotation: MIDTRANS_SIGNATURE_PREVIOUS_SECRET_KEY',
     docs: [{ label: 'Panduan integrasi Snap', url: 'https://docs.midtrans.com/docs/snap-snap-integration-guide' }, { label: 'Access Keys resmi', url: 'https://docs.midtrans.com/docs/access-keys' }],
   },
   google_play: {
@@ -84,15 +84,16 @@ export default function PaymentSettings({ isDemo, onSaved }: { isDemo: boolean; 
       const info = metadata[provider.provider];
       const draft = drafts[provider.provider] || { profileUrl: '', note: '' };
       return <article className="payment-provider" key={provider.provider}>
-        <header><div><h4>{info.name}</h4><p>{info.description}</p></div><Badge tone={provider.operational ? 'green' : 'neutral'}>{provider.operational ? 'Webhook aktif' : provider.enabled ? 'Tidak operasional' : 'Nonaktif'}</Badge></header>
-        <div className="payment-provider__server">{provider.serverConfigured ? <CheckCircle2 size={17} /> : <KeyRound size={17} />}<span>Secret server: <strong>{provider.serverConfigured ? 'terkonfigurasi' : 'belum lengkap'}</strong></span></div>
+        <header><div><h4>{info.name}</h4><p>{info.description}</p></div><Badge tone={provider.operational ? 'green' : 'neutral'}>{provider.operational ? provider.provider === 'trakteer' ? 'Webhook aktif' : 'Checkout aktif' : provider.enabled ? 'Tidak operasional' : 'Nonaktif'}</Badge></header>
+        <div className="payment-provider__server">{provider.serverConfigured ? <CheckCircle2 size={17} /> : <KeyRound size={17} />}<span>Konfigurasi Worker: <strong>{provider.serverConfigured ? 'lengkap' : 'belum lengkap'}</strong></span></div>
         {provider.provider === 'trakteer' && <div className="payment-provider__fields">
           <Field label="URL profil Trakteer (opsional)"><Input type="url" value={draft.profileUrl} placeholder="https://trakteer.id/nama-akun" onChange={(event) => setDrafts((current) => ({ ...current, trakteer: { ...draft, profileUrl: event.target.value } }))} /></Field>
           <Field label="Catatan internal tanpa data rahasia"><Input value={draft.note} maxLength={1000} onChange={(event) => setDrafts((current) => ({ ...current, trakteer: { ...draft, note: event.target.value } }))} /></Field>
         </div>}
-        <p className="payment-provider__secrets"><ShieldCheck size={15} />Simpan di Cloudflare Worker Secrets: <code>{info.secrets}</code></p>
+        <p className="payment-provider__secrets"><ShieldCheck size={15} />{provider.provider === 'midtrans' ? <>Cloudflare Dashboard → Workers &amp; Pages → <code>buku-tamu</code> → Settings → Variables and Secrets → Add secret:</> : 'Simpan di Cloudflare Worker Secrets:'} <code>{info.secrets}</code></p>
+        {provider.provider === 'midtrans' && <p className="payment-provider__secrets"><ShieldCheck size={15} />Tambahkan juga Variable <code>MIDTRANS_ENVIRONMENT=sandbox</code>. Isi <code>MIDTRANS_SIGNATURE_CONFIG_VERIFIED=verified</code> hanya setelah konfigurasi Signature Secret Key akun diperiksa.</p>}
         <div className="payment-provider__links">{info.docs.map((doc) => <a key={doc.url} href={doc.url} target="_blank" rel="noreferrer">{doc.label}<ExternalLink size={13} /></a>)}</div>
-        {provider.provider === 'trakteer' ? <Button size="sm" variant={provider.enabled ? 'secondary' : 'primary'} icon={<Save size={15} />} loading={busy === provider.provider} disabled={!provider.enabled && !provider.serverConfigured} onClick={() => void save(provider, !provider.enabled)}>{provider.enabled ? 'Simpan & nonaktifkan' : 'Simpan & aktifkan webhook'}</Button> : <Button size="sm" disabled title="Checkout dan verifikasi entitlement belum diimplementasikan">Checkout belum tersedia</Button>}
+        {provider.provider === 'trakteer' || provider.provider === 'midtrans' ? <Button size="sm" variant={provider.enabled ? 'secondary' : 'primary'} icon={<Save size={15} />} loading={busy === provider.provider} disabled={!provider.enabled && (!provider.serverConfigured || (provider.provider === 'midtrans' && !provider.checkoutImplemented))} onClick={() => void save(provider, !provider.enabled)}>{provider.enabled ? 'Simpan & nonaktifkan' : provider.provider === 'midtrans' ? 'Simpan & aktifkan Snap' : 'Simpan & aktifkan webhook'}</Button> : <Button size="sm" disabled title="Checkout dan verifikasi entitlement belum diimplementasikan">Checkout belum tersedia</Button>}
       </article>;
     })}</div>}
     {!isDemo && !loading && <div className="payment-receipts"><h4>Receipt webhook terbaru</h4><p>Payload mentah, nama pendukung, email, dan isi pesan tidak disimpan. Status ini bukan bukti langganan aktif.</p>{receipts.length ? <div className="table-scroll"><table><thead><tr><th>Waktu</th><th>Provider</th><th>ID transaksi</th><th>Status</th></tr></thead><tbody>{receipts.map((receipt) => <tr key={`${receipt.provider}-${receipt.external_id}`}><td>{new Date(receipt.received_at).toLocaleString('id-ID')}</td><td>{receipt.provider}</td><td><code>{receipt.external_id}</code></td><td>{receipt.status === 'review_required' ? 'Perlu pencocokan order' : receipt.status}</td></tr>)}</tbody></table></div> : <p className="muted">Belum ada receipt yang diterima.</p>}</div>}

@@ -1,92 +1,96 @@
-# Konfigurasi pembayaran dan entitlement
+# Pembayaran, lisensi, dan kuota tamu
 
-Dokumen ini mengikuti implementasi migrasi `0010` dan Worker pada branch `1.1.0`. **Belum ada checkout pengguna atau aktivasi Premium otomatis.** Status ini sengaja fail-closed: redirect, receipt, atau klaim browser tidak pernah menjadi bukti pembayaran.
+## Status implementasi
 
-## Batas yang berfungsi
+Pekerjaan ini berada di branch Arena dan belum di-deploy. Migrasi `202612020012_midtrans_guest_quota_checkout.sql` dan tes SQL `008_midtrans_guest_quota_checkout.sql` adalah **file lokal saja**; tidak ada migrasi remote, konfigurasi production, atau transaksi live yang dijalankan.
 
-- Super Admin dapat membaca konfigurasi publik provider dan status boolean secret server melalui `GET /api/platform/payments` setelah verifikasi JWT + profil admin aktif.
-- Super Admin dapat menyimpan catatan/URL profil tanpa secret melalui `PUT /api/platform/payments` dan RPC `set_payment_provider_setting`.
-- Secret, server key, private key, service account, dan webhook token ditolak dari tabel `payment_provider_settings`.
-- Webhook `POST /api/webhooks/trakteer` memverifikasi `X-Webhook-Token`, memeriksa status integrasi, membatasi payload 16 KiB, membatasi rate, dan melakukan deduplikasi `(provider, transaction_id)`.
-- Hanya ID transaksi, SHA-256 payload, waktu, dan status yang disimpan. Nama/email/pesan pendukung serta payload mentah dibuang.
-- Receipt valid berstatus `review_required`; `entitlementGranted` selalu `false` pada tahap ini. Replay identik mendapat respons sukses idempoten. ID sama dengan payload berbeda ditolak `409`.
-- Xendit, Midtrans, dan Play Billing tidak dapat diaktifkan sebelum checkout + verifikasi entitlement diimplementasikan. Status secret `true` bukan berarti checkout tersedia.
-- Aktivasi manual yang sudah ada melalui `set_account_entitlement` tetap merupakan jalur admin yang diaudit, bukan simulasi pembayaran.
+- Web/PWA: backend Midtrans Snap checkout, rekonsiliasi status, webhook handler, katalog, dan panel paket sudah dibuat. Rumus tanda tangan telah dicocokkan dengan dokumentasi resmi Midtrans terkini: verifikasi memakai **Signature Secret Key**, sementara Server Key mengotorisasi API server. Runtime tetap **fail-closed** sampai secret Worker, environment sandbox/production, dan acknowledgement `MIDTRANS_SIGNATURE_CONFIG_VERIFIED=verified` siap. Super Admin hanya dapat mengaktifkan provider ketika readiness Worker lulus. URL notifikasi publik dan pengujian sandbox adalah prasyarat operasional sebelum production, tetapi tidak dapat diverifikasi otomatis oleh Worker. Belum ada secret production, checkout aktif, atau transaksi live.
+- Android Google Play: katalog harga, kuota, product ID, dan base-plan ID final telah dicatat di migrasi lokal. Produk masih harus dibuat/diaktifkan di Play Console setelah app bundle pertama diunggah ke app. Plugin billing dan verifikasi purchase server belum dipasang. Android checkout tetap nonaktif; Midtrans checkout hanya ditawarkan pada Web/PWA dan disembunyikan di app native. Alternative billing tetap nonaktif.
+- Server selalu menjadi sumber harga, status pembayaran, lisensi, dan kuota. Redirect/callback browser, token di klien, atau status `pending` tidak memberi lisensi.
+- Tidak ada akses ke `wnr-code/donation-blog`, hubungan antar-repository, atau dependency dari repo tersebut.
 
-## Trakteer — langkah resmi
+## Katalog final yang dikonfirmasi
 
-Sumber: [Panduan Webhook Trakteer](https://help.trakteer.id/help-center/articles/70/panduan-webhook).
+Katalog server disimpan di `billing_products`; checkout tidak menerima harga/limit dari klien. Katalog bersama untuk paket Web/PWA dan Google Play prepaid:
 
-1. Buat token acak yang panjang di secret manager lokal/CI. Jangan menaruhnya pada `.env`, URL, kode, atau chat.
-2. Simpan sebagai Cloudflare Worker Secret melalui dashboard **Workers & Pages → buku-tamu → Settings → Variables and Secrets**, atau perintah interaktif berikut:
+| Paket | Batas attendee | Harga IDR | Durasi lisensi |
+| --- | ---: | ---: | ---: |
+| Free | 50 | Rp0 | Selamanya |
+| Starter | 200 | Rp19.000 | 2 bulan |
+| Basic | 350 | Rp29.000 | 2 bulan |
+| Standard | 850 | Rp49.000 | 2 bulan |
+| Plus | 1.500 | Rp99.999 | 2 bulan |
+| Pro | 3.000 | Rp149.000 | 3 bulan |
+| Unlimited | Tanpa batas | Rp500.000 | 6 bulan |
 
-   ```bash
-   npx wrangler secret put TRAKTEER_WEBHOOK_TOKEN
-   ```
+Pemetaan ID Google Play final sudah disimpan di migrasi lokal. ID belum diregistrasikan di Play Console dan tetap tidak membuat checkout Android aktif:
 
-3. Pada dashboard Trakteer, buka **Integrasi → Webhook**, lalu isi URL produksi:
+| Paket | Product ID | Base Plan ID |
+| --- | --- | --- |
+| Starter | `starter` | `prepaid-2m` |
+| Basic | `basic` | `prepaid-2m` |
+| Standard | `standard` | `prepaid-2m` |
+| Plus | `plus` | `prepaid-2m` |
+| Pro | `pro` | `prepaid-3m` |
+| Unlimited | `unlimited` | `prepaid-6m` |
 
-   ```text
-   https://bukutamu.cgs.my.id/api/webhooks/trakteer
-   ```
+Free adalah kuota bawaan aplikasi dan tidak memiliki produk Google Play berbayar. Tema berbayar dan kuota tema masih belum dikonfirmasi.
 
-4. Salin token yang sama ke konfigurasi `X-Webhook-Token` sesuai antarmuka resmi Trakteer. Jangan mengirim token melalui body atau query URL.
-5. Migrasikan database, deploy Worker, lalu buka **Super Admin → Fitur & konfigurasi → Pembayaran & entitlement**. Aktifkan hanya setelah status **Secret server: terkonfigurasi** muncul.
-6. Kirim webhook uji dari fasilitas resmi provider. Periksa receipt pada panel admin. Respons HTTP sukses harus `<300`; provider dapat mengirim ulang kegagalan. Uji replay harus menghasilkan `duplicate:true` tanpa receipt baru.
-7. Cocokkan transaksi secara manual sebelum memakai kontrol entitlement admin yang sudah ada. Jangan memberi Premium hanya karena receipt diterima.
+## Model kuota bersama
 
-Mengganti/menghapus secret membuat integrasi tidak operasional walaupun requested state database masih aktif. Nonaktifkan integrasi dahulu saat rotasi, kemudian uji kembali.
+- Kuota adalah jumlah `attendee_count` pada semua catatan tamu di semua acara milik akun; bukan jumlah baris tamu.
+- Lisensi aktif yang tumpang tindih memakai limit tertinggi, bukan penjumlahan. Paket berbayar adalah prepaid tanpa perpanjangan otomatis; pembelian ulang dilakukan manual dan membuat order/lisensi baru. Tanpa lisensi aktif atau setelah lisensi berakhir, kuota kembali ke Free 50.
+- Kuota habis, masa aktif berakhir, refund, atau revoke tidak menghapus catatan/data tamu maupun outbox lokal. Baris yang tertahan tetap dapat dicoba sync kembali sesuai kapasitas berikutnya.
+- Harga, kuota, masa aktif, dan ID produk adalah keputusan FINAL. Jangan ubah konfigurasi/katalog tanpa persetujuan bisnis baru; aplikasi dan backend wajib memakai nilai serta ID yang sama.
+- RPC `reserve_guest_quota` mengalokasikan attendee units di bawah advisory lock akun. Trigger mengonsumsi alokasi saat insert, menghitung ulang penggunaan, mengunci perubahan kuota saat update, dan menolak insert yang tidak memiliki alokasi valid.
+- Alokasi lokal per perangkat mengurangi risiko perangkat offline saling menghabiskan kuota. Alokasi memiliki masa berlaku 30 hari; sync dapat meminta alokasi baru bila alokasi lama kedaluwarsa. Jika kuota tidak cukup, baris dan outbox lokal dipertahankan untuk retry; tidak ada penghapusan otomatis.
+- Pengiriman publik online diperiksa secara atomik saat insert sehingga tidak dapat melampaui kapasitas yang tersisa setelah alokasi perangkat.
+- Tabel `guest_quota_licenses`, `guest_quota_reservations`, `billing_orders`, `billing_provider_events`, dan `billing_products` memakai RLS/revoke/grant; pengguna memperoleh status sendiri lewat RPC entitlement/order, bukan akses tulis ke ledger.
 
-## Xendit — belum mengaktifkan checkout
+## Web/PWA — Midtrans Snap
 
-Sumber resmi:
+Worker endpoints:
 
-- [Create Payment Session](https://docs.xendit.co/apidocs/create-session)
-- [Migrasi ke Payment Session](https://docs.xendit.co/docs/migrate-to-payment-session)
+- `GET /api/payments/catalog` — katalog server dan readiness provider.
+- `POST /api/payments/midtrans/checkout` — membuat order internal melalui RPC, lalu membuat sesi Snap memakai nominal dari order tersebut.
+- `GET /api/payments/orders/:id` — memeriksa order milik pengguna dan mengambil status Midtrans server-to-server bila siap.
+- `POST /api/webhooks/midtrans` — memvalidasi notifikasi, mencocokkan order, lalu mengambil Get Status Midtrans sebelum menerapkan status.
+- `POST /api/guest-quota/reservations` — meminta alokasi attendee units terikat akun/acara/perangkat.
+- Staff guest sync tetap melalui `/api/sync/guests`; endpoint publik tetap `/api/public/guests`.
 
-Implementasi yang disyaratkan sebelum toggle dapat aktif:
+Webhook/status hanya memberi lisensi untuk status final yang cocok dengan order ID, nominal, mata uang, status code, fraud status, dan transaksi yang valid. Pembayaran/refund/revoke dicatat idempoten. Order yang tidak cocok masuk pemeriksaan dan tidak diberi lisensi baru. Raw notification dan credential tidak disimpan/dilog.
 
-1. Backend membuat `POST /sessions` dengan `session_type=PAY`; klien hanya menerima hosted `PAYMENT_LINK` dan order ID internal.
-2. Simpan order internal, jumlah, mata uang, produk, pemilik, expiry, dan idempotency key pada tabel terproteksi RLS.
-3. Jangan memakai legacy `/v2/invoices` untuk integrasi baru.
-4. Verifikasi webhook dan ambil status final secara server-side. Jangan percaya `success_url`, amount dari browser, atau client claim.
-5. Grant entitlement harus idempoten dan hanya dari order `PAID` yang jumlah/produknya cocok.
+### Kunci tanda tangan — dokumentasi terkini telah dicocokkan
 
-Nama secret yang sudah dikenali readiness Worker: `XENDIT_SECRET_KEY` dan `XENDIT_WEBHOOK_TOKEN`. Menambahkannya sekarang **tidak** mengaktifkan checkout.
+Pada 1 Desember 2026, helper dicocokkan dengan [dokumentasi resmi Access Keys](https://docs.midtrans.com/docs/access-keys) dan [HTTP(S) Notification / Webhooks](https://docs.midtrans.com/docs/https-notification-webhooks). Dokumentasi Access Keys menyatakan bahwa sejak 28 Oktober 2026, rumus notifikasi adalah `SHA512(order_id + status_code + gross_amount + SignatureSecretKey)`; Signature Secret Key berbeda dari Server Key setelah key baru dibuat atau signature secret dirotasi. Kode memakai `MIDTRANS_SIGNATURE_SECRET_KEY` untuk signature dan `MIDTRANS_SERVER_KEY` untuk Basic Auth Snap/Get Status. [Get Status API](https://docs.midtrans.com/docs/get-status-api-requests) digunakan untuk membaca status terbaru dan mencocokkan order.
 
-## Midtrans — belum mengaktifkan checkout
+Saat ini belum ada secret Midtrans yang dipasang, URL notifikasi production yang dikonfigurasi, atau uji transaksi sandbox. Sebelum mengaktifkan melalui Super Admin:
 
-Sumber resmi:
+1. Simpan `MIDTRANS_SERVER_KEY`, `MIDTRANS_SIGNATURE_SECRET_KEY`, dan `MIDTRANS_ENVIRONMENT` (`sandbox` atau `production`) di Cloudflare Worker Secrets/vars yang sesuai. Tetapkan `MIDTRANS_SIGNATURE_CONFIG_VERIFIED=verified` hanya setelah konfigurasi akun dan dokumentasi signature diperiksa. Readiness Worker memerlukan secret minimal, environment valid, dan acknowledgement ini; Worker tidak dapat memvalidasi isi secret terhadap dashboard Midtrans.
+2. Atur Payment Notification URL publik ke `https://<host-worker>/api/webhooks/midtrans`. Endpoint harus dapat dijangkau Midtrans tanpa Basic Auth/IP login, dan menggunakan HTTPS.
+3. Gunakan secret test/sandbox terlebih dahulu. Jalankan skenario status dan refund pada environment sandbox; jangan pernah menggunakan test order pada production.
+4. `MIDTRANS_SIGNATURE_PREVIOUS_SECRET_KEY` opsional untuk menerima notifikasi terlambat dengan key lama saat rotasi. Dokumentasi Access Keys menyarankan handler menerima key lama dan baru sampai retry dengan key lama berhenti; hapus previous secret setelah masa overlap selesai.
+5. `SUPABASE_SERVICE_ROLE_KEY` dan semua credential provider hanya di secret manager server. Jangan pernah memasukkannya ke Vite env, APK, konfigurasi publik, tabel, log, fixture nyata, atau chat. Tabel provider hanya menyimpan status dan konfigurasi non-rahasia.
 
-- [Panduan integrasi Snap](https://docs.midtrans.com/docs/snap-snap-integration-guide)
-- [Access Keys](https://docs.midtrans.com/docs/access-keys)
+Tombol admin meminta Worker memeriksa user sebagai Super Admin aktif dan readiness runtime sebelum memanggil RPC khusus `set_midtrans_provider_setting_by_worker` dengan service-role credential. RPC admin biasa menolak enable Midtrans (`MIDTRANS_REQUIRES_WORKER_READINESS`); RPC khusus hanya dapat dipanggil role `service_role` dan menyimpan ID Super Admin untuk audit. Checkout memerlukan status provider aktif dan readiness runtime. Webhook tetap dapat merekonsiliasi order lama selama verifikasi runtime siap, meski checkout baru sudah dinonaktifkan. Tidak ada production checkout atau transaksi live yang dilakukan dalam pengerjaan ini.
 
-Implementasi yang disyaratkan:
+## Android — Google Play Billing prepaid
 
-1. Backend membuat transaksi/token Snap dengan Server Key. Server Key tidak pernah masuk PWA/APK.
-2. HTTP Notification diproses sebagai sinyal untuk validasi server; order internal tetap menjadi sumber relasi pengguna/produk.
-3. Ikuti jenis kunci yang aktif pada akun. Dokumentasi terbaru membedakan Server Key dan Signature Secret Key; bila Signature Secret Key digunakan, verifikasi `SHA512(order_id + status_code + gross_amount + SignatureSecretKey)` dan tetap rekonsiliasi status ke API resmi.
-4. Tangani settlement, pending, expiry, deny, cancel, refund, dan replay secara idempoten. Jangan grant pada redirect `finish`.
+Panduan workstation untuk app bundle pertama: [`docs/ANDROID_PLAY_RELEASE.md`](ANDROID_PLAY_RELEASE.md).
 
-Nama secret readiness: `MIDTRANS_SERVER_KEY` dan `MIDTRANS_SIGNATURE_SECRET_KEY`. Mode production/sandbox harus dipisahkan dan diuji tanpa mencampur order.
+Product ID/base-plan ID final tercantum pada tabel katalog, tetapi belum dibuat atau diaktifkan di Play Console. Pembuatan produk menunggu app bundle pertama diunggah untuk `id.bukutamu.app`; setelah upload, buat produk/base plan persis sesuai tabel di atas. Tidak ada plugin billing, validasi purchase token melalui Google Play Developer API, acknowledgement, RTDN, refund, atau restore flow yang diaktifkan. Android tidak dapat memulai Midtrans checkout dan Google Play checkout tetap fail-closed sampai integrasi billing serta verifikasi server selesai. Jangan mengirim service-account private key ke chat; bila integrasi backend siap, credential disimpan hanya sebagai Cloudflare Worker Secret. Alternative billing tetap dimatikan.
 
-## Google Pay dan Google Play Billing — berbeda
+### Menyiapkan app bundle untuk Play Console
 
-Sumber resmi:
+- Android Gradle project menargetkan `id.bukutamu.app`, `compileSdk/targetSdk 36`, AGP 8.9.1 dan Gradle wrapper 8.11.1. `npm run android:bundle` membangun web app, sync Capacitor, lalu menjalankan task `bundleRelease`.
+- Bundle release wajib ditandatangani dengan upload key milik pemilik app. Gradle menerima `BUKUTAMU_UPLOAD_STORE_FILE`, `BUKUTAMU_UPLOAD_STORE_PASSWORD`, `BUKUTAMU_UPLOAD_KEY_ALIAS`, dan `BUKUTAMU_UPLOAD_KEY_PASSWORD` melalui environment; task release berhenti jika signing tidak dikonfigurasi. Simpan keystore/password di luar repository dan backup aman; jangan commit atau mengirimkannya ke chat.
+- AAB yang dihasilkan berada di `android/app/build/outputs/bundle/release/app-release.aab`. Setelah itu unggah ke internal testing, lalu buat katalog prepaid menggunakan ID final. Naikkan `versionCode` untuk setiap upload lanjutan.
+- Bundle bertanda tangan belum dibuat di sandbox ini: Java/JDK, Android SDK dan upload keystore tidak tersedia. Build native harus dijalankan pada workstation Android yang menyiapkan JDK 21, SDK platform/build-tools 36, dan upload key; jangan menganggap source web build sebagai AAB siap unggah.
 
-- [Google Pay untuk Android](https://developers.google.com/pay/api/android/overview)
-- [Panduan setup Google Pay](https://developers.google.com/pay/api/android/guides/setup)
-- [Google Play Billing](https://developer.android.com/google/play/billing)
+## Pengujian dan aktivasi yang masih tertunda
 
-Google Pay menghasilkan payment token untuk diproses gateway/backend; token itu bukan bukti entitlement dan bukan gateway independen. Untuk fitur digital/langganan di dalam APK yang didistribusikan melalui Google Play, evaluasi dan gunakan **Google Play In-app Billing** sesuai kebijakan yang berlaku. Jangan mengganti Play Billing dengan tautan Google Pay untuk menghindari kebijakan.
+Validasi kode terbaru: `npm test` (151 tes/27 berkas), `npm run worker:check`, `npm run lint`, `npm run build`, dan `git diff --check` lulus; `npm audit` 0 vulnerability setelah pembaruan Vitest dan override transitive yang kompatibel. Build masih memberi peringatan bundle utama lebih dari 500 kB. Build AAB native belum tervalidasi karena JDK, Android SDK, dan upload keystore tidak ada pada sandbox.
 
-Implementasi Play Billing nantinya memerlukan produk Play Console, license tester, purchase token, acknowledgement, server verification, realtime developer notifications, pemulihan pembelian, dan penanganan refund/revoke. `GOOGLE_PLAY_PACKAGE_NAME` dan `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` hanya nama readiness awal; service account harus mengikuti least privilege dan tidak dibundel dalam APK.
+Migrasi-migrasi sampai `202612020012` dan pgTAP tests 007/008 juga dijalankan dalam PGlite lokal dengan schema Auth/Storage tiruan dan shim assertion TAP: migrasi berhasil diparse/dijalankan, test 007 lulus 32/32 dan test 008 lulus 49/49. Ini hanya simulasi kompatibilitas, **bukan** eksekusi Supabase PostgreSQL/pgTAP sebenarnya; Supabase CLI, Docker, `psql`, dan `pg_prove` tidak tersedia. Migrasi `202612020011` dan `202612020012` tetap lokal saja dan belum diterapkan ke database.
 
-## Deployment dan verifikasi
-
-1. Terapkan seluruh migrasi melalui pipeline resmi, bukan mengedit production manual.
-2. Deploy Worker dengan secret melalui Cloudflare secret manager. `wrangler.jsonc` tidak memuat nilai rahasia.
-3. Buka `/api/health` hanya untuk liveness; health bukan bukti pembayaran/data plane.
-4. Login Super Admin nyata dan periksa empat provider. Nilai secret tidak pernah muncul dalam JSON maupun UI.
-5. Uji webhook tanpa token (`401`), token salah (`401`), payload rusak (`400`), receipt valid (`202`), replay (`200 duplicate`), dan konflik ID (`409`). Uji tersebut tidak boleh mengubah entitlement.
-6. Sampai checkout dan rekonsiliasi order selesai serta diuji, jangan menyatakan integrasi pembayaran siap produksi atau aplikasi siap Play Store.
+Sebelum enable/deploy: jalankan migrasi dan test di database disposable Supabase/Postgres sebenarnya; periksa ulang RLS, RPC, dan permission; pasang secret sandbox dan jalankan end-to-end Midtrans termasuk pending/settlement, replay, amount mismatch, refund, expire, challenge, rotasi secret, dan retry; baru pertimbangkan konfigurasi production. ID produk/base-plan Google Play sudah final, tetapi produk Play Console belum dibuat (menunggu upload app bundle pertama), dan verifikasi purchase server belum tersedia. Tidak ada production migration, deployment, checkout aktif, atau transaksi live yang dilakukan.

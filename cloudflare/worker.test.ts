@@ -20,6 +20,87 @@ function environment(): Env {
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn()); });
 
 describe('authenticated Worker contracts', () => {
+  it('serves only the server-owned payment catalog and reports disabled providers', async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/rest/v1/rpc/list_billing_products')) return json([
+        { product_code: 'free', display_name: 'Free', price_idr: 0, currency: 'IDR', guest_limit: 50, duration_months: null, google_play_product_id: null, google_play_base_plan_id: null },
+        { product_code: 'starter', display_name: 'Starter', price_idr: 19000, currency: 'IDR', guest_limit: 200, duration_months: 2, google_play_product_id: 'starter', google_play_base_plan_id: 'prepaid-2m' },
+        { product_code: 'basic', display_name: 'Basic', price_idr: 29000, currency: 'IDR', guest_limit: 350, duration_months: 2, google_play_product_id: 'basic', google_play_base_plan_id: 'prepaid-2m' },
+        { product_code: 'standard', display_name: 'Standard', price_idr: 49000, currency: 'IDR', guest_limit: 850, duration_months: 2, google_play_product_id: 'standard', google_play_base_plan_id: 'prepaid-2m' },
+        { product_code: 'plus', display_name: 'Plus', price_idr: 99999, currency: 'IDR', guest_limit: 1500, duration_months: 2, google_play_product_id: 'plus', google_play_base_plan_id: 'prepaid-2m' },
+        { product_code: 'pro', display_name: 'Pro', price_idr: 149000, currency: 'IDR', guest_limit: 3000, duration_months: 3, google_play_product_id: 'pro', google_play_base_plan_id: 'prepaid-3m' },
+        { product_code: 'unlimited', display_name: 'Unlimited', price_idr: 500000, currency: 'IDR', guest_limit: null, duration_months: 6, google_play_product_id: 'unlimited', google_play_base_plan_id: 'prepaid-6m' },
+      ]);
+      if (url.includes('/rest/v1/payment_provider_settings?')) return json([{ provider: 'midtrans', enabled: false }, { provider: 'google_play', enabled: false }]);
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/payments/catalog'), environment(), {} as ExecutionContext);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      products: [
+        { productCode: 'free', amountIdr: 0, guestLimit: 50, durationMonths: null, webAvailable: false, androidAvailable: false },
+        { productCode: 'starter', amountIdr: 19000, guestLimit: 200, durationMonths: 2, googlePlayProductId: 'starter', googlePlayBasePlanId: 'prepaid-2m', webAvailable: false, androidAvailable: false },
+        { productCode: 'basic', amountIdr: 29000, guestLimit: 350, durationMonths: 2, googlePlayProductId: 'basic', googlePlayBasePlanId: 'prepaid-2m', webAvailable: false, androidAvailable: false },
+        { productCode: 'standard', amountIdr: 49000, guestLimit: 850, durationMonths: 2, googlePlayProductId: 'standard', googlePlayBasePlanId: 'prepaid-2m', webAvailable: false, androidAvailable: false },
+        { productCode: 'plus', amountIdr: 99999, guestLimit: 1500, durationMonths: 2, googlePlayProductId: 'plus', googlePlayBasePlanId: 'prepaid-2m', webAvailable: false, androidAvailable: false },
+        { productCode: 'pro', amountIdr: 149000, guestLimit: 3000, durationMonths: 3, googlePlayProductId: 'pro', googlePlayBasePlanId: 'prepaid-3m', webAvailable: false, androidAvailable: false },
+        { productCode: 'unlimited', amountIdr: 500000, guestLimit: null, durationMonths: 6, googlePlayProductId: 'unlimited', googlePlayBasePlanId: 'prepaid-6m', webAvailable: false, androidAvailable: false },
+      ],
+      providers: { midtrans: { operational: false }, googlePlay: { operational: false, alternativeBillingEnabled: false } },
+    });
+  });
+
+  it('fails closed before creating a Midtrans order when signature configuration is unverified', async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/payments/midtrans/checkout', {
+      method: 'POST', headers: { Authorization: 'Bearer user-jwt', 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify({ productCode: 'starter', idempotencyKey }),
+    }), environment(), {} as ExecutionContext);
+    expect(response.status).toBe(503);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows Super Admin to enable Midtrans only after Worker readiness and uses the server-only SQL gate', async () => {
+    const env = environment();
+    env.MIDTRANS_SERVER_KEY = 'server-key-placeholder';
+    env.MIDTRANS_SIGNATURE_SECRET_KEY = 'signature-key-placeholder';
+    env.MIDTRANS_ENVIRONMENT = 'sandbox';
+    const workerRpcCalls: Array<{ url: string; init?: RequestInit }> = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.includes('/rest/v1/profiles?')) return json([{ account_status: 'active', is_platform_admin: true }]);
+      if (url.endsWith('/rest/v1/rpc/set_midtrans_provider_setting_by_worker')) {
+        workerRpcCalls.push({ url, init });
+        return json({});
+      }
+      if (url.includes('/rest/v1/payment_provider_settings?')) return json([
+        { provider: 'midtrans', enabled: true, public_config: {}, updated_at: new Date().toISOString() },
+      ]);
+      if (url.includes('/rest/v1/payment_webhook_events?')) return json([]);
+      throw new Error(`Unexpected ${url}`);
+    });
+    const makeRequest = () => new Request('https://api.example.com/api/platform/payments', {
+      method: 'PUT', headers: { Authorization: 'Bearer admin-jwt', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'midtrans', enabled: true, publicConfig: {} }),
+    });
+    const denied = await worker.fetch(makeRequest(), env, {} as ExecutionContext);
+    expect(denied.status).toBe(409);
+    expect(workerRpcCalls).toHaveLength(0);
+    env.MIDTRANS_SIGNATURE_CONFIG_VERIFIED = 'verified';
+    const enabled = await worker.fetch(makeRequest(), env, {} as ExecutionContext);
+    expect(enabled.status).toBe(200);
+    expect(await enabled.json()).toMatchObject({ providers: [{ provider: 'midtrans', enabled: true, serverConfigured: true, operational: true }] });
+    expect(workerRpcCalls).toHaveLength(1);
+    expect(new Headers(workerRpcCalls[0].init?.headers).get('Authorization')).toBe(`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`);
+    expect(JSON.parse(String(workerRpcCalls[0].init?.body))).toEqual({ p_updated_by: userId, p_enabled: true, p_public_config: {} });
+  });
+
   it('allows same-origin Web requests on the combined production Worker', async () => {
     const env = environment();
     delete env.ALLOWED_ORIGINS;
@@ -35,6 +116,8 @@ describe('authenticated Worker contracts', () => {
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const url = String(input); requests.push({ url, init });
       if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.includes('/rest/v1/guests?idempotency_key=')) return json([]);
+      if (url.endsWith('/rest/v1/rpc/reserve_guest_quota')) return json({ reservationId: '50000000-0000-4000-8000-000000000005', units: 2, remainingUnits: 2 });
       if (url.endsWith('/rest/v1/guests')) return json([{ id: guestId }], 201);
       throw new Error(`Unexpected ${url}`);
     });
@@ -47,6 +130,53 @@ describe('authenticated Worker contracts', () => {
     expect(new Headers(insert?.init?.headers).get('Authorization')).toBe('Bearer user-jwt');
     expect(insert?.init?.body).toContain('"input_method":"staff"');
     expect(insert?.init?.body).toContain('"visit_purpose":"Janji temu"');
+    expect(insert?.init?.body).toContain('"quota_reservation_id":"50000000-0000-4000-8000-000000000005"');
+    const allocation = requests.find((item) => item.url.endsWith('/rest/v1/rpc/reserve_guest_quota'));
+    expect(allocation?.init?.body).toContain(`"p_request_key":"${idempotencyKey}"`);
+  });
+
+  it('keeps local sync data queued when the server says account quota is exhausted', async () => {
+    const requests: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input); requests.push(url);
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.includes('/rest/v1/guests?idempotency_key=')) return json([]);
+      if (url.endsWith('/rest/v1/rpc/reserve_guest_quota')) return json({ message: 'GUEST_QUOTA_EXHAUSTED' }, 400);
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/sync/guests', {
+      method: 'POST', headers: { Authorization: 'Bearer user-jwt', 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify({ id: guestId, eventId, idempotencyKey, guestName: 'Tamu Uji', attendeeCount: 2, arrivedAt: new Date().toISOString() }),
+    }), environment(), {} as ExecutionContext);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'GUEST_QUOTA_EXHAUSTED' });
+    expect(requests.some((url) => url.endsWith('/rest/v1/guests'))).toBe(false);
+  });
+
+  it('re-allocates an expired offline reservation before retrying a guest insert', async () => {
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    let attempts = 0;
+    const replacementId = '60000000-0000-4000-8000-000000000006';
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input); requests.push({ url, init });
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.includes('/rest/v1/guests?idempotency_key=')) return json([]);
+      if (url.endsWith('/rest/v1/guests')) {
+        attempts += 1;
+        return attempts === 1 ? json({ message: 'INVALID_QUOTA_RESERVATION' }, 400) : json([{ id: guestId }], 201);
+      }
+      if (url.endsWith('/rest/v1/rpc/reserve_guest_quota')) return json({ reservationId: replacementId, units: 2, remainingUnits: 2 });
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/sync/guests', {
+      method: 'POST', headers: { Authorization: 'Bearer user-jwt', 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify({ id: guestId, eventId, idempotencyKey, quotaReservationId: '70000000-0000-4000-8000-000000000007', deviceId: '80000000-0000-4000-8000-000000000008', guestName: 'Tamu Offline', attendeeCount: 2, arrivedAt: new Date().toISOString() }),
+    }), environment(), {} as ExecutionContext);
+    expect(response.status).toBe(201);
+    expect(attempts).toBe(2);
+    const inserts = requests.filter((item) => item.url.endsWith('/rest/v1/guests'));
+    expect(inserts[0].init?.body).toContain('"quota_reservation_id":"70000000-0000-4000-8000-000000000007"');
+    expect(inserts[1].init?.body).toContain(`"quota_reservation_id":"${replacementId}"`);
   });
 
   it('accepts a public submission with matching replay IDs and a structured purpose', async () => {
@@ -54,6 +184,7 @@ describe('authenticated Worker contracts', () => {
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const url = String(input); requests.push({ url, init });
       if (url.endsWith('/rest/v1/rpc/is_feature_enabled')) return json(true);
+      if (url.endsWith('/rest/v1/rpc/is_feature_enabled_for_user')) return json(true);
       if (url.includes('/rest/v1/events?')) return json([{ id: eventId, owner_id: userId, status: 'active', self_service_enabled: true }]);
       if (url.includes('/rest/v1/profiles?')) return json([{ account_status: 'active' }]);
       if (url.endsWith('/rest/v1/guests')) return json([{ id: guestId }], 201);
@@ -67,6 +198,42 @@ describe('authenticated Worker contracts', () => {
     const insert = requests.find((item) => item.url.endsWith('/rest/v1/guests'));
     expect(insert?.init?.body).toContain('"visit_purpose":"Surat & administrasi"');
     expect(insert?.init?.body).toContain(`"idempotency_key":"${guestId}"`);
+  });
+
+  it('blocks public submissions when the event owner has a disabled account override', async () => {
+    const requests: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input); requests.push(url);
+      if (url.endsWith('/rest/v1/rpc/is_feature_enabled')) return json(true);
+      if (url.includes('/rest/v1/events?')) return json([{ id: eventId, owner_id: userId, status: 'active', self_service_enabled: true }]);
+      if (url.includes('/rest/v1/profiles?')) return json([{ account_status: 'active' }]);
+      if (url.endsWith('/rest/v1/rpc/is_feature_enabled_for_user')) return json(false);
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/public/guests', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': guestId },
+      body: JSON.stringify({ id: guestId, eventId, idempotencyKey: guestId, guestName: 'Tamu Uji', attendeeCount: 1 }),
+    }), environment(), {} as ExecutionContext);
+    expect(response.status).toBe(403);
+    expect(requests.some((url) => url.endsWith('/rest/v1/guests'))).toBe(false);
+  });
+
+  it('fails closed when the account submission override cannot be verified', async () => {
+    const requests: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input); requests.push(url);
+      if (url.endsWith('/rest/v1/rpc/is_feature_enabled')) return json(true);
+      if (url.includes('/rest/v1/events?')) return json([{ id: eventId, owner_id: userId, status: 'active', self_service_enabled: true }]);
+      if (url.includes('/rest/v1/profiles?')) return json([{ account_status: 'active' }]);
+      if (url.endsWith('/rest/v1/rpc/is_feature_enabled_for_user')) return json({ message: 'unavailable' }, 500);
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/public/guests', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': guestId },
+      body: JSON.stringify({ id: guestId, eventId, idempotencyKey: guestId, guestName: 'Tamu Uji', attendeeCount: 1 }),
+    }), environment(), {} as ExecutionContext);
+    expect(response.status).toBe(503);
+    expect(requests.some((url) => url.endsWith('/rest/v1/guests'))).toBe(false);
   });
 
   it('stores a verified cover below cloud/bukutamu tenant prefix', async () => {

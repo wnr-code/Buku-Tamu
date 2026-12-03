@@ -229,7 +229,7 @@
   .admin-bar-chart { padding-left: 10px; padding-right: 10px; gap: 5px; }
   .abuse-grid { grid-template-columns: 1fr; }
   .admin-toolbar { gap: 10px; }
-  .admin-user-table th:nth-child(3), .admin-user-table td:nth-child(3), .admin-user-table th:nth-child(4), .admin-user-table td:nth-child(4), .admin-user-table th:nth-child(5), .admin-user-table td:nth-child(5) { display: none; }
+  .admin-user-table th:nth-child(3), .admin-user-table td:nth-child(3), .admin-user-table th:nth-child(5), .admin-user-table td:nth-child(5) { display: none; }
   .admin-settings-list > div { flex-wrap: wrap; }
   .admin-settings-list > div > .button { margin-left: 52px; }
 }
@@ -249,7 +249,32 @@
 .admin-deletion-warning strong { display: block; color: #8f1727; font-size: 13px; }
 .admin-deletion-warning p { margin-top: 6px; color: #8e4b55; font-size: 12px; line-height: 1.65; }
 .admin-empty-row { min-height: 120px; display: flex; align-items: center; justify-content: center; gap: 9px; padding: 24px; color: #758297; font-size: 13px; }
+.admin-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 2px; color: #758297; font-size: 12px; }
+.admin-pagination > div { display: flex; align-items: center; gap: 8px; }
+.admin-config-loading { display: flex; align-items: center; gap: 8px; color: #586b5e; font-size: 13px; }
+.admin-config-fields { display: flex; flex-direction: column; gap: 18px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.admin-config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.admin-config-feature-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 3px; }
+.admin-config-feature-heading strong { color: #344c3c; font-size: 13px; }
+.admin-config-feature-heading p { margin-top: 4px; color: #77867d; font-size: 12px; line-height: 1.55; }
+.admin-config-features { display: flex; flex-direction: column; gap: 7px; }
+.admin-config-features > label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 190px); align-items: center; gap: 14px; padding: 10px 12px; background: #f7f9f7; border: 1px solid #e6ebe7; border-radius: 9px; }
+.admin-config-features > label > span { min-width: 0; }
+.admin-config-features strong, .admin-config-features small { display: block; }
+.admin-config-features strong { color: #405648; font-size: 12px; }
+.admin-config-features small { margin-top: 3px; color: #829087; font-size: 12px; line-height: 1.45; }
+.admin-config-features .select-wrap { min-width: 0; }
+.admin-user-config-form { gap: 16px; }
+.admin-config-fields:disabled { opacity: .62; }
+.admin-config-fields:disabled .input { cursor: not-allowed; }
+.admin-plan-button:disabled { cursor: not-allowed; opacity: .58; }
 @media (max-width: 640px) {
+  .admin-pagination { align-items: flex-start; flex-direction: column; }
+  .admin-pagination > div { width: 100%; justify-content: space-between; }
+  .admin-config-grid { grid-template-columns: 1fr; }
+  .admin-config-features > label { grid-template-columns: minmax(0, 1fr); }
+  .admin-config-features .select-wrap { width: 100%; }
+
   .platform-event-table { min-width: 720px; }
   .admin-row-actions { min-width: 116px; }
   .admin-delete-button { min-height: 42px; }

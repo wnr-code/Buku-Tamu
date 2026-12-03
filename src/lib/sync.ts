@@ -1,4 +1,5 @@
 import { db, getDeviceId } from './db';
+import { claimGuestQuotaReservation, restoreGuestQuotaClaim } from './guest-quota';
 import { persistNativeGuestQueue } from './native-sqlite';
 import { validateGuestDraft } from './validation';
 import type { AppUser, GuestDraft, GuestEntry, OutboxItem, SyncStatus } from '../types';
@@ -10,7 +11,10 @@ export function getBackoffMs(attempts: number): number {
   return Math.min(15 * 60 * 1000, 1000 * 2 ** (safeAttempts - 1));
 }
 
-export async function queueGuest(draft: GuestDraft, user: AppUser, ownerId = user.id): Promise<GuestEntry> {
+export async function queueGuest(
+  draft: GuestDraft, user: AppUser, ownerId = user.id,
+  options: { reserveQuota?: boolean; online?: boolean } = {},
+): Promise<GuestEntry> {
   const result = validateGuestDraft(draft);
   if (!result.valid || !result.value) {
     throw new Error(Object.values(result.errors)[0] || 'Data tamu belum valid.');
@@ -20,6 +24,7 @@ export async function queueGuest(draft: GuestDraft, user: AppUser, ownerId = use
   // The public Worker binds the row id and idempotency key to prevent cross-entry replay.
   const id = value.inputMethod === 'self' && value.idempotencyKey ? value.idempotencyKey : crypto.randomUUID();
   const idempotencyKey = value.idempotencyKey || id;
+  const deviceId = getDeviceId();
   const entry: GuestEntry = {
     id,
     eventId: value.eventId,
@@ -43,7 +48,7 @@ export async function queueGuest(draft: GuestDraft, user: AppUser, ownerId = use
     id: crypto.randomUUID(),
     ownerId,
     eventId: value.eventId,
-    deviceId: getDeviceId(),
+    deviceId,
     operation: 'guest.insert',
     payload: entry,
     status: 'PENDING',
@@ -60,6 +65,29 @@ export async function queueGuest(draft: GuestDraft, user: AppUser, ownerId = use
     await db.outbox.add(outbox);
   });
   await persistNativeGuestQueue(entry, outbox);
+  if (options.reserveQuota && value.inputMethod === 'staff') {
+    let claim: Awaited<ReturnType<typeof claimGuestQuotaReservation>> | undefined;
+    try {
+      claim = await claimGuestQuotaReservation(ownerId, value.eventId, value.attendeeCount, options.online ?? navigator.onLine);
+      if (claim.reservationId) {
+        const updatedEntry = { ...entry, quotaReservationId: claim.reservationId };
+        const updatedOutbox = { ...outbox, payload: updatedEntry, updatedAt: new Date().toISOString() };
+        try {
+          await db.transaction('rw', [db.guests, db.outbox], async () => {
+            await db.guests.update(entry.id, { quotaReservationId: claim!.reservationId });
+            await db.outbox.update(outbox.id, { payload: updatedEntry, updatedAt: updatedOutbox.updatedAt });
+          });
+          Object.assign(entry, updatedEntry);
+          Object.assign(outbox, updatedOutbox);
+          try { await persistNativeGuestQueue(entry, outbox); } catch { /* Dexie remains the durable queue; mirror retries during sync. */ }
+        } catch {
+          await restoreGuestQuotaClaim(ownerId, value.eventId, deviceId, claim.reservationId, value.attendeeCount).catch(() => undefined);
+        }
+      }
+    } catch {
+      // The local guest and outbox already exist. Reservation errors must never discard a capture.
+    }
+  }
   return entry;
 }
 
@@ -68,6 +96,7 @@ export interface SyncResult {
   failed: number;
   remaining: number;
   skippedOffline: boolean;
+  quotaBlocked: number;
 }
 
 export async function updateGuestSync(id: string, status: SyncStatus, lastSyncError?: string): Promise<void> {
@@ -84,6 +113,7 @@ export async function syncPending(
   ownerId: string,
   push: (item: OutboxItem) => Promise<void>,
   online = navigator.onLine,
+  force = false,
 ): Promise<SyncResult> {
   const all = await db.outbox.where('[ownerId+status]').anyOf([
     [ownerId, 'PENDING'], [ownerId, 'FAILED'],
@@ -91,12 +121,15 @@ export async function syncPending(
   const deviceId = getDeviceId();
   const now = Date.now();
   const due = all
-    .filter((item) => item.deviceId === deviceId && new Date(item.nextAttemptAt).getTime() <= now && item.attempts < MAX_SYNC_ATTEMPTS)
+    .filter((item) => item.deviceId === deviceId
+      && (force || new Date(item.nextAttemptAt).getTime() <= now)
+      && (force || item.attempts < MAX_SYNC_ATTEMPTS))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  if (online === false) return { synced: 0, failed: 0, remaining: all.length, skippedOffline: true };
+  if (online === false) return { synced: 0, failed: 0, remaining: all.length, skippedOffline: true, quotaBlocked: 0 };
 
   let synced = 0;
   let failed = 0;
+  let quotaBlocked = 0;
   for (const item of due) {
     try {
       await push(item);
@@ -107,12 +140,15 @@ export async function syncPending(
       await mirrorQueueState(item.id, item.payload.id);
       synced += 1;
     } catch (error) {
-      const attempts = item.attempts + 1;
+      const isQuotaBlocked = error instanceof Error && error.name === 'QuotaLimitError';
+      if (isQuotaBlocked) quotaBlocked += 1;
+      const attempts = isQuotaBlocked ? 0 : item.attempts + 1;
       const message = error instanceof Error ? error.message : 'Sinkronisasi gagal.';
+      const retryDelay = isQuotaBlocked ? 15 * 60 * 1000 : getBackoffMs(attempts);
       await db.transaction('rw', [db.outbox, db.guests], async () => {
         await db.outbox.update(item.id, {
           status: 'FAILED', attempts, lastError: message,
-          nextAttemptAt: new Date(Date.now() + getBackoffMs(attempts)).toISOString(),
+          nextAttemptAt: new Date(Date.now() + retryDelay).toISOString(),
           updatedAt: new Date().toISOString(),
         });
         await updateGuestSync(item.payload.id, 'FAILED', message);
@@ -124,5 +160,5 @@ export async function syncPending(
   const remaining = await db.outbox.where('[ownerId+status]').anyOf([
     [ownerId, 'PENDING'], [ownerId, 'FAILED'],
   ]).and((item) => item.deviceId === deviceId).count();
-  return { synced, failed, remaining, skippedOffline: false };
+  return { synced, failed, remaining, skippedOffline: false, quotaBlocked };
 }

@@ -30,6 +30,32 @@ describe('server entitlement normalization', () => {
     expect(normalizeEntitlement({ plan: 'free', premium: false, status: 'active', eventLimit: 999999999 }).eventLimit).toBe(10000);
   });
 
+  it('normalizes server-owned guest quotas independently from event/theme plans', () => {
+    expect(normalizeEntitlement({ plan: 'free', guestProductCode: 'free', guestLimit: 999, guestUsage: 14, guestReserved: 4 }, 'server', now))
+      .toMatchObject({ guestLimit: 50, guestUsage: 14, guestReserved: 4, guestRemaining: 36, guestAvailable: 32, guestQuotaUnlimited: false });
+    expect(normalizeEntitlement({ guestProductCode: 'plus', guestLimit: 1500, guestUsage: 25, guestReserved: 10, guestRemaining: 1475, guestAvailable: 1465 }, 'server', now))
+      .toMatchObject({ guestProductCode: 'plus', guestLimit: 1500, guestRemaining: 1475, guestAvailable: 1465 });
+    for (const [guestProductCode, guestLimit] of [['starter', 200], ['basic', 350], ['standard', 850]] as const) {
+      expect(normalizeEntitlement({ guestProductCode, guestLimit, guestUsage: 10 }, 'server', now))
+        .toMatchObject({ guestProductCode, guestLimit, guestRemaining: guestLimit - 10 });
+    }
+    expect(normalizeEntitlement({ guestProductCode: 'unlimited', guestLimit: null, guestQuotaUnlimited: true, guestUsage: 50, guestReserved: 20 }, 'server', now))
+      .toMatchObject({ guestProductCode: 'unlimited', guestLimit: null, guestRemaining: null, guestAvailable: null, guestQuotaUnlimited: true });
+    expect(normalizeEntitlement({ guestProductCode: 'plus', guestLimit: null, guestQuotaUnlimited: true }, 'server', now))
+      .toMatchObject({ guestProductCode: 'plus', guestLimit: 50, guestQuotaUnlimited: false });
+  });
+
+  it('expires cached paid guest licenses to Free 50 without mutating usage data', () => {
+    const value = JSON.stringify({
+      guestProductCode: 'pro', guestLimit: 3000, guestUsage: 600, guestReserved: 20,
+      guestQuotaExpiresAt: '2027-03-01T00:00:00.000Z', verifiedAt: '2026-11-30T12:00:00.000Z',
+    });
+    expect(parseCachedEntitlement(value, now)).toMatchObject({ guestProductCode: 'pro', guestLimit: 3000, guestUsage: 600 });
+    expect(parseCachedEntitlement(value, now + 8 * 86_400_000)).toMatchObject({
+      guestProductCode: 'free', guestLimit: 50, guestUsage: 600, guestReserved: 0, guestRemaining: 0,
+    });
+  });
+
   it('fails closed for malformed cache and defaults missing feature flags safely', () => {
     expect(parseCachedEntitlement('{broken', now)).toBeNull();
     expect(normalizeFeatureFlags({ theme_gallery: false, premium_themes: 'yes' })).toMatchObject({ theme_gallery: false, premium_themes: true });

@@ -242,6 +242,7 @@
 .theme-public .public-submit, .theme-public .public-success .button--secondary { background: var(--theme-accent); color: var(--theme-accent-fg); border-color: var(--theme-accent); }
 .theme-public .public-submit:hover { filter: brightness(.94); }
 .theme-public .success-seal { background: var(--theme-accent); color: var(--theme-accent-fg); box-shadow: 0 0 0 9px var(--theme-soft); animation: theme-success-in .45s ease both; }
+.theme-public .success-seal--pending { background: #faf1df; color: #765a25; box-shadow: 0 0 0 9px #f2e4c4; animation: none; }
 .theme-public .success-summary { background: var(--theme-bg); border-color: var(--theme-border); }
 .theme-public .success-summary svg { color: var(--theme-accent); }
 .theme-public .public-footer { color: var(--theme-muted); }

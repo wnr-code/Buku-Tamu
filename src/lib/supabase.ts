@@ -36,8 +36,10 @@ export async function workerApiFetch(path: string, init: RequestInit = {}, clien
 }
 
 export async function workerApiError(response: Response, fallback: string): Promise<Error> {
-  const body = await response.json().catch(() => null) as { error?: string } | null;
-  return new Error(body?.error || fallback);
+  const body = await response.json().catch(() => null) as { error?: string; code?: string } | null;
+  const error = new Error(body?.error || fallback);
+  if (body?.code === 'GUEST_QUOTA_EXHAUSTED' || body?.code === 'GUEST_QUOTA_RESERVATION_REQUIRED') error.name = 'QuotaLimitError';
+  return error;
 }
 
 export async function fetchPublicEvent(slug: string): Promise<PublicEventPayload> {
@@ -71,14 +73,15 @@ async function pushPublicGuest(item: OutboxItem): Promise<void> {
     }),
   });
   if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: string; retryAfter?: number } | null;
+    const body = await response.json().catch(() => null) as { error?: string; code?: string; retryAfter?: number } | null;
     const error = new Error(body?.error || `Pengiriman gagal (${response.status}).`);
     if (response.status === 429) error.name = 'RateLimitError';
+    if (body?.code === 'GUEST_QUOTA_EXHAUSTED') error.name = 'QuotaLimitError';
     throw error;
   }
 }
 
-async function pushStaffGuest(entry: GuestEntry): Promise<void> {
+async function pushStaffGuest(entry: GuestEntry, deviceId: string): Promise<void> {
   if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
   const response = await workerApiFetch('/sync/guests', {
     method: 'POST',
@@ -95,6 +98,8 @@ async function pushStaffGuest(entry: GuestEntry): Promise<void> {
       wishes: entry.wishes,
       staffNotes: entry.staffNotes,
       arrivedAt: entry.arrivedAt,
+      quotaReservationId: entry.quotaReservationId,
+      deviceId,
     }),
   });
   if (!response.ok) throw await workerApiError(response, `Sinkronisasi gagal (${response.status}).`);
@@ -102,7 +107,7 @@ async function pushStaffGuest(entry: GuestEntry): Promise<void> {
 
 export async function pushOutboxItem(item: OutboxItem): Promise<void> {
   if (item.payload.inputMethod === 'self') return pushPublicGuest(item);
-  return pushStaffGuest(item.payload);
+  return pushStaffGuest(item.payload, item.deviceId);
 }
 
 export function mapGuestRow(row: any, ownerId: string): GuestEntry {
@@ -111,6 +116,7 @@ export function mapGuestRow(row: any, ownerId: string): GuestEntry {
     eventId: row.event_id,
     ownerId,
     idempotencyKey: row.idempotency_key,
+    quotaReservationId: row.quota_reservation_id || undefined,
     guestName: row.guest_name,
     origin: row.origin || '',
     visitPurpose: row.visit_purpose || undefined,

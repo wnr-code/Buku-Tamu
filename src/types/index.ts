@@ -46,6 +46,8 @@ export interface GuestEntry {
   eventId: string;
   ownerId: string;
   idempotencyKey: string;
+  /** Server-issued attendee quota reservation consumed when this local row syncs. */
+  quotaReservationId?: string;
   guestName: string;
   origin: string;
   visitPurpose?: string;
