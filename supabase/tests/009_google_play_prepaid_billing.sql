@@ -43,9 +43,9 @@ select is(current_setting('test.google_play_order')::jsonb ->> 'googlePlayBasePl
   'The server snapshots the configured prepaid base-plan ID');
 select ok((current_setting('test.google_play_order')::jsonb ->> 'googlePlayAccountId') ~ '^[0-9a-f]{32}$',
   'The server creates a non-PII per-order Play account identifier');
-select is((select google_play_product_id_snapshot from public.billing_orders
-  where id = (current_setting('test.google_play_order')::jsonb ->> 'id')::uuid), 'starter',
-  'The order ledger retains the server-owned product snapshot');
+select is(public.get_billing_order_for_worker(
+  (current_setting('test.google_play_order')::jsonb ->> 'id')::uuid) ->> 'googlePlayProductId', 'starter',
+  'The Worker order lookup retains the server-owned product snapshot');
 
 select set_config('role', 'service_role', true);
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
