@@ -1,6 +1,6 @@
 -- Run only on a disposable local BukuTamu database with: supabase db test
 begin;
-select plan(18);
+select plan(22);
 
 select tests.create_supabase_user('theme_owner', 'theme-owner@example.com');
 select tests.create_supabase_user('theme_admin', 'theme-admin@example.com');
@@ -8,10 +8,14 @@ select tests.create_supabase_user('theme_other', 'theme-other@example.com');
 update public.profiles set is_platform_admin = true where id = tests.get_supabase_uid('theme_admin');
 
 select tests.authenticate_as('theme_owner');
-select public.create_owned_event('71000000-0000-0000-0000-000000000001', 'Acara Formal Theme Test', 'Acara formal', 'Penyelenggara', now(), '', '', 'formal-theme-test', true, 'clean-ivory');
+select public.create_owned_event('71000000-0000-0000-0000-000000000001', 'Acara Formal Theme Test', 'Acara formal', 'Penyelenggara', now(), '', '', 'formal-theme-test', true, 'modern-green');
+select ok((select bool_and(public.default_theme_for_event(event_type) = 'modern-green') from unnest(enum_range(null::public.event_type)) as event_types(event_type)), 'Every event type defaults to the single Free theme');
+select ok((select column_default like '%modern-green%' from information_schema.columns where table_schema = 'public' and table_name = 'events' and column_name = 'theme_id'), 'New event rows default to Modern Green');
+select ok(public.is_valid_theme_for_event('modern-green', 'Pernikahan') and public.is_valid_theme_for_event('modern-green', 'Acara formal'), 'Modern Green is valid across event categories');
 select throws_ok('select public.set_event_theme(''71000000-0000-0000-0000-000000000001'', ''royal-gold'')', null, null, 'A theme from another category is rejected');
 select throws_ok('select public.set_event_theme(''71000000-0000-0000-0000-000000000001'', ''black-luxury'')', null, null, 'Free owner cannot apply Premium');
-select is(public.set_event_theme('71000000-0000-0000-0000-000000000001', 'clean-ivory'), 'clean-ivory', 'Universal Free theme works without subscription');
+select throws_ok('select public.set_event_theme(''71000000-0000-0000-0000-000000000001'', ''clean-ivory'')', null, null, 'A previously Free theme now requires Premium entitlement');
+select is(public.set_event_theme('71000000-0000-0000-0000-000000000001', 'modern-green'), 'modern-green', 'Modern Green works without subscription');
 select throws_ok('update public.events set theme_id = ''modern-navy'' where id = ''71000000-0000-0000-0000-000000000001''', null, null, 'Direct table writes cannot bypass theme RPC');
 
 select tests.authenticate_as('theme_admin');
@@ -31,13 +35,13 @@ select throws_ok('select public.set_event_theme(''71000000-0000-0000-0000-000000
 select tests.authenticate_as('theme_admin');
 select public.set_platform_feature('premium_themes', false);
 reset role; set role service_role;
-select is(public.resolve_event_theme('71000000-0000-0000-0000-000000000001'), 'clean-ivory', 'Master Premium flag forces Free fallback');
+select is(public.resolve_event_theme('71000000-0000-0000-0000-000000000001'), 'modern-green', 'Master Premium flag forces Modern Green Free fallback');
 
 select tests.authenticate_as('theme_admin');
 select public.set_platform_feature('premium_themes', true);
 reset role; set role service_role;
 update public.subscriptions set current_period_ends_at = now() - interval '1 day' where owner_id = tests.get_supabase_uid('theme_owner');
-select is(public.resolve_event_theme('71000000-0000-0000-0000-000000000001'), 'clean-ivory', 'Expired subscription forces Free fallback');
+select is(public.resolve_event_theme('71000000-0000-0000-0000-000000000001'), 'modern-green', 'Expired subscription forces Modern Green fallback');
 insert into public.entitlement_grants(owner_id, product_code, expires_at)
 values (tests.get_supabase_uid('theme_owner'), 'premium_themes', now() + interval '30 days');
 select tests.authenticate_as('theme_owner');
@@ -46,12 +50,12 @@ select ok((public.get_my_entitlement() ->> 'premium')::boolean
 reset role; set role service_role;
 select is(public.resolve_event_theme('71000000-0000-0000-0000-000000000001'), 'black-luxury', 'Active one-time grant restores entitlement without payment integration');
 update public.entitlement_grants set starts_at = now() - interval '2 days', expires_at = now() - interval '1 day' where owner_id = tests.get_supabase_uid('theme_owner');
-select is(public.resolve_event_theme('71000000-0000-0000-0000-000000000001'), 'clean-ivory', 'Expired one-time grant no longer unlocks Premium');
+select is(public.resolve_event_theme('71000000-0000-0000-0000-000000000001'), 'modern-green', 'Expired one-time grant no longer unlocks Premium');
 
 select tests.authenticate_as('theme_admin');
 select public.set_platform_feature('theme_gallery', false);
 select tests.authenticate_as('theme_owner');
-select throws_ok('select public.set_event_theme(''71000000-0000-0000-0000-000000000001'', ''clean-ivory'')', null, null, 'Disabled gallery rejects changes in backend');
+select throws_ok('select public.set_event_theme(''71000000-0000-0000-0000-000000000001'', ''modern-green'')', null, null, 'Disabled gallery rejects changes in backend');
 
 reset role; set role service_role;
 select public.record_error_report('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Error', 'Sanitized test', '', '/app', 'web', 'test', '0.1.0');

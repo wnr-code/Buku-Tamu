@@ -12,7 +12,7 @@ npx supabase@3.4.0 db reset
 npx supabase@3.4.0 db test
 ```
 
-`db reset` menjalankan migrasi dari `supabase/migrations`. `db test` menjalankan pgTAP di `supabase/tests`: helper Auth lokal pada `000_test_helpers.sql`, isolasi dua tenant, lifecycle suspend/reactivate/purge pada `002_account_lifecycle.sql`, 18 assertion tema/entitlement/error pada `003_themes_entitlements_reporting.sql`, delapan assertion kategori instansi dan `visit_purpose` pada `004_universal_guest_form.sql`, 25 assertion otorisasi/penghapusan admin pada `005_platform_deletion_controls.sql`, serta 23 assertion kuota acara/konfigurasi pembayaran fail-closed pada `006_event_limits_and_payment_configuration.sql`. Helper hanya untuk database sekali pakai dan tidak berada dalam migrasi production. Sandbox tidak menyediakan Docker/Postgres; migrasi `0001`–`0008` dan job `Supabase pgTAP` telah lulus pada CI PR #15 run [`46824056627`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46824056627). Migrasi `0001`–`0010` dan seluruh pgTAP PASS pada CI PR #21 run [`46914995813`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46914995813); ini tetap pengujian database sekali pakai, bukan production.
+`db reset` menjalankan migrasi dari `supabase/migrations`. `db test` menjalankan pgTAP di `supabase/tests`: helper Auth lokal pada `000_test_helpers.sql`, isolasi dua tenant, lifecycle suspend/reactivate/purge pada `002_account_lifecycle.sql`, 22 assertion tema/entitlement/error pada `003_themes_entitlements_reporting.sql`, delapan assertion kategori instansi dan `visit_purpose` pada `004_universal_guest_form.sql`, 25 assertion otorisasi/penghapusan admin pada `005_platform_deletion_controls.sql`, serta 23 assertion kuota acara/konfigurasi pembayaran fail-closed pada `006_event_limits_and_payment_configuration.sql`. Helper hanya untuk database sekali pakai dan tidak berada dalam migrasi production. Sandbox tidak menyediakan Docker/Postgres; migrasi `0001`–`0008` dan job `Supabase pgTAP` telah lulus pada CI PR #15 run [`46824056627`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46824056627). Migrasi `0001`–`0010` dan seluruh pgTAP PASS pada CI PR #21 run [`46914995813`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46914995813); ini tetap pengujian database sekali pakai, bukan production.
 
 Jangan menjalankan `db reset` pada database berisi data yang ingin dipertahankan.
 
@@ -82,6 +82,7 @@ Column privilege mencegah pengguna authenticated memperbarui `is_platform_admin`
 - Gunakan provider email produksi; batas default bukan untuk skala publik.
 - Uji registrasi, login, logout, refresh token, reset password, dan undangan staff dengan dua akun berbeda.
 - `accept_pending_invitations` menghubungkan undangan berdasarkan email sesi yang sudah login; pengguna tidak dapat memilih email orang lain melalui parameter RPC.
+- Login Google Android menggunakan Supabase Auth OAuth melalui browser sistem, PKCE, dan callback `id.bukutamu.app://auth/callback` yang sudah ditambahkan ke Redirect URLs project. Read-back 1 Desember 2026 mengonfirmasi Google provider enabled dan kolom client ID/secret terisi; ini belum membuktikan Authorized redirect URI Google Cloud atau login end-to-end. Verifikasi client Web dan uji perangkat mengikuti [`ANDROID_GOOGLE_LOGIN.md`](ANDROID_GOOGLE_LOGIN.md). Jangan menaruh client secret di APK atau frontend.
 
 ## 6. RLS yang harus diuji
 
@@ -141,8 +142,14 @@ Migrasi `0009` sudah terdaftar di production dan lulus pgTAP CI, tetapi runtime 
 
 ## 12. Kuota Free dan konfigurasi pembayaran `202612020010`
 
-`get_my_entitlement` menghitung paket/status/kuota dari subscription dan grant aktif. `create_owned_event` memakai advisory lock per owner: akun Free dibatasi dua acara secara atomik, direct insert pada `events` dicabut dari `authenticated`, dan entitlement berbayar aktif tidak dibatasi kuota Free. Data acara lama tidak dihapus.
+`get_my_entitlement` menghitung entitlement dan lisensi tamu dari server. Kuota tamu Free adalah 50 attendee lintas semua acara; jumlah acara per paket tidak ditetapkan. Migrasi lokal `202612020013_remove_unapproved_free_event_limit.sql` mengubah resolver agar hanya override Super Admin yang eksplisit membatasi jumlah acara. `create_owned_event` tetap memakai advisory lock, direct insert pada `events` tetap dicabut dari `authenticated`, dan data acara lama tidak dihapus. Migrasi koreksi belum diterapkan ke database.
 
-Migrasi juga menambahkan konfigurasi provider non-secret dan receipt webhook dengan RLS admin. Secret-shaped config ditolak; Xendit, Midtrans, dan Play Billing tidak dapat diaktifkan sebelum checkout server diimplementasikan. Trakteer tetap memerlukan secret Worker dan bukti pembayaran yang diverifikasi.
+Migrasi juga menambahkan konfigurasi provider non-secret dan receipt webhook dengan RLS admin. Secret-shaped config ditolak. Midtrans checkout/status worker dan Google Play prepaid order/verification/RTDN sudah ditambahkan pada migration lokal `202612020012`–`202612020015`; RPC browser menolak enablement dan provider tetap disabled sampai readiness server lulus. Xendit masih belum diimplementasikan. Trakteer tetap memerlukan secret Worker dan bukti pembayaran yang diverifikasi.
 
-Migrasi `0010` telah terdaftar di production dan 23 assertion pgTAP lulus pada CI PR #21 [`46914995813`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46914995813). Kuota dengan akun production berbayar dan order/grant pembayaran nyata tetap NOT TESTED; PR #21 tidak menjalankan migrasi baru.
+Migrasi `0010` dan tesnya lulus pada CI database sekali pakai di PR #21 [`46914995813`](https://github.com/wnr-code/Buku-Tamu/actions/runs/46914995813); hasil CI bukan bukti schema production. Migration `202612020013`–`202612020015` dan test Google Play baru tetap lokal, belum diterapkan atau diuji pada database Supabase production/disposable. Tidak ada migration production yang dijalankan dalam pekerjaan ini. Koreksi batas acara `202612020013` masih lokal dan harus ditinjau sebelum penerapan. Status kuota pada akun/database production tidak diverifikasi melalui perubahan ini.
+
+## 13. Satu tema Free universal `202612020014`
+
+Kebijakan yang dikonfirmasi adalah Modern Green sebagai satu-satunya tema Free dan fallback lintas kategori; 14 tema lain memerlukan entitlement Premium. Migrasi `202612020014_single_universal_free_theme_modern_green.sql` mengganti default SQL, validator kategori, resolver entitlement, guard insert, dan RPC `set_event_theme`. Kolom tema acara hanya mendapat default baru; baris `events.theme_id`, preferensi tema tersimpan, dan data tamu tidak ditulis ulang. Akun tanpa Premium melihat Modern Green sebagai tema efektif, sementara Premium mempertahankan desain lama.
+
+Migration dan pgTAP `003_themes_entitlements_reporting.sql` (22 assertion) bersifat lokal dan belum dijalankan. Tidak ada migrasi/deploy production dalam perubahan ini.

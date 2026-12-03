@@ -7,6 +7,8 @@ The primary deployment configuration is **`wrangler.jsonc` at the repository roo
 Entry point: `cloudflare/worker.ts`; binding/runtime: `cloudflare/env.ts`.
 
 - `GET /api/health`: ketersediaan binding, **bukan** deep health check.
+- `GET /api/payments/catalog`: katalog server dan readiness provider Midtrans/Google Play.
+- `POST /api/payments/midtrans/checkout` dan `GET /api/payments/orders/:id`: checkout serta rekonsiliasi order yang selalu diverifikasi server.
 - `GET /api/public/events/:slug`: metadata acara publik yang disanitasi.
 - `POST /api/public/guests`: input mandiri, validasi, rate-limit, idempotency.
 - `POST /api/sync/guests`: input petugas dengan Bearer JWT pengguna; PostgREST/RLS tetap menegakkan hak akses.
@@ -18,6 +20,8 @@ Entry point: `cloudflare/worker.ts`; binding/runtime: `cloudflare/env.ts`.
 - `DELETE /api/platform/events/:eventId`: khusus Super Admin aktif; bersihkan/verifikasi R2 + legacy Storage sebelum RPC hapus acara.
 - `POST /api/platform/purge`: khusus Super Admin aktif; picu hingga 10 job purge yang sudah jatuh tempo, dengan rate limit terpisah.
 - Scheduled handler setiap 15 menit: klaim dan proses purge akun yang jatuh tempo.
+
+Untuk APK Android, `VITE_PUBLIC_API_URL` adalah origin Worker; klien membentuk `GET {origin}/api/payments/catalog`. Respons JSON 404 `Endpoint tidak ditemukan.` berarti route tidak ada pada Worker/origin yang sedang dipakai (misalnya deployment tertinggal atau domain menunjuk Worker lain); permintaan belum mencapai RPC Supabase. Respons 503 dari route katalog berbeda: Worker ada tetapi katalog/database belum siap. Kuota yang ditampilkan aplikasi berasal dari RPC `get_my_entitlement` di Supabase, terpisah dari katalog pembelian. Jangan menafsirkan 404 katalog sebagai hilangnya lisensi atau mengulang request tanpa memperbarui routing/deployment yang disetujui.
 
 Service-role key hanya ada di Worker. Request sinkronisasi petugas memakai JWT pengguna sebagai `Authorization`, bukan Bearer service role. Error internal tidak dikirim sebagai SQL/stack trace ke browser.
 
@@ -147,7 +151,7 @@ Deploy lokal production hanya untuk operator yang sudah terautentikasi:
 
 ```bash
 VITE_APP_MODE=production npm run worker:deploy
-# Setara dengan: npm run build && npx wrangler deploy --config wrangler.jsonc
+# wrangler.jsonc menjalankan npm run build melalui build.command sebelum deploy
 ```
 
 ## 8. Cloudflare Workers Builds connected to GitHub
@@ -158,11 +162,13 @@ Use these production settings for the `buku-tamu` service:
 
 1. Production branch: `main`.
 2. Root directory: `/`.
-3. Build command: `npm run build`.
-4. Deploy command: `npx wrangler deploy --config wrangler.jsonc`.
-5. Build variable: `VITE_APP_MODE=production`.
+3. Cloudflare Build command: leave empty; `wrangler.jsonc` runs `npm run build` through its `build.command` before both Preview and deploy. If a dashboard build command is set, it will duplicate this build.
+4. Production deploy command: `npx wrangler deploy --config wrangler.jsonc`.
+5. Scope `VITE_APP_MODE=production` to production builds only. Leave it unset or set it to `demo` for PR Previews.
 
-The build must create `dist/` before deployment because `wrangler.jsonc` points to that directory. `npx wrangler preview` is not a production deployment command. Do not treat a preview build as proof of a production deployment. Preserve the existing Worker secrets and bindings.
+The Worker configuration points its static assets at `dist/`. The latest PR build log showed that Cloudflare ran `npx wrangler preview` without first running a build, so Wrangler could not find that directory. The root `build.command` now runs `npm run build` as part of Wrangler Preview/deploy, even when the Cloudflare dashboard Build command is empty. The PR log also showed that `wrangler preview` requires a `previews` block; the root config intentionally sets `"previews": {}` so Preview does not inherit production KV, R2, or vars/secrets. The preview can serve the Web assets, but API routes that require those bindings are not a production-like test and may fail closed. Do not copy production resource IDs or secrets into the Preview block. If full API preview testing is needed, first provision dedicated non-production KV/R2 resources and explicitly configure only those under `previews`.
+
+`npx wrangler preview` is not a production deployment command. For the production branch, use the `npx wrangler deploy --config wrangler.jsonc` deploy command above. Do not treat a preview build as proof of a production deployment. Preserve the existing Worker secrets and bindings.
 
 After Cloudflare reports a successful production build for the `main` commit, manually run the **Production read-only smoke** workflow. It uses the live production API and blocks requests other than GET/HEAD. Do not run it against preview or mock data.
 

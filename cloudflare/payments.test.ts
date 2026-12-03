@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseTrakteerReceipt, paymentProviderRuntime, verifyWebhookToken } from './payments';
+import { getMidtransStatus, mapMidtransStatus, normalizeIdrGrossAmount, parseMidtransNotification, parseMidtransStatus, parseTrakteerReceipt, paymentProviderRuntime, verifyMidtransNotification, verifyWebhookToken } from './payments';
 import worker from './worker';
 import type { Env } from './env';
 
@@ -22,6 +22,54 @@ describe('payment receipt security', () => {
     await expect(verifyWebhookToken('wrong-secret-value', secret)).resolves.toBe(false);
     await expect(verifyWebhookToken('short', 'short')).resolves.toBe(false);
     await expect(verifyWebhookToken(secret, undefined)).resolves.toBe(false);
+  });
+
+  it('keeps Midtrans offline until the server acknowledges the reviewed Signature Secret Key configuration', async () => {
+    const env = {
+      ...environment(), MIDTRANS_SERVER_KEY: 'midtrans-server-key-placeholder',
+      MIDTRANS_SIGNATURE_SECRET_KEY: 'midtrans-signature-placeholder', MIDTRANS_ENVIRONMENT: 'sandbox',
+    };
+    expect(paymentProviderRuntime(env).midtrans.configured).toBe(false);
+    await expect(getMidtransStatus(env, 'BT-00000000000000000000000000000000')).rejects.toThrow('MIDTRANS_NOT_CONFIGURED');
+    expect(fetch).not.toHaveBeenCalled();
+    env.MIDTRANS_SIGNATURE_CONFIG_VERIFIED = 'verified';
+    expect(paymentProviderRuntime(env).midtrans.configured).toBe(true);
+    env.MIDTRANS_SIGNATURE_SECRET_KEY = 'short';
+    expect(paymentProviderRuntime(env).midtrans.configured).toBe(false);
+  });
+
+  it('verifies notifications with the Signature Secret Key and supports safe key rotation', async () => {
+    const signatureSecretKey = 'signature-secret-placeholder-for-test';
+    const previousSecretKey = 'previous-signature-secret-placeholder';
+    const signatureFor = async (key: string) => {
+      const digest = await crypto.subtle.digest('SHA-512', new TextEncoder().encode('BT-ORDER-1' + '200' + '99999.00' + key));
+      return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    };
+    const signature = await signatureFor(signatureSecretKey);
+    const notification = parseMidtransNotification(JSON.stringify({
+      order_id: 'BT-ORDER-1', status_code: '200', gross_amount: '99999.00', signature_key: signature,
+    }));
+    expect(notification).not.toBeNull();
+    await expect(verifyMidtransNotification(notification!, signatureSecretKey)).resolves.toBe(true);
+    await expect(verifyMidtransNotification(notification!, 'wrong-key-placeholder')).resolves.toBe(false);
+    const oldSignatureNotification = { ...notification!, signatureKey: await signatureFor(previousSecretKey) };
+    await expect(verifyMidtransNotification(oldSignatureNotification, signatureSecretKey, previousSecretKey)).resolves.toBe(true);
+    await expect(verifyMidtransNotification(oldSignatureNotification, signatureSecretKey)).resolves.toBe(false);
+    expect(parseMidtransNotification(JSON.stringify({ order_id: 'BT-ORDER-1', status_code: '200', gross_amount: '1.01', signature_key: signature }))).toBeNull();
+  });
+
+  it('maps only authoritative terminal statuses to a paid grant candidate', () => {
+    expect(normalizeIdrGrossAmount('99999.00')).toBe('99999');
+    expect(normalizeIdrGrossAmount('99999.01')).toBeNull();
+    const status = (overrides: Record<string, unknown>) => parseMidtransStatus({
+      order_id: 'BT-ORDER-1', transaction_id: 'txn-transaction-1', status_code: '200',
+      gross_amount: '99999.00', currency: 'IDR', transaction_status: 'settlement', ...overrides,
+    });
+    expect(mapMidtransStatus(status({})!)).toBe('paid');
+    expect(mapMidtransStatus(status({ transaction_status: 'capture', payment_type: 'credit_card', fraud_status: 'accept' })!)).toBe('paid');
+    expect(mapMidtransStatus(status({ transaction_status: 'capture', payment_type: 'bank_transfer' })!)).toBe('review_required');
+    expect(mapMidtransStatus(status({ transaction_status: 'settlement', fraud_status: 'challenge' })!)).toBe('review_required');
+    expect(mapMidtransStatus(status({ transaction_status: 'expire' })!)).toBe('expired');
   });
 
   it('keeps only a bounded transaction ID and payload digest', async () => {

@@ -1,6 +1,23 @@
 apply plugin: 'com.android.application'
 
+def uploadStoreFile = providers.environmentVariable('BUKUTAMU_UPLOAD_STORE_FILE').orNull
+def uploadStorePassword = providers.environmentVariable('BUKUTAMU_UPLOAD_STORE_PASSWORD').orNull
+def uploadKeyAlias = providers.environmentVariable('BUKUTAMU_UPLOAD_KEY_ALIAS').orNull
+def uploadKeyPassword = providers.environmentVariable('BUKUTAMU_UPLOAD_KEY_PASSWORD').orNull
+def uploadSigningConfigured = [uploadStoreFile, uploadStorePassword, uploadKeyAlias, uploadKeyPassword].every { it?.trim() } &&
+    file(uploadStoreFile).isFile()
+
 android {
+    signingConfigs {
+        if (uploadSigningConfigured) {
+            upload {
+                storeFile file(uploadStoreFile)
+                storePassword uploadStorePassword
+                keyAlias uploadKeyAlias
+                keyPassword uploadKeyPassword
+            }
+        }
+    }
     namespace "id.bukutamu.app"
     compileSdk rootProject.ext.compileSdkVersion
     buildFeatures {
@@ -21,8 +38,19 @@ android {
     }
     buildTypes {
         release {
+            if (uploadSigningConfigured) signingConfig signingConfigs.upload
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+tasks.configureEach { task ->
+    if (task.name in ['bundleRelease', 'packageRelease']) {
+        task.doFirst {
+            if (!uploadSigningConfigured) {
+                throw new GradleException('A Play-uploadable release requires BUKUTAMU_UPLOAD_STORE_FILE, BUKUTAMU_UPLOAD_STORE_PASSWORD, BUKUTAMU_UPLOAD_KEY_ALIAS, and BUKUTAMU_UPLOAD_KEY_PASSWORD; keep the keystore and values outside Git.')
+            }
         }
     }
 }

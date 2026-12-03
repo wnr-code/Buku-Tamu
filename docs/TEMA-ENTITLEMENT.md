@@ -4,17 +4,17 @@ Status dokumen: implementasi repository 1 Desember 2026. Tidak ada migrasi/deplo
 
 ## 1. Registry 15 tema
 
-Sumber kebenaran frontend: `src/lib/themes.ts`. Sumber kebenaran otorisasi: migrasi `202612010006_themes_entitlements_reporting.sql`.
+Sumber kebenaran frontend: `src/lib/themes.ts`. Migrasi `202612020014_single_universal_free_theme_modern_green.sql` memperbarui otorisasi/default database agar sama dengan registry; file tersebut lokal dan belum diterapkan ke production.
 
 | Kategori | Free | Premium |
 | --- | --- | --- |
-| Pernikahan | Royal Gold | Blush Romance, Burgundy |
-| Khitanan | Islamic Emerald | Sky Blue, Little Prince |
-| Aqiqah | Soft Pastel | Botanical, Islamic |
-| Syukuran/kategori umum | Clean Ivory (universal) | Earth Tone, Modern Green |
-| Acara formal | Clean Ivory (fallback universal) | Black Luxury, Modern Navy, Executive Mono |
+| Pernikahan | Modern Green (universal) | Royal Gold, Blush Romance, Burgundy |
+| Khitanan | Modern Green (universal) | Islamic Emerald, Sky Blue, Little Prince |
+| Aqiqah | Modern Green (universal) | Soft Pastel, Botanical, Islamic |
+| Syukuran/kategori umum | Modern Green (universal) | Clean Ivory, Earth Tone |
+| Acara formal | Modern Green (universal) | Black Luxury, Modern Navy, Executive Mono |
 
-Total: **4 Free + 11 Premium = 15**. Clean Ivory dapat digunakan pada kategori tanpa desain Free khusus. Tema tidak mengubah struktur tamu, UUID/idempotency key, outbox, validasi, maupun hak akses.
+Total: **1 Free + 14 Premium = 15**. Modern Green adalah satu-satunya Free theme, berlaku selamanya, dan dapat digunakan lintas seluruh kategori. Empat desain yang sebelumnya berstatus Free kini memerlukan Premium; pilihan lama tetap tersimpan dan pengguna tanpa Premium melihat fallback Modern Green. Tema tidak mengubah struktur tamu, UUID/idempotency key, outbox, validasi, maupun hak akses.
 
 Setiap kartu memiliki empat preview: form tamu, check-in petugas, layar sukses, serta QR/papan petunjuk. Thumbnail dibuat dari CSS/DOM ringan, memakai `content-visibility`, tanpa paket gambar besar. Route galeri dilazy-load dan masuk precache PWA setelah build. QR selalu memakai bidang putih dan modul gelap agar dapat dipindai.
 
@@ -33,12 +33,12 @@ Free dapat melihat semua preview Premium tetapi tidak dapat menerapkannya. Pengg
 
 ## 3. Paket dan masa aktif
 
-Paket akun yang dapat dikelola Super Admin: **Free, Pro, Premium**. Sesuai permintaan galeri yang hanya memiliki dua tier, **Pro tidak otomatis membuka tema Premium**. Tema Premium memerlukan paket Premium aktif, grant satu kali aktif, atau akun platform admin aktif.
+Paket akun yang dapat dikelola Super Admin: **Free, Pro, Premium**. Free adalah akses dasar seumur hidup dengan kuota 50 attendee lintas acara dan satu tema Modern Green; jumlah acara paket tidak dibatasi. Sesuai permintaan galeri yang hanya memiliki dua tier, **Pro tidak otomatis membuka tema Premium**. Tema Premium memerlukan paket Premium aktif, grant satu kali aktif, atau akun platform admin aktif.
 
 - Status langganan efektif: `active` dan `trialing`.
 - `past_due`, `cancelled`, dan periode yang sudah berakhir tidak membuka Premium.
 - `entitlement_grants` menyiapkan pembelian satu kali/manual grant, refund, revocation, periode, dan referensi eksternal.
-- Tidak ada checkout, payment gateway, atau klaim kepatuhan Google Play. Kebijakan pembelian harus ditentukan sebelum pembayaran diimplementasikan.
+- Order prepaid Google Play dan verifikasi server Developer API/RTDN telah diimplementasikan terpisah dari entitlement tema. Migration belum diterapkan, provider tetap disabled, dan kebijakan pembelian/kepatuhan Play belum dinyatakan lulus; tidak ada klaim compliance.
 - Jika langganan kedaluwarsa tetapi grant masih aktif, tanggal grant yang berlaku digunakan; tanggal kedaluwarsa lama tidak menutupi hak aktif lainnya.
 
 Frontend menyimpan entitlement per akun pada IndexedDB. Cache Premium tanpa tanggal akhir tetap kedaluwarsa setelah tujuh hari dan wajib diverifikasi online. Cache dengan `currentPeriodEndsAt` berakhir pada tanggal tersebut. Perubahan tema tidak pernah mengandalkan boolean buatan client tanpa RPC backend.
@@ -91,8 +91,8 @@ Status `pending`, `linked`, `failed`, dan `not_configured` terlihat pada portal.
 
 Urutan yang disarankan setelah backup dan dry-run:
 
-1. Terapkan migrasi BukuTamu sampai `202612010005_event_formal_type.sql`, lalu `202612010006_themes_entitlements_reporting.sql` pada **project BukuTamu yang sesuai**.
-2. Jalankan `supabase db test`; `003_themes_entitlements_reporting.sql` memiliki 18 assertion tetapi belum dijalankan di sandbox.
+1. Terapkan migrasi BukuTamu dalam urutan versi pada **project BukuTamu yang sesuai**. Migrasi `202612020014_single_universal_free_theme_modern_green.sql` harus melewati review/approval dan saat ini masih lokal.
+2. Jalankan `supabase db test`; `003_themes_entitlements_reporting.sql` saat ini memiliki 22 assertion dan belum dijalankan setelah perubahan kebijakan.
 3. Pasang `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` pada Worker.
 4. Untuk Android, build dengan `VITE_APP_MODE=production`; konfigurasi publik native ada di `config/public-runtime.json`. Jangan menambahkan reporter secret/service-role key ke APK.
 5. Untuk issue otomatis, pasang `GITHUB_ISSUE_TOKEN` dengan hak minimum menulis issue pada `wnr-code/Buku-Tamu`. Owner/repo non-secret sudah ada di `wrangler.jsonc`.

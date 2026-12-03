@@ -63,6 +63,42 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForSelector('.modal', { hidden: true });
 
+  // Seed a different demo-only theme so the gallery and confirmation can be audited
+  // without changing any production entitlement or theme policy.
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('buku-tamu-local-v1');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      const transaction = database.transaction('events', 'readwrite');
+      const store = transaction.objectStore('events');
+      const read = store.get('demo-event-nadia-bima');
+      read.onerror = () => reject(read.error);
+      read.onsuccess = () => {
+        if (!read.result) { reject(new Error('Demo event fixture is missing.')); return; }
+        store.put({ ...read.result, themeId: 'clean-ivory', requestedThemeId: 'clean-ivory' });
+      };
+      transaction.oncomplete = () => { database.close(); resolve(true); };
+      transaction.onerror = () => reject(transaction.error);
+    };
+  }));
+
+  await page.goto(`${base}/app/themes`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.waitForSelector('.theme-card-grid', { timeout: 20000 });
+  await audit('theme-gallery');
+  await page.click('[data-theme-id="burgundy-heritage"] .theme-card__preview');
+  await page.waitForSelector('.theme-detail', { timeout: 15000 });
+  await audit('theme-detail');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.modal', { hidden: true });
+  await page.click('[data-theme-id="modern-green"] .theme-card__preview');
+  await page.waitForSelector('.theme-detail__footer button:not([disabled])', { timeout: 15000 });
+  await page.click('.theme-detail__footer button:not([disabled])');
+  await page.waitForSelector('.theme-apply-confirmation', { timeout: 15000 });
+  await audit('theme-confirmation');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.modal', { hidden: true });
+
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
   await page.goto(`${base}/e/nadia-bima#formulir`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForSelector('.public-guest-form', { timeout: 20000 });

@@ -98,14 +98,34 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      # GitHub-hosted Ubuntu runners already provide Android SDK/cmdline-tools.
+      - uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+      - name: Install Android API 36 SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
       - run: npm ci --no-audit --no-fund
       - name: Sync the latest Web UI with explicit production data configuration
         run: npm run android:sync
         env:
           VITE_APP_MODE: production
-      - run: ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
+      - name: Run Android unit tests and debug build
+        shell: bash
         working-directory: android
+        run: |
+          log="$RUNNER_TEMP/android-gradle.log"
+          if ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace >"$log" 2>&1; then
+            cat "$log"
+          else
+            status=$?
+            cat "$log"
+            details=$(grep -Ei 'FAILURE:|What went wrong|Execution failed|Could not|Exception|Caused by:|error:' "$log" | tail -n 12 | paste -sd ' ' - || true)
+            if [[ -z "$details" ]]; then details=$(tail -n 12 "$log" | paste -sd ' ' -); fi
+            details=${details//'%'/'%25'}
+            details=${details//$'\r'/'%0D'}
+            details=${details//$'\n'/'%0A'}
+            printf '::error title=Android Gradle failure::%s\n' "$details"
+            exit "$status"
+          fi
       - name: Verify the APK packages this exact Web UI build
         run: npm run test:android-apk
       - uses: actions/upload-artifact@v4
@@ -127,6 +147,7 @@ jobs:
       - run: supabase db start
       - run: docker pull --quiet public.ecr.aws/supabase/pg_prove:3.36
       - name: Run Supabase pgTAP
+        id: pgtap
         shell: bash
         run: |
           if output=$(supabase db test 2>&1); then
@@ -138,6 +159,19 @@ jobs:
               printf '::error::%s\n' "$line"
             done
             exit 1
+          fi
+      - name: Diagnose Google Play pgTAP in isolation
+        if: ${{ failure() && steps.pgtap.outcome == 'failure' }}
+        shell: bash
+        run: |
+          if output=$(supabase --debug db test supabase/tests/009_google_play_prepaid_billing.sql 2>&1); then
+            printf '%s\n' "$output"
+            echo '::notice::The isolated Google Play database test passes; inspect the full-suite test runner output.'
+          else
+            printf '%s\n' "$output"
+            printf '%s\n' "$output" | tr '\r' '\n' | sed -E 's/\x1B\[[0-9;]*[[:alpha:]]//g' | tail -n 45 | while IFS= read -r line; do
+              printf '::error title=Isolated Google Play pgTAP failure::%s\n' "$line"
+            done
           fi
       - run: supabase stop --no-backup
         if: always()

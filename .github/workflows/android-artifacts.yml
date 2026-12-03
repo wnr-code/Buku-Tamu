@@ -1,0 +1,136 @@
+name: Android APK and Play AAB
+
+on:
+  push:
+    branches:
+      - arena/0fe48ef3-buku-tamu
+    paths:
+      - '.github/workflows/android-artifacts.yml'
+      - 'android/**'
+      - 'capacitor.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/run-android-gradle.mjs'
+      - 'src/**'
+      - 'public/**'
+      - 'config/**'
+  workflow_dispatch:
+    inputs:
+      google_android_login_enabled:
+        description: Include Google sign-in in this Android test build
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Build APK and signed AAB
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      VITE_GOOGLE_ANDROID_LOGIN_ENABLED: ${{ inputs.google_android_login_enabled && 'true' || vars.GOOGLE_ANDROID_LOGIN_ENABLED }}
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '22.22.3'
+          cache: npm
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          accept-android-sdk-licenses: true
+
+      - name: Install Android API 36 SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v6.4.1
+
+      - name: Install dependencies and run checks
+        run: |
+          npm ci
+          npm test
+          npm run lint
+          npm run worker:check
+
+      - name: Build and sync Capacitor app
+        run: npm run android:sync
+
+      - name: Build debug APK
+        run: node scripts/run-android-gradle.mjs assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bukutamu-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Prepare Play upload keystore
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" && -z "$STORE_PASSWORD" && -z "$KEY_ALIAS" && -z "$KEY_PASSWORD" ]]; then
+            echo 'configured=false' >> "$GITHUB_OUTPUT"
+            echo '::notice::Debug APK dibuat. Signed AAB/release APK dilewati karena GitHub Actions upload-key secrets belum ditambahkan.'
+            exit 0
+          fi
+          if [[ -z "$KEYSTORE_BASE64" || -z "$STORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            echo '::error::Semua empat Android upload-key secrets wajib diisi sebelum signed release dibangun.'
+            exit 1
+          fi
+
+          KEYSTORE_PATH="$RUNNER_TEMP/bukutamu-upload.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          printf 'BUKUTAMU_UPLOAD_STORE_FILE=%s\n' "$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          printf 'BUKUTAMU_UPLOAD_STORE_PASSWORD=%s\n' "$STORE_PASSWORD" >> "$GITHUB_ENV"
+          printf 'BUKUTAMU_UPLOAD_KEY_ALIAS=%s\n' "$KEY_ALIAS" >> "$GITHUB_ENV"
+          printf 'BUKUTAMU_UPLOAD_KEY_PASSWORD=%s\n' "$KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo 'configured=true' >> "$GITHUB_OUTPUT"
+
+      - name: Build signed Play AAB and release APK
+        if: steps.signing.outputs.configured == 'true'
+        run: |
+          node scripts/run-android-gradle.mjs bundleRelease
+          node scripts/run-android-gradle.mjs assembleRelease
+
+      - name: Upload signed release artifacts
+        if: steps.signing.outputs.configured == 'true'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bukutamu-play-release
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Explain release signing setup
+        if: steps.signing.outputs.configured != 'true'
+        run: |
+          {
+            echo '## Android artifacts'
+            echo '- Debug APK is available in the `bukutamu-debug-apk` artifact.'
+            echo '- Play-uploadable AAB and release APK were not built because signing secrets are not configured.'
+            echo '- Add `ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_UPLOAD_STORE_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS`, and `ANDROID_UPLOAD_KEY_PASSWORD` under repository Settings → Secrets and variables → Actions, then run this workflow again.'
+          } >> "$GITHUB_STEP_SUMMARY"

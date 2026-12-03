@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 interface WorkerConfig {
   name: string;
   main: string;
+  build: { command: string };
   keep_vars: boolean;
   assets: {
     directory: string;
@@ -13,6 +14,7 @@ interface WorkerConfig {
   kv_namespaces: Array<{ binding: string; id: string }>;
   r2_buckets: Array<{ binding: string; bucket_name: string }>;
   triggers: { crons: string[] };
+  previews: Record<string, unknown>;
 }
 
 const config = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8')) as WorkerConfig;
@@ -31,10 +33,18 @@ describe('combined Web and API Worker deployment', () => {
     });
   });
 
+  it('builds Web assets before Wrangler deploy and preview commands', () => {
+    expect(config.build.command).toBe('npm run build');
+  });
+
   it('retains the required KV, R2, and scheduled purge bindings', () => {
     expect(config.kv_namespaces.map(({ binding }) => binding)).toEqual(['RATE_LIMIT', 'APP_CONFIG']);
     expect(config.r2_buckets).toEqual([{ binding: 'BukuTamu', bucket_name: 'cloud' }]);
     expect(config.triggers.crons).toEqual(['*/15 * * * *']);
+  });
+
+  it('keeps Cloudflare Worker Previews isolated from production bindings', () => {
+    expect(config.previews).toEqual({});
   });
 
   it('does not reintroduce the Pages redirect rejected by Workers Assets', () => {

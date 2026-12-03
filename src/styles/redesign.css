@@ -818,9 +818,24 @@ html[data-app-platform='android'] .mobile-bottom-nav .mobile-add {
   html[data-app-platform='android'] .main-shell { margin-left: 258px; }
 }
 @media (max-width: 900px) {
+  html[data-app-platform='android'] .app-shell { height: 100dvh; min-height: 0; overflow: hidden; }
   html[data-app-platform='android'] .sidebar { top: env(safe-area-inset-top); height: calc(100dvh - env(safe-area-inset-top)); border-radius: 0 24px 24px 0; }
-  html[data-app-platform='android'] .main-shell { margin-left: 0; }
-  html[data-app-platform='android'] .page-content { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
+  html[data-app-platform='android'] .main-shell {
+    height: 100dvh; min-height: 0; margin-left: 0; display: flex; flex-direction: column; overflow: hidden;
+  }
+  html[data-app-platform='android'] .topbar { position: relative; top: auto; flex: 0 0 auto; }
+  html[data-app-platform='android'] .offline-banner { flex: 0 0 auto; }
+  html[data-app-platform='android'] .page-content {
+    flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch; padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  html[data-app-platform='android'] .mobile-bottom-nav {
+    height: calc(68px + env(safe-area-inset-bottom));
+    padding: 5px max(12px, env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  html[data-app-platform='android'] .mobile-bottom-nav a { min-height: 48px; padding: 3px 5px; gap: 2px; font-size: 10px; }
+  html[data-app-platform='android'] .mobile-bottom-nav a svg { padding: 3px 10px; }
+  html[data-app-platform='android'] .mobile-bottom-nav .mobile-add { width: 48px; height: 50px; margin-top: -12px; border-radius: 16px; }
 }
 @media (max-width: 760px) {
   html[data-app-platform='android'] .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -836,13 +851,13 @@ html[data-app-platform='android'] .mobile-bottom-nav .mobile-add {
     padding-left: max(13px, env(safe-area-inset-left));
     padding-right: max(13px, env(safe-area-inset-right));
   }
-  html[data-app-platform='android'] .page-content { padding: 17px 13px calc(120px + env(safe-area-inset-bottom)); }
+  html[data-app-platform='android'] .page-content { padding: 17px 13px calc(76px + env(safe-area-inset-bottom)); }
   html[data-app-platform='android'] .welcome-row { padding: 19px 16px; }
   html[data-app-platform='android'] .welcome-row h2 { font-size: 21px; }
   html[data-app-platform='android'] .stat-card { min-height: 137px; }
-  html[data-app-platform='android'] .mobile-bottom-nav { height: calc(82px + env(safe-area-inset-bottom)); }
-  html[data-app-platform='android'] .mobile-bottom-nav a { min-width: 52px; }
-  html[data-app-platform='android'] .mobile-bottom-nav .mobile-add { width: 53px; height: 56px; }
+  html[data-app-platform='android'] .mobile-bottom-nav { height: calc(68px + env(safe-area-inset-bottom)); }
+  html[data-app-platform='android'] .mobile-bottom-nav a { min-width: 48px; }
+  html[data-app-platform='android'] .mobile-bottom-nav .mobile-add { width: 48px; height: 50px; }
   html[data-app-platform='android'] .guest-card-list { gap: 12px; padding: 13px; }
   html[data-app-platform='android'] .guest-card { padding: 15px; }
   html[data-app-platform='android'] .modal-layer { padding-top: max(16px, env(safe-area-inset-top)); }

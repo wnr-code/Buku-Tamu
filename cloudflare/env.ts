@@ -11,8 +11,20 @@ export interface Env {
   XENDIT_WEBHOOK_TOKEN?: string;
   MIDTRANS_SERVER_KEY?: string;
   MIDTRANS_SIGNATURE_SECRET_KEY?: string;
+  /** Old Signature Secret Key accepted temporarily while Midtrans retries pre-rotation notifications. */
+  MIDTRANS_SIGNATURE_PREVIOUS_SECRET_KEY?: string;
+  /** Non-secret deployment setting. Must be exactly `sandbox` or `production`; unset is fail-closed. */
+  MIDTRANS_ENVIRONMENT?: string;
+  /** Explicit operator acknowledgement after checking current official notification-signature docs. */
+  MIDTRANS_SIGNATURE_CONFIG_VERIFIED?: string;
   GOOGLE_PLAY_PACKAGE_NAME?: string;
   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON?: string;
+  /** Exact HTTPS URL used as the Pub/Sub push OIDC audience. */
+  GOOGLE_PLAY_RTDN_AUDIENCE?: string;
+  /** Email of the service account configured for authenticated Pub/Sub push. */
+  GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL?: string;
+  /** Operator acknowledgement set only after Developer API, RTDN, and active Play base plans are tested. */
+  GOOGLE_PLAY_CONFIG_VERIFIED?: string;
   RATE_LIMIT: KVNamespace;
   APP_CONFIG: KVNamespace;
   BukuTamu: R2Bucket;

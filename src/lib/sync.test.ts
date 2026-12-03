@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { db } from './db';
+import { db, getDeviceId } from './db';
 import { getBackoffMs, queueGuest, syncPending } from './sync';
 import type { AppUser, GuestDraft, OutboxItem } from '../types';
 
@@ -29,6 +29,26 @@ describe('offline outbox', () => {
     expect(queued).toHaveLength(1);
     expect(queued[0].deviceId).toBeTruthy();
     expect(queued[0].payload.idempotencyKey).toBe(entry.idempotencyKey);
+  });
+
+  it('attaches a previously server-issued device quota reservation to offline guest rows', async () => {
+    const deviceId = getDeviceId();
+    const reservationId = crypto.randomUUID();
+    const stateKey = `guest-quota-reservations:${user.id}:event-a:${deviceId}`;
+    await db.meta.put({ key: stateKey, value: JSON.stringify({
+      deviceId, reservations: [{ reservationId, reservedUnits: 10, remainingUnits: 10 }],
+    }) });
+    const entry = await queueGuest(draft(), user, user.id, { reserveQuota: true, online: false });
+    expect(entry.quotaReservationId).toBe(reservationId);
+    expect((await db.outbox.toArray())[0].payload.quotaReservationId).toBe(reservationId);
+    expect(JSON.parse((await db.meta.get(stateKey))!.value).reservations[0].remainingUnits).toBe(8);
+  });
+
+  it('still records local rows when an offline quota allocation is unavailable', async () => {
+    const entry = await queueGuest(draft(), user, user.id, { reserveQuota: true, online: false });
+    expect(entry.quotaReservationId).toBeUndefined();
+    expect(await db.guests.get(entry.id)).toBeDefined();
+    expect((await db.outbox.toArray())[0].payload.id).toBe(entry.id);
   });
 
   it('uses the public idempotency key as the row id required by the Worker', async () => {
@@ -66,6 +86,37 @@ describe('offline outbox', () => {
     expect(new Date(queued.nextAttemptAt).getTime()).toBeGreaterThan(Date.now());
     expect((await db.guests.get(entry.id))?.syncStatus).toBe('FAILED');
     expect(await db.guests.get(entry.id)).toBeDefined();
+  });
+
+  it('keeps quota-blocked rows retryable and supports an immediate manual retry after a license change', async () => {
+    const entry = await queueGuest(draft(), user);
+    const quotaError = new Error('Kuota tamu habis.');
+    quotaError.name = 'QuotaLimitError';
+    const failed = await syncPending(user.id, async () => { throw quotaError; });
+    expect(failed.failed).toBe(1);
+    expect(failed.quotaBlocked).toBe(1);
+    const queued = (await db.outbox.toArray())[0];
+    expect(queued.status).toBe('FAILED');
+    expect(queued.attempts).toBe(0);
+    expect(new Date(queued.nextAttemptAt).getTime()).toBeGreaterThan(Date.now());
+    expect(await db.guests.get(entry.id)).toBeDefined();
+    const stillBlocked = await syncPending(user.id, async () => { throw quotaError; }, true, true);
+    expect(stillBlocked.quotaBlocked).toBe(1);
+    expect(await db.outbox.get(queued.id)).toMatchObject({ status: 'FAILED', attempts: 0 });
+    expect(await db.guests.get(entry.id)).toBeDefined();
+    const retried = await syncPending(user.id, async () => undefined, true, true);
+    expect(retried.synced).toBe(1);
+    expect((await db.outbox.get(queued.id))?.status).toBe('SYNCED');
+  });
+
+  it('allows manual sync to recover outbox rows that exhausted automatic retries', async () => {
+    const entry = await queueGuest(draft(), user);
+    await db.outbox.where('eventId').equals(entry.eventId).modify({
+      status: 'FAILED', attempts: 8, nextAttemptAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    const retried = await syncPending(user.id, async () => undefined, true, true);
+    expect(retried.synced).toBe(1);
+    expect((await db.outbox.toArray())[0].status).toBe('SYNCED');
   });
 
   it('does not send while offline', async () => {

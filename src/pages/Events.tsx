@@ -2,6 +2,7 @@ import { ArrowRight, CalendarDays, CheckCircle2, Clock3, CloudSun, ExternalLink,
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CreateEventModal, EventStatusBadge, QrModal } from '../components/EventModals';
+import { LegacyEventLimitWarning } from '../components/LegacyEventLimitWarning';
 import { Button, EmptyState, SearchInput, Select } from '../components/UI';
 import { useApp } from '../context/AppContext';
 import { formatDate, formatTime } from '../lib/format';
@@ -9,7 +10,7 @@ import { calculateEventStats } from '../lib/stats';
 import type { EventItem } from '../types';
 
 export default function Events() {
-  const { events, guests, setSelectedEventId, selectedEvent, canCreateEvent, eventCreationBlockedReason, ownedEventCount, eventLimit, entitlement } = useApp();
+  const { events, guests, setSelectedEventId, selectedEvent, canCreateEvent, eventCreationBlockedReason, ownedEventCount, eventLimit, entitlement, isDemo } = useApp();
   const [createOpen, setCreateOpen] = useState(false);
   const [qrEvent, setQrEvent] = useState<EventItem | null>(null);
   const [search, setSearch] = useState('');
@@ -22,7 +23,8 @@ export default function Events() {
   const manage = (event: EventItem) => { setSelectedEventId(event.id); navigate('/app'); };
 
   return <div className="events-page">
-    <section className="page-heading"><div><h2>Semua buku tamu Anda</h2><p>Kelola acara, layanan instansi, petugas, dan halaman publik sesuai hak akses.</p></div><div className="event-create-control"><Button icon={<Plus size={18} />} onClick={() => setCreateOpen(true)} disabled={!canCreateEvent} title={eventCreationBlockedReason || undefined}>Buat buku tamu</Button>{eventLimit !== null && <small className={!canCreateEvent ? 'quota-warning' : ''}>{ownedEventCount}/{eventLimit} acara · {entitlement.planName}</small>}{!canCreateEvent && eventCreationBlockedReason && <p className="form-error" role="status">{eventCreationBlockedReason}</p>}</div></section>
+    <section className="page-heading"><div><h2>Semua buku tamu Anda</h2><p>Kelola acara, layanan instansi, petugas, dan halaman publik sesuai hak akses.</p></div><div className="event-create-control"><Button icon={<Plus size={18} />} onClick={() => setCreateOpen(true)} disabled={!canCreateEvent} title={eventCreationBlockedReason || undefined}>Buat buku tamu</Button>{eventLimit !== null && <small className={!canCreateEvent ? 'quota-warning' : ''}>{ownedEventCount}/{eventLimit} acara · batas khusus akun</small>}{!canCreateEvent && eventCreationBlockedReason && <p className="form-error" role="status">{eventCreationBlockedReason}</p>}</div></section>
+    {!isDemo && entitlement.source === 'server' && entitlement.legacyPackageEventLimit !== null && <LegacyEventLimitWarning limit={entitlement.legacyPackageEventLimit} />}
     <section className="compact-stats"><div><span className="stat-icon stat-icon--green"><CalendarDays size={20} /></span><p>Total acara<strong>{events.length}</strong></p></div><div><span className="stat-icon stat-icon--gold"><CheckCircle2 size={20} /></span><p>Acara aktif<strong>{events.filter((event) => event.status === 'active').length}</strong></p></div><div><span className="stat-icon stat-icon--blue"><UsersRound size={20} /></span><p>Seluruh entri tamu<strong>{guests.length}</strong></p></div></section>
     <div className="toolbar"><SearchInput value={search} onChange={setSearch} placeholder="Cari nama atau lokasi acara..." /><div className="toolbar__filters"><Filter size={16} /><Select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="Filter status acara"><option value="all">Semua status</option><option value="active">Aktif</option><option value="completed">Selesai</option><option value="archived">Diarsipkan</option><option value="disabled">Dinonaktifkan</option></Select></div></div>
     {filtered.length ? <div className="event-grid">{filtered.map((event) => {

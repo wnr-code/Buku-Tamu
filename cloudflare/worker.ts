@@ -1,7 +1,15 @@
 import { getRuntimeConfig, type Env } from './env';
 import { createMediaKey, eventMediaPrefix, MAX_MEDIA_BYTES, mediaExtension, parseMediaKey, validateImageBytes } from './media-security';
 import { emptyLegacySupabaseEventMedia, emptyR2Prefix, purgeDueAccounts } from './purge';
-import { parseTrakteerReceipt, paymentProviderRuntime, readBoundedRequestText, verifyWebhookToken, type PaymentProvider } from './payments';
+import {
+  acknowledgeGooglePlaySubscription, getGooglePlaySubscription, googlePlayIntegrationConfigured, googlePlayValidation,
+  parseGooglePlayRtdn, verifyGooglePlayRtdnAuthorization,
+} from './google-play';
+import {
+  createMidtransSnapSession, getMidtransStatus, normalizeIdrGrossAmount,
+  parseMidtransNotification, parseMidtransStatus, parseTrakteerReceipt, paymentProviderRuntime,
+  readBoundedRequestText, sha256, verifyMidtransNotification, verifyWebhookToken, type PaymentProvider,
+} from './payments';
 
 interface GuestPayload {
   eventId: string;
@@ -16,6 +24,8 @@ interface GuestPayload {
   staffNotes?: string;
   arrivedAt?: string;
   turnstileToken?: string;
+  quotaReservationId?: string;
+  deviceId?: string;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -69,6 +79,14 @@ async function supabaseRest(env: Env, path: string, init: RequestInit = {}): Pro
 async function isFeatureEnabled(env: Env, feature: 'public_submissions'): Promise<boolean> {
   const result = await supabaseRest(env, '/rpc/is_feature_enabled', { method: 'POST', body: JSON.stringify({ p_feature: feature }) });
   return result.ok && await result.json() === true;
+}
+
+async function isAccountFeatureEnabled(env: Env, ownerId: string, feature: 'public_submissions'): Promise<boolean | null> {
+  const result = await supabaseRest(env, '/rpc/is_feature_enabled_for_user', {
+    method: 'POST', body: JSON.stringify({ p_owner_id: ownerId, p_feature: feature }),
+  });
+  if (!result.ok) return null;
+  return await result.json() === true;
 }
 
 async function supabaseAsUser(env: Env, token: string, path: string, init: RequestInit = {}): Promise<Response> {
@@ -190,6 +208,10 @@ async function validatePayload(request: Request, publicInput: boolean): Promise<
   if (!input || typeof input !== 'object' || Array.isArray(input) || !UUID.test(input.eventId) || !UUID.test(input.id) || !UUID.test(input.idempotencyKey)) return { error: 'ID acara atau transaksi tidak valid.' };
   if (publicInput && input.id !== input.idempotencyKey) return { error: 'ID transaksi dan idempotency key harus sama untuk input mandiri.' };
   if (request.headers.get('Idempotency-Key') !== input.idempotencyKey) return { error: 'Header idempotency tidak sesuai dengan payload.' };
+  if ((input.quotaReservationId !== undefined && !UUID.test(input.quotaReservationId))
+    || (input.deviceId !== undefined && !UUID.test(input.deviceId))
+    || (input.quotaReservationId !== undefined && input.deviceId === undefined)
+    || (publicInput && (input.quotaReservationId !== undefined || input.deviceId !== undefined))) return { error: 'Alokasi kuota tidak valid.' };
   if (!Number.isInteger(input.attendeeCount) || input.attendeeCount < 1 || input.attendeeCount > 100) return { error: 'Jumlah orang hadir tidak valid.' };
   const guestName = cleanText(input.guestName, 120, true);
   const origin = cleanText(input.origin, 120);
@@ -211,6 +233,8 @@ async function validatePayload(request: Request, publicInput: boolean): Promise<
     guestName, origin, visitPurpose: visitPurpose || undefined, attendeeCount: input.attendeeCount,
     whatsapp: whatsapp || undefined, wishes: wishes || undefined, staffNotes: staffNotes || undefined, arrivedAt,
     turnstileToken: typeof input.turnstileToken === 'string' ? input.turnstileToken.slice(0, 2048) : undefined,
+    quotaReservationId: typeof input.quotaReservationId === 'string' ? input.quotaReservationId.toLowerCase() : undefined,
+    deviceId: typeof input.deviceId === 'string' ? input.deviceId.toLowerCase() : undefined,
   } };
 }
 
@@ -260,6 +284,9 @@ async function postPublicGuest(request: Request, env: Env): Promise<Response> {
   const events = await eventResult.json() as Array<{ id: string; owner_id: string; status: string; self_service_enabled: boolean }>;
   const event = events[0];
   if (!event || event.status !== 'active' || !event.self_service_enabled || !await isActiveOwner(env, event.owner_id)) return respond(request, env, 403, { error: 'Acara tidak menerima input mandiri saat ini.' });
+  const accountFeature = await isAccountFeatureEnabled(env, event.owner_id, 'public_submissions');
+  if (accountFeature === null) return respond(request, env, 503, { error: 'Hak pengiriman acara belum dapat diverifikasi.' });
+  if (!accountFeature) return respond(request, env, 403, { error: 'Input mandiri dinonaktifkan untuk acara ini.' });
 
   const row = {
     id: payload.id, event_id: payload.eventId, idempotency_key: payload.idempotencyKey,
@@ -274,7 +301,11 @@ async function postPublicGuest(request: Request, env: Env): Promise<Response> {
     if (matches[0]?.id === payload.id && matches[0].event_id === payload.eventId) return respond(request, env, 200, { ok: true, id: payload.id, duplicate: true });
     return respond(request, env, 409, { error: 'ID transaksi sudah digunakan untuk catatan lain.' });
   }
-  if (!insert.ok) return respond(request, env, 502, { error: 'Catatan belum dapat disimpan. Silakan coba kembali.' });
+  if (!insert.ok) {
+    const message = await supabaseErrorMessage(insert);
+    if (message.includes('GUEST_QUOTA_EXHAUSTED')) return respond(request, env, 409, { code: 'GUEST_QUOTA_EXHAUSTED', error: 'Kuota tamu acara ini sudah habis. Data yang tersimpan lokal tetap aman dan tidak dihapus.' });
+    return respond(request, env, 502, { error: 'Catatan belum dapat disimpan. Silakan coba kembali.' });
+  }
   return respond(request, env, 201, { ok: true, id: payload.id, duplicate: false });
 }
 
@@ -285,20 +316,142 @@ async function postStaffGuest(request: Request, env: Env): Promise<Response> {
   if (!syncLimit.allowed) return respond(request, env, 429, { error: 'Terlalu banyak sinkronisasi. Coba kembali sebentar lagi.' }, { 'Retry-After': String(syncLimit.retryAfter) });
   const { payload, error } = await validatePayload(request, false);
   if (!payload) return respond(request, env, 400, { error: error || 'Data tidak valid.' });
-  const row = {
+
+  const duplicate = await supabaseAsUser(env, user.token, `/rest/v1/guests?idempotency_key=eq.${payload.idempotencyKey}&select=id,event_id&limit=1`);
+  if (!duplicate.ok) return respond(request, env, 502, { error: 'Catatan belum dapat diverifikasi.' });
+  const prior = await duplicate.json() as Array<{ id: string; event_id: string }>;
+  if (prior[0]) {
+    if (prior[0].id === payload.id && prior[0].event_id === payload.eventId) return respond(request, env, 200, { ok: true, id: payload.id, duplicate: true });
+    return respond(request, env, 409, { code: 'IDEMPOTENCY_CONFLICT', error: 'ID transaksi sudah digunakan untuk catatan lain.' });
+  }
+
+  const deviceId = payload.deviceId || payload.idempotencyKey;
+  const createReservation = async (requestKey: string) => supabaseAsUser(env, user.token, '/rest/v1/rpc/reserve_guest_quota', {
+    method: 'POST', body: JSON.stringify({
+      p_event_id: payload.eventId, p_device_id: deviceId,
+      p_request_key: requestKey, p_units: payload.attendeeCount,
+    }),
+  });
+  const releaseReservation = async (reservationId: string) => {
+    await supabaseAsUser(env, user.token, '/rest/v1/rpc/release_guest_quota_reservation', {
+      method: 'POST', body: JSON.stringify({ p_reservation_id: reservationId, p_device_id: deviceId }),
+    });
+  };
+  let reservationId = payload.quotaReservationId;
+  let autoReserved = false;
+  if (!reservationId) {
+    const reservation = await createReservation(payload.idempotencyKey);
+    if (!reservation.ok) {
+      const message = await supabaseErrorMessage(reservation);
+      if (message.includes('GUEST_QUOTA_EXHAUSTED')) return respond(request, env, 409, { code: 'GUEST_QUOTA_EXHAUSTED', error: 'Kuota tamu sudah habis. Data lokal tetap aman dan dapat disinkronkan setelah kuota tersedia.' });
+      if (message.includes('FEATURE_DISABLED') || message.includes('NOT_AUTHORIZED')) return respond(request, env, 403, { error: 'Akun atau acara tidak diizinkan menyinkronkan catatan.' });
+      return respond(request, env, 503, { error: 'Alokasi kuota belum dapat dibuat. Catatan lokal tetap aman; coba kembali.' });
+    }
+    const allocated = await reservation.json() as { reservationId?: string; remainingUnits?: number };
+    if (!allocated.reservationId || !UUID.test(allocated.reservationId) || typeof allocated.remainingUnits !== 'number') return respond(request, env, 503, { error: 'Alokasi kuota belum dapat diverifikasi.' });
+    if (allocated.remainingUnits < payload.attendeeCount) {
+      await releaseReservation(allocated.reservationId);
+      return respond(request, env, 409, { code: 'GUEST_QUOTA_EXHAUSTED', error: 'Kuota tamu sudah habis. Data lokal tetap aman dan dapat disinkronkan setelah kuota tersedia.' });
+    }
+    reservationId = allocated.reservationId;
+    autoReserved = true;
+  }
+
+  const createGuestRow = (quotaReservationId: string) => ({
     id: payload.id, event_id: payload.eventId, idempotency_key: payload.idempotencyKey,
     guest_name: payload.guestName, origin: payload.origin || '', visit_purpose: payload.visitPurpose || null, attendee_count: payload.attendeeCount,
     whatsapp: payload.whatsapp || null, wishes: payload.wishes || null, staff_notes: payload.staffNotes || null,
     input_method: 'staff', arrived_at: payload.arrivedAt,
-  };
-  const insert = await supabaseAsUser(env, user.token, '/rest/v1/guests', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) });
-  if (insert.status === 409) {
-    const duplicate = await supabaseAsUser(env, user.token, `/rest/v1/guests?idempotency_key=eq.${payload.idempotencyKey}&select=id,event_id&limit=1`);
-    const matches = duplicate.ok ? await duplicate.json() as Array<{ id: string; event_id: string }> : [];
-    if (matches[0]?.id === payload.id && matches[0].event_id === payload.eventId) return respond(request, env, 200, { ok: true, id: payload.id, duplicate: true });
+    quota_reservation_id: quotaReservationId, quota_device_id: deviceId,
+  });
+  let insert = await supabaseAsUser(env, user.token, '/rest/v1/guests', {
+    method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(createGuestRow(reservationId!)),
+  });
+  let insertMessage = insert.ok ? '' : await supabaseErrorMessage(insert);
+  const canReallocate = !insert.ok && insert.status !== 409
+    && (insertMessage.includes('INVALID_QUOTA_RESERVATION')
+      || insertMessage.includes('GUEST_QUOTA_RESERVATION_REQUIRED')
+      || insertMessage.includes('GUEST_QUOTA_RESERVATION_EXHAUSTED'));
+  if (canReallocate) {
+    const replacement = await createReservation(payload.idempotencyKey);
+    if (!replacement.ok) {
+      const message = await supabaseErrorMessage(replacement);
+      if (autoReserved && reservationId) await releaseReservation(reservationId);
+      if (message.includes('GUEST_QUOTA_EXHAUSTED')) return respond(request, env, 409, { code: 'GUEST_QUOTA_EXHAUSTED', error: 'Kuota tamu sudah habis. Data lokal tetap aman dan dapat disinkronkan setelah kuota tersedia.' });
+      if (message.includes('FEATURE_DISABLED') || message.includes('NOT_AUTHORIZED')) return respond(request, env, 403, { error: 'Akun atau acara tidak diizinkan menyinkronkan catatan.' });
+      return respond(request, env, 503, { error: 'Alokasi kuota baru belum dapat dibuat. Data lokal tetap aman; coba kembali.' });
+    }
+    const allocated = await replacement.json() as { reservationId?: string; remainingUnits?: number };
+    if (!allocated.reservationId || !UUID.test(allocated.reservationId) || typeof allocated.remainingUnits !== 'number') {
+      if (autoReserved && reservationId) await releaseReservation(reservationId);
+      return respond(request, env, 503, { error: 'Alokasi kuota baru belum dapat diverifikasi.' });
+    }
+    if (allocated.remainingUnits < payload.attendeeCount) {
+      await releaseReservation(allocated.reservationId);
+      if (autoReserved && reservationId) await releaseReservation(reservationId);
+      return respond(request, env, 409, { code: 'GUEST_QUOTA_EXHAUSTED', error: 'Kuota tamu sudah habis. Data lokal tetap aman dan dapat disinkronkan setelah kuota tersedia.' });
+    }
+    reservationId = allocated.reservationId;
+    autoReserved = true;
+    insert = await supabaseAsUser(env, user.token, '/rest/v1/guests', {
+      method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(createGuestRow(reservationId)),
+    });
+    insertMessage = insert.ok ? '' : await supabaseErrorMessage(insert);
   }
-  if (!insert.ok) return respond(request, env, insert.status === 401 || insert.status === 403 ? 403 : 422, { error: 'Catatan belum diterima. Periksa izin acara dan coba kembali.' });
+  if (insert.status === 409) {
+    const replay = await supabaseAsUser(env, user.token, `/rest/v1/guests?idempotency_key=eq.${payload.idempotencyKey}&select=id,event_id&limit=1`);
+    const matches = replay.ok ? await replay.json() as Array<{ id: string; event_id: string }> : [];
+    if (matches[0]?.id === payload.id && matches[0].event_id === payload.eventId) return respond(request, env, 200, { ok: true, id: payload.id, duplicate: true });
+    if (autoReserved && reservationId) await releaseReservation(reservationId);
+    return respond(request, env, 409, { code: 'IDEMPOTENCY_CONFLICT', error: 'ID transaksi sudah digunakan untuk catatan lain.' });
+  }
+  if (!insert.ok) {
+    if (autoReserved && reservationId) await releaseReservation(reservationId);
+    if (insertMessage.includes('GUEST_QUOTA_EXHAUSTED') || insertMessage.includes('GUEST_QUOTA_RESERVATION_EXHAUSTED')) {
+      return respond(request, env, 409, { code: 'GUEST_QUOTA_EXHAUSTED', error: 'Kuota tamu sudah habis. Data lokal tetap aman dan dapat disinkronkan setelah kuota tersedia.' });
+    }
+    if (insertMessage.includes('INVALID_QUOTA_RESERVATION') || insertMessage.includes('GUEST_QUOTA_RESERVATION_REQUIRED')) {
+      return respond(request, env, 409, { code: 'GUEST_QUOTA_RESERVATION_REQUIRED', error: 'Alokasi offline belum dapat diperbarui. Data lokal tetap aman; coba sinkronkan kembali.' });
+    }
+    return respond(request, env, insert.status === 401 || insert.status === 403 ? 403 : 422, { error: 'Catatan belum diterima. Periksa izin acara dan coba kembali.' });
+  }
   return respond(request, env, 201, { ok: true, id: payload.id, duplicate: false });
+}
+
+async function postGuestQuotaReservation(request: Request, env: Env): Promise<Response> {
+  const user = await requireUser(request, env);
+  if (!env.RATE_LIMIT) return respond(request, env, 503, { error: 'Alokasi kuota offline belum tersedia.' });
+  const limited = await checkRateLimit(env, `guest-quota:${user.id}`, 30, 60);
+  if (!limited.allowed) return respond(request, env, 429, { error: 'Terlalu banyak permintaan alokasi kuota.' }, { 'Retry-After': String(limited.retryAfter) });
+  if (!request.headers.get('Content-Type')?.toLowerCase().includes('application/json')) return respond(request, env, 415, { error: 'Format permintaan alokasi tidak valid.' });
+  let raw: string;
+  try { raw = await readBoundedRequestText(request, 4096); } catch { return respond(request, env, 413, { error: 'Permintaan alokasi terlalu besar.' }); }
+  let input: unknown;
+  try { input = JSON.parse(raw); } catch { return respond(request, env, 400, { error: 'Permintaan alokasi tidak valid.' }); }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return respond(request, env, 400, { error: 'Permintaan alokasi tidak valid.' });
+  const body = input as Record<string, unknown>;
+  if (typeof body.eventId !== 'string' || !UUID.test(body.eventId) || typeof body.deviceId !== 'string' || !UUID.test(body.deviceId)
+    || typeof body.requestKey !== 'string' || !UUID.test(body.requestKey)
+    || !Number.isInteger(body.units) || Number(body.units) < 1 || Number(body.units) > 1000) {
+    return respond(request, env, 400, { error: 'Acara, perangkat, atau jumlah alokasi tidak valid.' });
+  }
+  const result = await supabaseAsUser(env, user.token, '/rest/v1/rpc/reserve_guest_quota', {
+    method: 'POST', body: JSON.stringify({
+      p_event_id: body.eventId, p_device_id: body.deviceId,
+      p_request_key: body.requestKey, p_units: body.units,
+    }),
+  });
+  if (!result.ok) {
+    const message = await supabaseErrorMessage(result);
+    if (message.includes('GUEST_QUOTA_EXHAUSTED')) return respond(request, env, 409, { code: 'GUEST_QUOTA_EXHAUSTED', error: 'Kuota tamu sudah habis. Catatan lokal yang ada tetap aman.' });
+    if (message.includes('FEATURE_DISABLED') || message.includes('NOT_AUTHORIZED')) return respond(request, env, 403, { error: 'Akun atau acara tidak diizinkan mengambil alokasi kuota.' });
+    return respond(request, env, 503, { error: 'Alokasi kuota belum dapat dibuat. Coba kembali.' });
+  }
+  const allocation = await result.json() as { reservationId?: string; units?: number; remainingUnits?: number };
+  if (!allocation.reservationId || !UUID.test(allocation.reservationId) || typeof allocation.units !== 'number' || !Number.isInteger(allocation.units) || allocation.units < 1) {
+    return respond(request, env, 502, { error: 'Alokasi kuota belum dapat diverifikasi.' });
+  }
+  return respond(request, env, 201, { reservationId: allocation.reservationId, units: allocation.units, remainingUnits: allocation.remainingUnits ?? allocation.units });
 }
 
 function r2Response(request: Request, env: Env, object: R2ObjectBody, privateResponse: boolean): Response {
@@ -586,7 +739,14 @@ async function getPaymentProviders(request: Request, env: Env): Promise<Response
   const settings = await settingsResult.json() as PaymentProviderRow[];
   const runtime = paymentProviderRuntime(env);
   return respond(request, env, 200, {
-    providers: settings.map((setting) => ({ ...setting, public_config: setting.public_config, serverConfigured: runtime[setting.provider]?.configured === true, checkoutImplemented: runtime[setting.provider]?.checkoutImplemented === true, operational: setting.enabled && runtime[setting.provider]?.configured === true && (setting.provider === 'trakteer' || runtime[setting.provider]?.checkoutImplemented === true) })),
+    providers: settings.map((setting) => ({
+      ...setting, public_config: setting.public_config,
+      serverConfigured: runtime[setting.provider]?.configured === true,
+      verificationAvailable: setting.provider === 'google_play' && googlePlayIntegrationConfigured(env),
+      checkoutImplemented: runtime[setting.provider]?.checkoutImplemented === true,
+      operational: setting.enabled && runtime[setting.provider]?.configured === true
+        && (setting.provider === 'trakteer' || runtime[setting.provider]?.checkoutImplemented === true),
+    })),
     receipts: await receiptsResult.json(),
   });
 }
@@ -601,13 +761,28 @@ async function setPaymentProvider(request: Request, env: Env): Promise<Response>
   const provider = body.provider as PaymentProvider;
   const allowedKeys = ['profileUrl', 'note'];
   if (Object.keys(body.publicConfig).some((key) => !allowedKeys.includes(key)) || Object.values(body.publicConfig).some((value) => typeof value !== 'string' || value.length > 1000)) throw new HttpError(400, 'Hanya URL profil dan catatan publik yang dapat disimpan. Secret wajib melalui Cloudflare.');
-  if (body.enabled && provider !== 'trakteer') throw new HttpError(409, 'Checkout provider ini belum diimplementasikan; status aktif tidak diizinkan.');
+  if (body.enabled && !['trakteer', 'midtrans', 'google_play'].includes(provider)) throw new HttpError(409, 'Checkout provider ini belum diimplementasikan; status aktif tidak diizinkan.');
   const runtime = paymentProviderRuntime(env)[provider];
-  if (body.enabled && !runtime.configured) throw new HttpError(409, 'Secret server belum lengkap. Provider tetap nonaktif.');
-  const result = await supabaseAsUser(env, admin.token, '/rest/v1/rpc/set_payment_provider_setting', {
-    method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ p_provider: body.provider, p_enabled: body.enabled, p_public_config: body.publicConfig }),
-  });
+  if (body.enabled && !runtime.configured) throw new HttpError(409, provider === 'google_play'
+    ? googlePlayIntegrationConfigured(env)
+      ? 'GOOGLE_PLAY_CONFIG_VERIFIED=verified belum diatur. Checkout baru tetap nonaktif; verifikasi order dan RTDN yang sudah ada tetap tersedia.'
+      : 'Service account Google Play, audience RTDN HTTPS, dan email service account push belum lengkap. Provider tetap nonaktif.'
+    : 'Secret server, environment, atau acknowledgement keamanan belum lengkap. Provider tetap nonaktif.');
+  if (body.enabled && !runtime.checkoutImplemented && provider !== 'trakteer') throw new HttpError(409, 'Checkout provider belum tersedia.');
+  const result = body.provider === 'midtrans'
+    ? await supabaseRest(env, '/rpc/set_midtrans_provider_setting_by_worker', {
+      method: 'POST', headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({ p_updated_by: admin.id, p_enabled: body.enabled, p_public_config: body.publicConfig }),
+    })
+    : body.provider === 'google_play'
+      ? await supabaseRest(env, '/rpc/set_google_play_provider_setting_by_worker', {
+        method: 'POST', headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ p_updated_by: admin.id, p_enabled: body.enabled, p_public_config: body.publicConfig }),
+      })
+      : await supabaseAsUser(env, admin.token, '/rest/v1/rpc/set_payment_provider_setting', {
+        method: 'POST', headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ p_provider: body.provider, p_enabled: body.enabled, p_public_config: body.publicConfig }),
+      });
   if (!result.ok) throw new HttpError(502, 'Konfigurasi ditolak database dan tidak dianggap tersimpan.');
   return getPaymentProviders(request, env);
 }
@@ -638,6 +813,521 @@ async function postTrakteerWebhook(request: Request, env: Env): Promise<Response
     return respond(request, env, 200, { ok: true, duplicate: true, entitlementGranted: false });
   }
   return respond(request, env, 202, { ok: true, duplicate: false, status: 'review_required', entitlementGranted: false });
+}
+
+interface BillingProductRow {
+  product_code: string;
+  display_name: string;
+  price_idr: number | string;
+  currency: string;
+  guest_limit: number | null;
+  duration_months: number | null;
+  google_play_product_id: string | null;
+  google_play_base_plan_id: string | null;
+}
+
+interface WorkerBillingOrder {
+  id: string;
+  ownerId: string | null;
+  provider: string;
+  productCode: string;
+  productName: string;
+  amountIdr: number | string;
+  currency: string;
+  externalOrderId: string;
+  status: string;
+  snapToken?: string | null;
+  redirectUrl?: string | null;
+  guestLimit?: number | null;
+  durationMonths?: number;
+  paidAt?: string | null;
+  licenseExpiresAt?: string | null;
+  googlePlayProductId?: string | null;
+  googlePlayBasePlanId?: string | null;
+  googlePlayAccountId?: string | null;
+  googlePlayExpiryTime?: string | null;
+  createdAt?: string;
+}
+
+async function providerEnabled(env: Env, provider: PaymentProvider): Promise<boolean> {
+  const result = await supabaseRest(env, `/payment_provider_settings?provider=eq.${provider}&select=enabled&limit=1`);
+  if (!result.ok) return false;
+  const rows = await result.json() as Array<{ enabled: boolean }>;
+  return rows[0]?.enabled === true;
+}
+
+async function supabaseErrorMessage(response: Response): Promise<string> {
+  try {
+    const body = await response.clone().json() as { message?: unknown; code?: unknown };
+    return typeof body.message === 'string' ? body.message : typeof body.code === 'string' ? body.code : '';
+  } catch { return ''; }
+}
+
+async function loadWorkerBillingOrder(env: Env, orderId: string): Promise<WorkerBillingOrder | null> {
+  const result = await supabaseRest(env, '/rpc/get_billing_order_for_worker', {
+    method: 'POST', body: JSON.stringify({ p_order_id: orderId }),
+  });
+  if (!result.ok) throw new HttpError(503, 'Status pesanan belum dapat dimuat.');
+  return await result.json() as WorkerBillingOrder | null;
+}
+
+function midtransOrderMatches(order: WorkerBillingOrder, status: ReturnType<typeof parseMidtransStatus>): boolean {
+  if (!status || status.orderId !== order.externalOrderId || status.currency !== order.currency) return false;
+  return normalizeIdrGrossAmount(status.grossAmount) === String(order.amountIdr);
+}
+
+async function applyVerifiedMidtransStatus(
+  env: Env, order: WorkerBillingOrder, status: NonNullable<ReturnType<typeof parseMidtransStatus>>,
+  source: 'notification' | 'status_reconciliation',
+): Promise<Record<string, unknown>> {
+  const eventKey = await sha256(JSON.stringify([
+    'midtrans', status.orderId, status.transactionId, status.statusCode, status.grossAmount,
+    status.currency, status.transactionStatus, status.fraudStatus || '', status.paymentType || '',
+  ]));
+  const result = await supabaseRest(env, '/rpc/apply_midtrans_status', {
+    method: 'POST', body: JSON.stringify({
+      p_order_id: order.id, p_external_order_id: status.orderId, p_transaction_id: status.transactionId,
+      p_status_code: status.statusCode, p_gross_amount: status.grossAmount, p_currency: status.currency,
+      p_transaction_status: status.transactionStatus, p_fraud_status: status.fraudStatus || null,
+      p_payment_type: status.paymentType || null, p_event_key: eventKey, p_source: source,
+    }),
+  });
+  if (!result.ok) throw new HttpError(503, 'Status pembayaran belum dapat dicatat. Midtrans dapat mengirim ulang notifikasi.');
+  return await result.json() as Record<string, unknown>;
+}
+
+async function flagMidtransOrderReview(env: Env, order: WorkerBillingOrder, status: NonNullable<ReturnType<typeof parseMidtransStatus>>, source: 'notification' | 'status_reconciliation'): Promise<void> {
+  const eventKey = await sha256(JSON.stringify(['midtrans-review', order.id, status.orderId, status.transactionId,
+    status.statusCode, status.grossAmount, status.currency, status.transactionStatus, source]));
+  const result = await supabaseRest(env, '/rpc/flag_midtrans_order_review', {
+    method: 'POST', body: JSON.stringify({
+      p_order_id: order.id, p_external_order_id: status.orderId, p_transaction_id: status.transactionId,
+      p_provider_status: 'order_mismatch', p_event_key: eventKey, p_source: source,
+    }),
+  });
+  if (!result.ok) throw new HttpError(503, 'Pembayaran perlu ditinjau; status belum dapat disimpan.');
+}
+
+async function getPaymentCatalog(request: Request, env: Env): Promise<Response> {
+  const [productsResult, settingsResult] = await Promise.all([
+    supabaseRest(env, '/rpc/list_billing_products', { method: 'POST', body: '{}' }),
+    supabaseRest(env, '/payment_provider_settings?select=provider,enabled'),
+  ]);
+  if (!productsResult.ok || !settingsResult.ok) throw new HttpError(503, 'Katalog paket belum dapat dimuat.');
+  const products = await productsResult.json() as BillingProductRow[];
+  const settings = await settingsResult.json() as Array<{ provider: PaymentProvider; enabled: boolean }>;
+  const enabled = new Map(settings.map((setting) => [setting.provider, setting.enabled]));
+  const runtime = paymentProviderRuntime(env);
+  const midtransOperational = enabled.get('midtrans') === true && runtime.midtrans.configured && runtime.midtrans.checkoutImplemented;
+  const playOperational = enabled.get('google_play') === true && runtime.google_play.configured && runtime.google_play.checkoutImplemented;
+  return respond(request, env, 200, {
+    products: products.map((product) => ({
+      productCode: product.product_code, name: product.display_name, amountIdr: Number(product.price_idr),
+      currency: product.currency, guestLimit: product.guest_limit, durationMonths: product.duration_months,
+      purchasable: product.product_code !== 'free',
+      webAvailable: product.product_code !== 'free' && midtransOperational,
+      androidAvailable: product.product_code !== 'free' && playOperational
+        && Boolean(product.google_play_product_id && product.google_play_base_plan_id),
+      googlePlayProductId: product.google_play_product_id,
+      googlePlayBasePlanId: product.google_play_base_plan_id,
+    })),
+    providers: {
+      midtrans: { enabled: enabled.get('midtrans') === true, configured: runtime.midtrans.configured, operational: midtransOperational },
+      googlePlay: {
+        enabled: enabled.get('google_play') === true, configured: runtime.google_play.configured,
+        verificationAvailable: googlePlayIntegrationConfigured(env), operational: playOperational, alternativeBillingEnabled: false,
+      },
+    },
+  });
+}
+
+async function postMidtransCheckout(request: Request, env: Env): Promise<Response> {
+  const user = await requireUser(request, env);
+  if (!env.RATE_LIMIT) throw new HttpError(503, 'Checkout belum dapat digunakan.');
+  const limited = await checkRateLimit(env, `payment:checkout:${user.id}`, 10, 60);
+  if (!limited.allowed) throw new HttpError(429, 'Terlalu banyak percobaan checkout. Coba kembali sebentar lagi.');
+  if (!request.headers.get('Content-Type')?.toLowerCase().includes('application/json')) throw new HttpError(415, 'Format permintaan checkout tidak valid.');
+  let raw: string;
+  try { raw = await readBoundedRequestText(request, 4096); } catch { throw new HttpError(413, 'Permintaan checkout terlalu besar.'); }
+  let input: unknown;
+  try { input = JSON.parse(raw); } catch { throw new HttpError(400, 'Permintaan checkout tidak valid.'); }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, 'Permintaan checkout tidak valid.');
+  const body = input as Record<string, unknown>;
+  const productCode = body.productCode;
+  const idempotencyKey = body.idempotencyKey;
+  if (!['starter', 'basic', 'standard', 'plus', 'pro', 'unlimited'].includes(String(productCode)) || typeof idempotencyKey !== 'string' || !UUID.test(idempotencyKey)
+    || request.headers.get('Idempotency-Key') !== idempotencyKey) throw new HttpError(400, 'Paket atau idempotency key tidak valid.');
+  if (!paymentProviderRuntime(env).midtrans.configured) throw new HttpError(503, 'Konfigurasi Midtrans server belum lengkap.');
+  if (!await providerEnabled(env, 'midtrans')) throw new HttpError(409, 'Checkout Web Midtrans sedang dinonaktifkan.');
+
+  const created = await supabaseAsUser(env, user.token, '/rest/v1/rpc/create_billing_order', {
+    method: 'POST', body: JSON.stringify({ p_provider: 'midtrans', p_product_code: productCode, p_idempotency_key: idempotencyKey }),
+  });
+  if (!created.ok) {
+    const message = await supabaseErrorMessage(created);
+    if (message.includes('NOT_AUTHORIZED')) throw new HttpError(403, 'Akun tidak diizinkan membuat pesanan.');
+    if (message.includes('PROVIDER_DISABLED')) throw new HttpError(409, 'Checkout Web Midtrans sedang dinonaktifkan.');
+    if (message.includes('PRODUCT_UNAVAILABLE')) throw new HttpError(409, 'Paket belum tersedia untuk dibeli.');
+    if (message.includes('IDEMPOTENCY_KEY_REUSED')) throw new HttpError(409, 'ID checkout sudah dipakai untuk paket lain.');
+    throw new HttpError(502, 'Pesanan belum dapat dibuat. Coba kembali.');
+  }
+  const publicOrder = await created.json() as Record<string, unknown>;
+  if (typeof publicOrder.id !== 'string' || !UUID.test(publicOrder.id)) throw new HttpError(502, 'Pesanan belum dapat diverifikasi.');
+  let order = await loadWorkerBillingOrder(env, publicOrder.id);
+  if (!order || order.ownerId !== user.id || order.provider !== 'midtrans' || order.productCode !== productCode) throw new HttpError(502, 'Pesanan belum dapat diverifikasi.');
+  if (['created', 'pending'].includes(order.status) && order.snapToken && order.redirectUrl) {
+    return respond(request, env, 200, { order: { id: order.id, productCode: order.productCode, amountIdr: Number(order.amountIdr), currency: order.currency, status: order.status }, redirectUrl: order.redirectUrl });
+  }
+  if (order.status !== 'created') return respond(request, env, 200, { order: { id: order.id, productCode: order.productCode, amountIdr: Number(order.amountIdr), currency: order.currency, status: order.status } });
+  const amountIdr = Number(order.amountIdr);
+  if (!Number.isSafeInteger(amountIdr) || amountIdr <= 0 || typeof order.productName !== 'string') throw new HttpError(502, 'Paket pesanan tidak valid.');
+  let session;
+  try {
+    session = await createMidtransSnapSession(env, { orderId: order.externalOrderId, productCode: order.productCode, productName: order.productName, amountIdr });
+  } catch {
+    throw new HttpError(503, 'Sesi pembayaran belum dapat dibuat. Pesanan tetap tersimpan; coba kembali.');
+  }
+  const attached = await supabaseRest(env, '/rpc/attach_midtrans_snap_session', {
+    method: 'POST', body: JSON.stringify({ p_order_id: order.id, p_snap_token: session.token, p_redirect_url: session.redirectUrl }),
+  });
+  if (!attached.ok) throw new HttpError(503, 'Sesi pembayaran dibuat tetapi belum dapat disimpan. Coba kembali dari paket yang sama.');
+  const stored = await attached.json() as { redirectUrl?: string };
+  if (typeof stored.redirectUrl !== 'string') throw new HttpError(503, 'Sesi pembayaran belum dapat dipastikan.');
+  order = { ...order, status: 'pending', redirectUrl: stored.redirectUrl };
+  return respond(request, env, 201, { order: { id: order.id, productCode: order.productCode, amountIdr, currency: order.currency, status: order.status }, redirectUrl: order.redirectUrl });
+}
+
+async function getUserBillingOrder(request: Request, env: Env, orderId: string): Promise<Response> {
+  const user = await requireUser(request, env);
+  if (!UUID.test(orderId)) throw new HttpError(404, 'Pesanan tidak ditemukan.');
+  if (!env.RATE_LIMIT) throw new HttpError(503, 'Status pembayaran belum dapat dimuat.');
+  const limited = await checkRateLimit(env, `payment:status:${user.id}`, 30, 60);
+  if (!limited.allowed) throw new HttpError(429, 'Pemeriksaan status terlalu sering. Coba kembali sebentar lagi.');
+  const ownOrderResult = await supabaseAsUser(env, user.token, '/rest/v1/rpc/get_my_billing_order', {
+    method: 'POST', body: JSON.stringify({ p_order_id: orderId }),
+  });
+  if (!ownOrderResult.ok) throw new HttpError(502, 'Status pesanan belum dapat dimuat.');
+  let ownOrder = await ownOrderResult.json() as Record<string, unknown> | null;
+  if (!ownOrder) throw new HttpError(404, 'Pesanan tidak ditemukan.');
+  if (ownOrder.provider === 'midtrans' && paymentProviderRuntime(env).midtrans.configured) {
+    const order = await loadWorkerBillingOrder(env, orderId);
+    if (order && order.ownerId === user.id && order.snapToken) {
+      let status;
+      try { status = await getMidtransStatus(env, order.externalOrderId); }
+      catch { throw new HttpError(503, 'Status Midtrans belum dapat diperiksa. Coba kembali sebentar lagi.'); }
+      if (status && !midtransOrderMatches(order, status)) {
+        await flagMidtransOrderReview(env, order, status, 'status_reconciliation');
+        throw new HttpError(409, 'Nominal atau ID pesanan tidak cocok; status pembayaran ditahan untuk pemeriksaan.');
+      }
+      if (status) await applyVerifiedMidtransStatus(env, order, status, 'status_reconciliation');
+      const refreshed = await supabaseAsUser(env, user.token, '/rest/v1/rpc/get_my_billing_order', {
+        method: 'POST', body: JSON.stringify({ p_order_id: orderId }),
+      });
+      if (refreshed.ok) ownOrder = await refreshed.json() as Record<string, unknown> | null;
+    }
+  }
+  return respond(request, env, 200, { order: ownOrder });
+}
+
+async function postGooglePlayCheckout(request: Request, env: Env): Promise<Response> {
+  const user = await requireUser(request, env);
+  if (!env.RATE_LIMIT) throw new HttpError(503, 'Checkout Google Play belum dapat digunakan.');
+  const limited = await checkRateLimit(env, `payment:google-play:checkout:${user.id}`, 10, 60);
+  if (!limited.allowed) throw new HttpError(429, 'Terlalu banyak percobaan checkout. Coba kembali sebentar lagi.');
+  if (!request.headers.get('Content-Type')?.toLowerCase().includes('application/json')) throw new HttpError(415, 'Format permintaan checkout tidak valid.');
+  let raw: string;
+  try { raw = await readBoundedRequestText(request, 4096); } catch { throw new HttpError(413, 'Permintaan checkout terlalu besar.'); }
+  let input: unknown;
+  try { input = JSON.parse(raw); } catch { throw new HttpError(400, 'Permintaan checkout tidak valid.'); }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, 'Permintaan checkout tidak valid.');
+  const body = input as Record<string, unknown>;
+  const productCode = body.productCode;
+  const idempotencyKey = body.idempotencyKey;
+  if (!['starter', 'basic', 'standard', 'plus', 'pro', 'unlimited'].includes(String(productCode))
+    || typeof idempotencyKey !== 'string' || !UUID.test(idempotencyKey)
+    || request.headers.get('Idempotency-Key') !== idempotencyKey) {
+    throw new HttpError(400, 'Paket atau idempotency key tidak valid.');
+  }
+  if (!paymentProviderRuntime(env).google_play.configured) throw new HttpError(503, 'Verifikasi Google Play dan Pub/Sub RTDN belum dikonfigurasi.');
+  if (!await providerEnabled(env, 'google_play')) throw new HttpError(409, 'Checkout Google Play sedang dinonaktifkan.');
+
+  const created = await supabaseAsUser(env, user.token, '/rest/v1/rpc/create_billing_order', {
+    method: 'POST', body: JSON.stringify({ p_provider: 'google_play', p_product_code: productCode, p_idempotency_key: idempotencyKey }),
+  });
+  if (!created.ok) {
+    const message = await supabaseErrorMessage(created);
+    if (message.includes('NOT_AUTHORIZED') || message.includes('NOT_TENANT_OWNER')) throw new HttpError(403, 'Akun tidak diizinkan membuat pesanan.');
+    if (message.includes('PROVIDER_DISABLED')) throw new HttpError(409, 'Checkout Google Play sedang dinonaktifkan.');
+    if (message.includes('PRODUCT_UNAVAILABLE')) throw new HttpError(409, 'Paket belum tersedia untuk dibeli.');
+    if (message.includes('IDEMPOTENCY_KEY_REUSED')) throw new HttpError(409, 'ID checkout sudah dipakai untuk paket lain.');
+    throw new HttpError(502, 'Pesanan Google Play belum dapat dibuat. Coba kembali.');
+  }
+  const publicOrder = await created.json() as Record<string, unknown>;
+  if (typeof publicOrder.id !== 'string' || !UUID.test(publicOrder.id)) throw new HttpError(502, 'Pesanan belum dapat diverifikasi.');
+  const order = await loadWorkerBillingOrder(env, publicOrder.id);
+  if (!order || order.ownerId !== user.id || order.provider !== 'google_play' || order.productCode !== productCode
+    || !order.googlePlayProductId || !order.googlePlayBasePlanId
+    || typeof order.googlePlayAccountId !== 'string' || !googlePlayValidation.accountIdPattern.test(order.googlePlayAccountId)
+    || publicOrder.googlePlayAccountId !== order.googlePlayAccountId
+    || publicOrder.googlePlayProductId !== order.googlePlayProductId
+    || publicOrder.googlePlayBasePlanId !== order.googlePlayBasePlanId) {
+    throw new HttpError(502, 'Pesanan Google Play belum dapat diverifikasi.');
+  }
+  const result = {
+    order: {
+      id: order.id, productCode: order.productCode, productName: order.productName,
+      amountIdr: Number(order.amountIdr), currency: order.currency, status: order.status,
+      licenseExpiresAt: order.licenseExpiresAt || null,
+    },
+  };
+  if (order.status !== 'created') return respond(request, env, 200, result);
+  return respond(request, env, 201, { ...result, googlePlayAccountId: order.googlePlayAccountId });
+}
+
+function googlePlayPeriodMatches(startTime: string, expiryTime: string, durationMonths: number): boolean {
+  const start = new Date(startTime);
+  const expiry = new Date(expiryTime);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(expiry.getTime()) || durationMonths < 1 || durationMonths > 36) return false;
+  const expected = new Date(start);
+  const dayOfMonth = expected.getUTCDate();
+  expected.setUTCDate(1);
+  expected.setUTCMonth(expected.getUTCMonth() + durationMonths);
+  const lastDay = new Date(Date.UTC(expected.getUTCFullYear(), expected.getUTCMonth() + 1, 0)).getUTCDate();
+  expected.setUTCDate(Math.min(dayOfMonth, lastDay));
+  return Math.abs(expiry.getTime() - expected.getTime()) <= 3 * 24 * 60 * 60 * 1000;
+}
+
+async function flagGooglePlayOrderReview(
+  env: Env, order: WorkerBillingOrder, reason: string, tokenHash: string, source: 'play_verification' | 'play_rtdn',
+): Promise<Record<string, unknown>> {
+  const eventKey = await sha256(JSON.stringify(['google-play-review', order.id, tokenHash, reason, source]));
+  const result = await supabaseRest(env, '/rpc/flag_google_play_order_review', {
+    method: 'POST', body: JSON.stringify({
+      p_order_id: order.id, p_provider_status: reason, p_event_key: eventKey, p_source: source,
+    }),
+  });
+  if (!result.ok) throw new HttpError(503, 'Pembelian perlu ditinjau; status belum dapat disimpan.');
+  return await result.json() as Record<string, unknown>;
+}
+
+interface GooglePlayApplyResult {
+  status: string;
+  entitlementGranted: boolean;
+  licenseExpiresAt?: string | null;
+  reviewRequired?: boolean;
+}
+
+async function applyVerifiedGooglePlayPurchase(
+  env: Env,
+  order: WorkerBillingOrder,
+  purchaseToken: string,
+  tokenHash: string,
+  subscription: NonNullable<Awaited<ReturnType<typeof getGooglePlaySubscription>>>,
+  source: 'play_verification' | 'play_rtdn',
+  forceRevoked = false,
+): Promise<GooglePlayApplyResult> {
+  const expectedAccountId = order.googlePlayAccountId;
+  if (!expectedAccountId || !googlePlayValidation.accountIdPattern.test(expectedAccountId)
+    || subscription.obfuscatedExternalAccountId !== expectedAccountId) {
+    await flagGooglePlayOrderReview(env, order, 'ACCOUNT_MISMATCH', tokenHash, source);
+    return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
+  }
+  const matchingItems = subscription.lineItems.filter((item) =>
+    item.productId === order.googlePlayProductId && item.basePlanId === order.googlePlayBasePlanId);
+  if (matchingItems.length !== 1) {
+    const hasProduct = subscription.lineItems.some((item) => item.productId === order.googlePlayProductId);
+    await flagGooglePlayOrderReview(env, order, hasProduct ? 'BASE_PLAN_MISMATCH' : 'PRODUCT_MISMATCH', tokenHash, source);
+    return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
+  }
+  const lineItem = matchingItems[0];
+  if (lineItem.offerId !== null) {
+    await flagGooglePlayOrderReview(env, order, 'OFFER_NOT_SUPPORTED', tokenHash, source);
+    return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
+  }
+  if (!lineItem.prepaid || lineItem.autoRenewing) {
+    await flagGooglePlayOrderReview(env, order, 'NOT_PREPAID', tokenHash, source);
+    return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
+  }
+  const expiryTime = lineItem.expiryTime;
+  const expiryEpoch = Date.parse(expiryTime);
+  const startTime = subscription.startTime;
+  const startEpoch = startTime ? Date.parse(startTime) : Number.NaN;
+  const now = Date.now();
+  const active = subscription.subscriptionState === 'SUBSCRIPTION_STATE_ACTIVE';
+  if (active && (!startTime || !Number.isFinite(startEpoch) || !googlePlayPeriodMatches(startTime, expiryTime, order.durationMonths || 0)
+    || (order.createdAt && startEpoch < Date.parse(order.createdAt) - 5 * 60 * 1000)
+    || startEpoch > now + 5 * 60 * 1000)) {
+    await flagGooglePlayOrderReview(env, order, 'EXPIRY_MISMATCH', tokenHash, source);
+    return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
+  }
+  if (active && expiryEpoch <= now) {
+    // Google remains authoritative about the purchase token; an elapsed expiry never grants access.
+  }
+  let orderStatus: 'active' | 'pending' | 'failed' | 'expired' | 'revoked' | 'review_required';
+  let providerStatus = subscription.subscriptionState;
+  if (forceRevoked) {
+    orderStatus = 'revoked';
+    providerStatus = 'SUBSCRIPTION_REVOKED_BY_RTDN';
+  } else if (active) {
+    orderStatus = expiryEpoch > now ? 'active' : 'expired';
+  } else if (subscription.subscriptionState === 'SUBSCRIPTION_STATE_PENDING') {
+    orderStatus = 'pending';
+  } else if (subscription.subscriptionState === 'SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED') {
+    orderStatus = 'failed';
+  } else if (subscription.subscriptionState === 'SUBSCRIPTION_STATE_EXPIRED') {
+    orderStatus = 'expired';
+  } else {
+    orderStatus = 'review_required';
+  }
+  const transactionId = lineItem.latestOrderId || subscription.latestOrderId;
+  const eventKey = await sha256(JSON.stringify([
+    'google-play', order.id, tokenHash, subscription.subscriptionState, orderStatus,
+    lineItem.productId, lineItem.basePlanId, expiryTime, startTime || '', transactionId || '',
+    subscription.acknowledgementState, source,
+  ]));
+  const applied = await supabaseRest(env, '/rpc/apply_google_play_status', {
+    method: 'POST', body: JSON.stringify({
+      p_order_id: order.id,
+      p_google_play_account_id: expectedAccountId,
+      p_purchase_token_hash: tokenHash,
+      p_product_id: lineItem.productId,
+      p_base_plan_id: lineItem.basePlanId,
+      p_order_status: orderStatus,
+      p_provider_status: providerStatus,
+      p_expiry_time: Number.isFinite(expiryEpoch) ? new Date(expiryEpoch).toISOString() : null,
+      p_start_time: Number.isFinite(startEpoch) ? new Date(startEpoch).toISOString() : null,
+      p_transaction_id: transactionId,
+      p_acknowledgement_state: subscription.acknowledgementState,
+      p_event_key: eventKey,
+      p_source: source,
+    }),
+  });
+  if (!applied.ok) throw new HttpError(503, 'Status Google Play belum dapat dicatat. Verifikasi dapat dicoba kembali.');
+  const result = await applied.json() as GooglePlayApplyResult;
+  if (orderStatus === 'active' && result.entitlementGranted === true
+    && subscription.acknowledgementState === 'ACKNOWLEDGEMENT_STATE_PENDING') {
+    try { await acknowledgeGooglePlaySubscription(env, lineItem.productId, purchaseToken); }
+    catch { throw new HttpError(503, 'Lisensi sudah diverifikasi; konfirmasi Google Play belum selesai. Periksa status kembali untuk mencoba ulang.'); }
+  }
+  return result;
+}
+
+async function loadGooglePlayOrderByAccountId(env: Env, accountId: string): Promise<WorkerBillingOrder | null> {
+  if (!googlePlayValidation.accountIdPattern.test(accountId)) return null;
+  const lookup = await supabaseRest(env, `/billing_orders?provider=eq.google_play&google_play_account_id=eq.${accountId}&select=id&limit=1`);
+  if (!lookup.ok) throw new HttpError(503, 'Pesanan Google Play belum dapat dicocokkan.');
+  const rows = await lookup.json() as Array<{ id: string }>;
+  if (!rows[0] || !UUID.test(rows[0].id)) return null;
+  return await loadWorkerBillingOrder(env, rows[0].id);
+}
+
+async function postGooglePlayVerify(request: Request, env: Env): Promise<Response> {
+  const user = await requireUser(request, env);
+  if (!env.RATE_LIMIT) throw new HttpError(503, 'Verifikasi pembelian belum dapat digunakan.');
+  const limited = await checkRateLimit(env, `payment:google-play:verify:${user.id}`, 30, 60);
+  if (!limited.allowed) throw new HttpError(429, 'Verifikasi terlalu sering. Coba kembali sebentar lagi.');
+  if (!googlePlayIntegrationConfigured(env)) throw new HttpError(503, 'Verifikasi Google Play belum dikonfigurasi.');
+  if (!request.headers.get('Content-Type')?.toLowerCase().includes('application/json')) throw new HttpError(415, 'Format permintaan verifikasi tidak valid.');
+  let raw: string;
+  try { raw = await readBoundedRequestText(request, 8192); } catch { throw new HttpError(413, 'Permintaan verifikasi terlalu besar.'); }
+  let input: unknown;
+  try { input = JSON.parse(raw); } catch { throw new HttpError(400, 'Permintaan verifikasi tidak valid.'); }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, 'Permintaan verifikasi tidak valid.');
+  const body = input as Record<string, unknown>;
+  const orderId = body.orderId;
+  const purchaseToken = body.purchaseToken;
+  if ((orderId !== undefined && (typeof orderId !== 'string' || !UUID.test(orderId)))
+    || typeof purchaseToken !== 'string' || !googlePlayValidation.purchaseTokenPattern.test(purchaseToken)) {
+    throw new HttpError(400, 'Pesanan atau token Google Play tidak valid.');
+  }
+  const tokenHash = await sha256(purchaseToken);
+  let order: WorkerBillingOrder | null = null;
+  if (typeof orderId === 'string') {
+    order = await loadWorkerBillingOrder(env, orderId);
+    if (!order || order.ownerId !== user.id || order.provider !== 'google_play') throw new HttpError(404, 'Pesanan Google Play tidak ditemukan.');
+  }
+  let subscription;
+  try { subscription = await getGooglePlaySubscription(env, purchaseToken); }
+  catch { throw new HttpError(503, 'Transaksi belum dapat diverifikasi oleh Google Play. Coba kembali.'); }
+  if (!subscription) throw new HttpError(404, 'Google Play tidak menemukan transaksi ini.');
+  if (!order) {
+    const accountId = subscription.obfuscatedExternalAccountId;
+    if (!accountId || !googlePlayValidation.accountIdPattern.test(accountId)) throw new HttpError(404, 'Transaksi tidak terhubung dengan pesanan BukuTamu.');
+    order = await loadGooglePlayOrderByAccountId(env, accountId);
+    if (!order || order.ownerId !== user.id || order.provider !== 'google_play') throw new HttpError(404, 'Pesanan Google Play tidak ditemukan.');
+  }
+  const result = await applyVerifiedGooglePlayPurchase(env, order, purchaseToken, tokenHash, subscription, 'play_verification');
+  if (result.reviewRequired) throw new HttpError(409, 'Detail pembelian tidak cocok dengan pesanan. Status ditahan untuk pemeriksaan dan kuota belum diaktifkan.');
+  const ownOrder = await supabaseAsUser(env, user.token, '/rest/v1/rpc/get_my_billing_order', {
+    method: 'POST', body: JSON.stringify({ p_order_id: order.id }),
+  });
+  if (!ownOrder.ok) throw new HttpError(503, 'Status pesanan belum dapat dimuat.');
+  return respond(request, env, 200, { order: await ownOrder.json(), entitlementGranted: result.entitlementGranted === true });
+}
+
+async function postGooglePlayRtdn(request: Request, env: Env): Promise<Response> {
+  if (!env.RATE_LIMIT) throw new HttpError(503, 'Penerimaan notifikasi Google Play belum tersedia.');
+  const limited = await checkRateLimit(env, `payment:google-play:rtdn:${request.headers.get('CF-Connecting-IP') || 'unknown'}`, 120, 60);
+  if (!limited.allowed) throw new HttpError(429, 'Terlalu banyak notifikasi Google Play.');
+  if (!googlePlayIntegrationConfigured(env)) throw new HttpError(503, 'Verifikasi Google Play dan Pub/Sub RTDN belum dikonfigurasi.');
+  if (!await verifyGooglePlayRtdnAuthorization(env, request.headers.get('Authorization'))) throw new HttpError(401, 'Notifikasi Pub/Sub tidak diizinkan.');
+  let raw: string;
+  try { raw = await readBoundedRequestText(request, 16_384); } catch { throw new HttpError(413, 'Notifikasi terlalu besar.'); }
+  const notification = parseGooglePlayRtdn(raw);
+  if (!notification) throw new HttpError(400, 'Notifikasi Google Play tidak valid.');
+  if (notification.packageName !== googlePlayValidation.packageName) return respond(request, env, 200, { ok: true, ignored: true });
+  if (notification.testNotification) return respond(request, env, 200, { ok: true, testNotification: true });
+  if (!notification.purchaseToken || !notification.subscriptionId || notification.notificationType === null) {
+    return respond(request, env, 200, { ok: true, ignored: true });
+  }
+  let subscription;
+  try { subscription = await getGooglePlaySubscription(env, notification.purchaseToken); }
+  catch { throw new HttpError(503, 'Status pembelian belum dapat dimuat dari Google Play; Pub/Sub dapat mencoba ulang.'); }
+  if (!subscription) return respond(request, env, 200, { ok: true, ignored: true });
+  const accountId = subscription.obfuscatedExternalAccountId;
+  if (!accountId || !googlePlayValidation.accountIdPattern.test(accountId)) return respond(request, env, 200, { ok: true, ignored: true });
+  const order = await loadGooglePlayOrderByAccountId(env, accountId);
+  if (!order || order.provider !== 'google_play' || order.googlePlayAccountId !== accountId) return respond(request, env, 200, { ok: true, ignored: true });
+  const tokenHash = await sha256(notification.purchaseToken);
+  if (order.googlePlayProductId !== notification.subscriptionId) {
+    await flagGooglePlayOrderReview(env, order, 'RTDN_PRODUCT_MISMATCH', tokenHash, 'play_rtdn');
+    return respond(request, env, 200, { ok: true, reviewRequired: true, entitlementGranted: false });
+  }
+  const result = await applyVerifiedGooglePlayPurchase(
+    env, order, notification.purchaseToken, tokenHash, subscription, 'play_rtdn', notification.notificationType === 12,
+  );
+  return respond(request, env, 200, {
+    ok: true, status: result.status, reviewRequired: result.reviewRequired === true,
+    entitlementGranted: result.entitlementGranted === true,
+  });
+}
+
+async function postMidtransWebhook(request: Request, env: Env): Promise<Response> {
+  if (!env.RATE_LIMIT) throw new HttpError(503, 'Penerimaan notifikasi pembayaran belum tersedia.');
+  const limited = await checkRateLimit(env, `payment:midtrans:${request.headers.get('CF-Connecting-IP') || 'unknown'}`, 120, 60);
+  if (!limited.allowed) throw new HttpError(429, 'Terlalu banyak notifikasi.');
+  if (!paymentProviderRuntime(env).midtrans.configured) throw new HttpError(503, 'Verifikasi Midtrans belum dikonfigurasi.');
+  let raw: string;
+  try { raw = await readBoundedRequestText(request, 16_384); } catch { throw new HttpError(413, 'Notifikasi terlalu besar.'); }
+  const notification = parseMidtransNotification(raw);
+  if (!notification) throw new HttpError(400, 'Notifikasi Midtrans tidak valid.');
+  if (!await verifyMidtransNotification(notification, env.MIDTRANS_SIGNATURE_SECRET_KEY, env.MIDTRANS_SIGNATURE_PREVIOUS_SECRET_KEY)) throw new HttpError(401, 'Tanda tangan notifikasi tidak valid.');
+  const lookup = await supabaseRest(env, `/billing_orders?provider=eq.midtrans&external_order_id=eq.${encodeURIComponent(notification.orderId)}&select=id&limit=1`);
+  if (!lookup.ok) throw new HttpError(503, 'Pesanan belum dapat dicocokkan.');
+  const rows = await lookup.json() as Array<{ id: string }>;
+  if (!rows[0]) return respond(request, env, 200, { ok: true, ignored: true });
+  const order = await loadWorkerBillingOrder(env, rows[0].id);
+  if (!order || order.provider !== 'midtrans' || order.externalOrderId !== notification.orderId) return respond(request, env, 200, { ok: true, ignored: true });
+  let status;
+  try { status = await getMidtransStatus(env, notification.orderId); }
+  catch { throw new HttpError(503, 'Status transaksi belum dapat diverifikasi. Midtrans dapat mengirim ulang notifikasi.'); }
+  if (!status) throw new HttpError(503, 'Status transaksi belum tersedia. Midtrans dapat mengirim ulang notifikasi.');
+  if (!midtransOrderMatches(order, status)) {
+    await flagMidtransOrderReview(env, order, status, 'notification');
+    return respond(request, env, 202, { ok: true, reviewRequired: true, entitlementGranted: false });
+  }
+  const result = await applyVerifiedMidtransStatus(env, order, status, 'notification');
+  return respond(request, env, 200, { ok: true, status: result.status, entitlementGranted: result.entitlementGranted === true });
 }
 
 async function postErrorReport(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -736,7 +1426,7 @@ export default {
       const origin = allowedOrigin(request, env);
       if (!origin) return new Response(null, { status: 403 });
       return new Response(null, { status: 204, headers: {
-        'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+        'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, Idempotency-Key, Authorization', 'Access-Control-Max-Age': '86400', Vary: 'Origin',
       } });
     }
@@ -750,12 +1440,21 @@ export default {
       });
       if (url.pathname === '/api/errors' && request.method === 'POST') return await postErrorReport(request, env, ctx);
       if (url.pathname === '/api/webhooks/trakteer' && request.method === 'POST') return await postTrakteerWebhook(request, env);
+      if (url.pathname === '/api/webhooks/midtrans' && request.method === 'POST') return await postMidtransWebhook(request, env);
+      if (url.pathname === '/api/webhooks/google-play' && request.method === 'POST') return await postGooglePlayRtdn(request, env);
+      if (url.pathname === '/api/payments/catalog' && request.method === 'GET') return await getPaymentCatalog(request, env);
+      if (url.pathname === '/api/payments/midtrans/checkout' && request.method === 'POST') return await postMidtransCheckout(request, env);
+      if (url.pathname === '/api/payments/google-play/checkout' && request.method === 'POST') return await postGooglePlayCheckout(request, env);
+      if (url.pathname === '/api/payments/google-play/verify' && request.method === 'POST') return await postGooglePlayVerify(request, env);
+      const paymentOrderMatch = url.pathname.match(/^\/api\/payments\/orders\/([0-9a-f-]+)$/i);
+      if (paymentOrderMatch && request.method === 'GET') return await getUserBillingOrder(request, env, paymentOrderMatch[1]);
       if (url.pathname === '/api/platform/health' && request.method === 'GET') return await getPlatformHealth(request, env);
       if (url.pathname === '/api/platform/payments' && request.method === 'GET') return await getPaymentProviders(request, env);
       if (url.pathname === '/api/platform/payments' && request.method === 'PUT') return await setPaymentProvider(request, env);
       const eventMatch = url.pathname.match(/^\/api\/public\/events\/([a-z0-9-]+)$/);
       if (eventMatch && request.method === 'GET') return await getPublicEvent(request, env, eventMatch[1]);
       if (url.pathname === '/api/public/guests' && request.method === 'POST') return await postPublicGuest(request, env);
+      if (url.pathname === '/api/guest-quota/reservations' && request.method === 'POST') return await postGuestQuotaReservation(request, env);
       if (url.pathname === '/api/sync/guests' && request.method === 'POST') return await postStaffGuest(request, env);
       const platformEventMatch = url.pathname.match(/^\/api\/platform\/events\/([0-9a-f-]+)$/i);
       if (platformEventMatch && request.method === 'DELETE') return await deletePlatformEvent(request, env, platformEventMatch[1]);

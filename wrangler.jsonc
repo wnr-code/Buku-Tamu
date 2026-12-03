@@ -4,6 +4,9 @@
   "account_id": "880c5e424f64b605d1f118776956fd0b",
   "main": "cloudflare/worker.ts",
   "compatibility_date": "2026-12-01",
+  "build": {
+    "command": "npm run build"
+  },
   "workers_dev": false,
   "keep_vars": true,
   "assets": {
@@ -34,6 +37,7 @@
     "GITHUB_ISSUE_OWNER": "wnr-code",
     "GITHUB_ISSUE_REPO": "Buku-Tamu"
   },
+  "previews": {},
   "observability": {
     "enabled": false,
     "logs": {

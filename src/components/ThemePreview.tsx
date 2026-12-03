@@ -12,6 +12,7 @@ export function ThemePreview({ theme, mode = 'form', eventName = 'Acara Istimewa
     className={`theme-preview theme-preview--${mode} ${compact ? 'theme-preview--compact' : ''}`}
     style={themeVariables(theme)}
     data-motif={theme.motif}
+    role="img"
     aria-label={`Preview ${mode} tema ${theme.name}`}
   >
     <div className="theme-preview__motif" aria-hidden="true"><i /><i /><i /></div>

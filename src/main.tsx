@@ -9,6 +9,7 @@ import App from './App';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { initializeErrorReporting, reportError } from './lib/reporting';
 import { registerAppServiceWorker } from './lib/service-worker';
+import { initializeAndroidGoogleOAuth } from './lib/google-oauth';
 import { AppProvider } from './context/AppContext';
 import './styles/base.css';
 import './styles/dashboard.css';
@@ -21,9 +22,13 @@ import './styles/payments.css';
 import './styles/accessibility.css';
 import './styles/native.css';
 import './styles/redesign.css';
+import './styles/android-modern.css';
 
 document.documentElement.dataset.appPlatform = Capacitor.isNativePlatform() ? Capacitor.getPlatform() : 'web';
 initializeErrorReporting();
+if (import.meta.env.VITE_GOOGLE_ANDROID_LOGIN_ENABLED === 'true') {
+  void initializeAndroidGoogleOAuth().catch(() => undefined);
+}
 if (import.meta.env.PROD) {
   void registerAppServiceWorker({ onError(error) { void reportError(error, 'service-worker'); } });
 }

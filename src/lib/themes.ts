@@ -24,7 +24,7 @@ export interface ThemeDefinition {
     border: string;
   };
   personalizations: string[];
-  /** A free neutral theme can be reused when a category has no free dedicated design. */
+  /** Universal designs can be reused outside their display category. */
   universal?: boolean;
 }
 
@@ -47,18 +47,18 @@ const palettes = {
 } satisfies Record<string, ThemeDefinition['colors']>;
 
 export const THEMES: ThemeDefinition[] = [
-  { id: 'royal-gold', name: 'Royal Gold', category: 'Pernikahan', tier: 'free', tagline: 'Klasik, hangat, dan berwibawa', description: 'Ornamen geometris emas dengan ruang putih yang lapang untuk resepsi formal.', motif: 'royal', colors: palettes.gold, personalizations: ['Ornamen emas', 'Tipografi editorial', 'Kartu formulir klasik'] },
+  { id: 'royal-gold', name: 'Royal Gold', category: 'Pernikahan', tier: 'premium', tagline: 'Klasik, hangat, dan berwibawa', description: 'Ornamen geometris emas dengan ruang putih yang lapang untuk resepsi formal.', motif: 'royal', colors: palettes.gold, personalizations: ['Ornamen emas', 'Tipografi editorial', 'Kartu formulir klasik'] },
   { id: 'blush-romance', name: 'Blush Romance', category: 'Pernikahan', tier: 'premium', tagline: 'Lembut dan romantis', description: 'Nuansa blush dengan aksen floral yang tetap terbaca jelas pada layar ponsel.', motif: 'floral', colors: palettes.blush, personalizations: ['Aksen floral', 'Gradien lembut', 'Segel konfirmasi romantis'] },
   { id: 'burgundy-heritage', name: 'Burgundy', category: 'Pernikahan', tier: 'premium', tagline: 'Elegan dan penuh karakter', description: 'Kombinasi burgundy dan ivory untuk acara adat maupun resepsi malam.', motif: 'royal', colors: palettes.burgundy, personalizations: ['Bingkai heritage', 'Aksen burgundy', 'Papan QR berkontras tinggi'] },
-  { id: 'islamic-emerald', name: 'Islamic Emerald', category: 'Khitanan', tier: 'free', tagline: 'Tenang dan penuh syukur', description: 'Hijau emerald dengan geometri islami yang ramah untuk semua usia.', motif: 'geometric', colors: palettes.emerald, personalizations: ['Pola geometris', 'Hijau emerald', 'Ikon kehadiran lembut'] },
+  { id: 'islamic-emerald', name: 'Islamic Emerald', category: 'Khitanan', tier: 'premium', tagline: 'Tenang dan penuh syukur', description: 'Hijau emerald dengan geometri islami yang ramah untuk semua usia.', motif: 'geometric', colors: palettes.emerald, personalizations: ['Pola geometris', 'Hijau emerald', 'Ikon kehadiran lembut'] },
   { id: 'sky-blue-joy', name: 'Sky Blue', category: 'Khitanan', tier: 'premium', tagline: 'Ceria dan ringan', description: 'Aksen langit dan awan untuk pengalaman check-in yang ceria.', motif: 'sky', colors: palettes.sky, personalizations: ['Motif langit', 'Tombol biru', 'Animasi konfirmasi ringan'] },
   { id: 'little-prince', name: 'Little Prince', category: 'Khitanan', tier: 'premium', tagline: 'Playful namun tetap rapi', description: 'Karakter bintang dan royal blue muda tanpa ilustrasi raster berat.', motif: 'stars', colors: palettes.prince, personalizations: ['Motif bintang', 'Aksen violet', 'Kartu sukses playful'] },
-  { id: 'soft-pastel', name: 'Soft Pastel', category: 'Aqiqah', tier: 'free', tagline: 'Hangat dan bersahabat', description: 'Pastel lembut dengan hierarki form sederhana dan nyaman dibaca.', motif: 'floral', colors: palettes.pastel, personalizations: ['Pastel hangat', 'Permukaan lembut', 'Ikon keluarga'] },
+  { id: 'soft-pastel', name: 'Soft Pastel', category: 'Aqiqah', tier: 'premium', tagline: 'Hangat dan bersahabat', description: 'Pastel lembut dengan hierarki form sederhana dan nyaman dibaca.', motif: 'floral', colors: palettes.pastel, personalizations: ['Pastel hangat', 'Permukaan lembut', 'Ikon keluarga'] },
   { id: 'botanical-bloom', name: 'Botanical', category: 'Aqiqah', tier: 'premium', tagline: 'Natural dan menenangkan', description: 'Motif daun dan hijau zaitun untuk syukuran keluarga yang natural.', motif: 'botanical', colors: palettes.botanical, personalizations: ['Motif daun', 'Hijau zaitun', 'Ornamen sukses botanical'] },
   { id: 'islamic-olive', name: 'Islamic', category: 'Aqiqah', tier: 'premium', tagline: 'Sederhana dan bermakna', description: 'Pola islami bernuansa olive dengan papan petunjuk yang mudah dibaca.', motif: 'geometric', colors: palettes.islamic, personalizations: ['Geometri islami', 'Aksen olive', 'Papan QR ivory'] },
-  { id: 'clean-ivory', name: 'Clean Ivory', category: 'Syukuran', tier: 'free', tagline: 'Bersih dan fleksibel', description: 'Tampilan ivory minimal yang cocok untuk berbagai acara, termasuk kategori tanpa tema khusus Free.', motif: 'minimal', colors: palettes.ivory, personalizations: ['Layout minimal', 'Aksen netral', 'Fokus keterbacaan'], universal: true },
+  { id: 'clean-ivory', name: 'Clean Ivory', category: 'Syukuran', tier: 'premium', tagline: 'Bersih dan fleksibel', description: 'Tampilan ivory minimal yang cocok untuk berbagai acara, termasuk kategori tanpa tema khusus.', motif: 'minimal', colors: palettes.ivory, personalizations: ['Layout minimal', 'Aksen netral', 'Fokus keterbacaan'], universal: true },
   { id: 'earth-tone', name: 'Earth Tone', category: 'Syukuran', tier: 'premium', tagline: 'Natural dan akrab', description: 'Palet tanah yang hangat dengan ornamen organik yang tidak ramai.', motif: 'botanical', colors: palettes.earth, personalizations: ['Palet tanah', 'Ornamen organik', 'Kartu sambutan hangat'] },
-  { id: 'modern-green', name: 'Modern Green', category: 'Syukuran', tier: 'premium', tagline: 'Segar dan kontemporer', description: 'Hijau modern, bentuk tegas, dan transisi cepat untuk penerimaan tamu.', motif: 'minimal', colors: palettes.modernGreen, personalizations: ['Hijau kontemporer', 'Kartu tegas', 'Transisi micro-interaction'] },
+  { id: 'modern-green', name: 'Modern Green', category: 'Syukuran', tier: 'free', tagline: 'Segar dan kontemporer', description: 'Hijau modern, bentuk tegas, dan transisi cepat untuk penerimaan tamu semua kategori.', motif: 'minimal', colors: palettes.modernGreen, personalizations: ['Hijau kontemporer', 'Kartu tegas', 'Transisi micro-interaction'], universal: true },
   { id: 'black-luxury', name: 'Black Luxury', category: 'Acara formal', tier: 'premium', tagline: 'Premium dan dramatis', description: 'Kontras gelap-emas untuk gala, peluncuran, dan acara formal malam.', motif: 'royal', colors: palettes.black, personalizations: ['Mode gelap', 'Aksen emas', 'Papan QR kontras tinggi'] },
   { id: 'modern-navy', name: 'Modern Navy', category: 'Acara formal', tier: 'premium', tagline: 'Profesional dan tegas', description: 'Navy korporat dengan grid modern untuk seminar dan acara resmi.', motif: 'minimal', colors: palettes.navy, personalizations: ['Grid korporat', 'Aksen navy', 'Check-in profesional'] },
   { id: 'executive-mono', name: 'Executive Mono', category: 'Acara formal', tier: 'premium', tagline: 'Minimal dan fokus', description: 'Monokrom tenang dengan detail presisi untuk acara eksekutif.', motif: 'minimal', colors: palettes.mono, personalizations: ['Palet monokrom', 'Garis presisi', 'Animasi halus'] },
@@ -66,12 +66,52 @@ export const THEMES: ThemeDefinition[] = [
 
 export const THEME_CATEGORIES: ThemeCategory[] = ['Pernikahan', 'Khitanan', 'Aqiqah', 'Syukuran', 'Acara formal'];
 
+export type ThemeGalleryCategory = ThemeCategory | 'Semua';
+export type ThemeGalleryTier = ThemeTier | 'all';
+
+export interface ThemeGalleryFilters {
+  category?: ThemeGalleryCategory;
+  tier?: ThemeGalleryTier;
+  search?: string;
+}
+
 const DEFAULT_IDS: Record<ThemeCategory, string> = {
-  Pernikahan: 'royal-gold', Khitanan: 'islamic-emerald', Aqiqah: 'soft-pastel', Syukuran: 'clean-ivory', 'Acara formal': 'clean-ivory',
+  Pernikahan: 'modern-green', Khitanan: 'modern-green', Aqiqah: 'modern-green', Syukuran: 'modern-green', 'Acara formal': 'modern-green',
 };
 
+const EVENT_THEME_CATEGORIES: Partial<Record<EventType, ThemeCategory>> = {
+  Pernikahan: 'Pernikahan', Khitanan: 'Khitanan', Aqiqah: 'Aqiqah', Syukuran: 'Syukuran',
+  'Ulang tahun': 'Syukuran', Pengajian: 'Syukuran', 'Acara formal': 'Acara formal', Lainnya: 'Syukuran',
+};
+
+function galleryCategoryForEvent(type: EventType | string | undefined): ThemeCategory | null {
+  return type ? EVENT_THEME_CATEGORIES[type as EventType] || null : null;
+}
+
+function isThemeCompatibleWithEvent(theme: ThemeDefinition, type: EventType | string | undefined): boolean {
+  const category = galleryCategoryForEvent(type);
+  return Boolean(theme.universal || (category && theme.category === category));
+}
+
 export function normalizeThemeCategory(type: EventType | string | undefined): ThemeCategory {
-  return THEME_CATEGORIES.includes(type as ThemeCategory) ? type as ThemeCategory : 'Syukuran';
+  return galleryCategoryForEvent(type) || 'Syukuran';
+}
+
+/** Filter the gallery without ever exposing a design that cannot be used by this event. */
+export function filterThemesForEvent(
+  eventType: EventType | string | undefined,
+  filters: ThemeGalleryFilters = {},
+): ThemeDefinition[] {
+  const category = filters.category || 'Semua';
+  const tier = filters.tier || 'all';
+  const query = filters.search?.trim().toLocaleLowerCase('id-ID') || '';
+
+  return THEMES.filter((theme) =>
+    isThemeCompatibleWithEvent(theme, eventType)
+    && (category === 'Semua' || theme.category === category || theme.universal)
+    && (tier === 'all' || theme.tier === tier)
+    && (!query || theme.name.toLocaleLowerCase('id-ID').includes(query)),
+  );
 }
 
 export function getTheme(themeId: string | null | undefined): ThemeDefinition | undefined {
@@ -86,8 +126,8 @@ export function getDefaultTheme(type: EventType | string | undefined): ThemeDefi
 export function resolveEventTheme(themeId: string | null | undefined, type: EventType | string | undefined, premiumAllowed = true): ThemeDefinition {
   const category = normalizeThemeCategory(type);
   const selected = getTheme(themeId);
-  if (selected && (selected.category === category || (selected.universal && selected.tier === 'free')) && (selected.tier === 'free' || premiumAllowed)) return selected;
-  const freeFallback = THEMES.find((theme) => theme.category === category && theme.tier === 'free');
+  if (selected && isThemeCompatibleWithEvent(selected, type) && (selected.tier === 'free' || premiumAllowed)) return selected;
+  const freeFallback = THEMES.find((theme) => theme.category === category && theme.tier === 'free' && isThemeCompatibleWithEvent(theme, type));
   return freeFallback || getDefaultTheme(type);
 }
 

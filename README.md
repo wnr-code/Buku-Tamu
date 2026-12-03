@@ -2,7 +2,7 @@
 
 **Buku Tamu Digital — Universal Guestbook.** Platform multi-tenant untuk acara, kantor desa, sekolah, pesantren, perusahaan, hotel, petugas, dan pengunjung—melalui **Web/PWA** dan satu aplikasi **Android** publik. Mobile-first, formulir adaptif, tanpa login untuk pengunjung, dan antrean offline.
 
-> **Status:** fondasi produk dan mode pratinjau lokal. Versi `1.1.0` menambahkan kuota dua acara Free yang divalidasi database, konfigurasi pembayaran fail-closed, serta perbaikan tipografi/Android. Belum dinyatakan siap produksi, siap Google Play, multilingual penuh, Nearby-ready, atau memiliki modul VIP/seating/souvenir/doorprize. Lihat [matriks spesifikasi](docs/SPESIFIKASI-FINAL.md) dan [laporan pengujian](docs/PENGUJIAN.md).
+> **Status:** fondasi produk dan mode pratinjau lokal. Free memiliki 50 attendee lintas acara akun, berlaku selamanya, tanpa batas jumlah acara paket. Satu-satunya tema Free adalah Modern Green (universal); 14 tema lainnya memerlukan Premium. Migrasi koreksi batas acara dan tema masih lokal, belum diterapkan/deploy ke production. Konfigurasi pembayaran tetap fail-closed. Belum dinyatakan siap Google Play, multilingual penuh, Nearby-ready, atau memiliki modul VIP/seating/souvenir/doorprize. Lihat [matriks spesifikasi](docs/SPESIFIKASI-FINAL.md) dan [laporan pengujian](docs/PENGUJIAN.md).
 
 ## Menjalankan pratinjau
 
@@ -24,7 +24,7 @@ Route penting:
 | `/app/events` | Multi-acara/layanan dan pembuatan buku tamu |
 | `/app/guests` | Pencarian, filter, edit, hapus, dan CSV |
 | `/app/reports` | Rekap entri vs orang hadir |
-| `/app/themes` | 15 tema (4 Free + 11 Premium), empat preview, filter, dan apply per acara |
+| `/app/themes` | 15 tema (Modern Green Free universal + 14 Premium), empat preview, filter, dan apply per acara |
 | `/app/team` | Undangan dan izin petugas per acara |
 | `/platform/access` | Gerbang admin terpisah; satu-satunya jalan masuk preview admin demo |
 | `/platform` | Control Center Super Admin; pengguna biasa ditolak, termasuk pencarian/penghapusan acara dan purge pengguna |
@@ -43,8 +43,8 @@ Form pengunjung menampilkan satu kolom, petunjuk dan contoh pada setiap pertanya
 - **SQLite native Android** — salinan pemulihan cache/outbox melalui `@capacitor-community/sqlite`; bukan label untuk IndexedDB.
 - **Supabase PostgreSQL/Auth/RLS** — sumber kebenaran online; migrasi tersedia di `supabase/migrations`.
 - **Cloudflare Worker + KV + R2** — sinkronisasi, public API, rate limit/config, media pada bucket `cloud/bukutamu/`, diagnostik/error issue opsional, dan lifecycle purge; tanpa service-role/GitHub key di frontend.
-- **Tema & entitlement backend** — 15 tema presentasi, Free/Pro/Premium, grant admin, feature flags, fallback offline. Free dibatasi dua acara melalui RPC transaksional, bukan hanya tombol UI.
-- **Konfigurasi pembayaran fail-closed** — panel Super Admin dan webhook Trakteer terverifikasi/deduplikasi tanpa menyimpan PII; belum ada checkout atau grant otomatis. Xendit/Midtrans/Play Billing belum dapat diaktifkan. Lihat [panduan pembayaran](docs/PEMBAYARAN.md).
+- **Tema & entitlement backend** — 15 tema presentasi: satu Free universal Modern Green dan 14 Premium; Free/Pro/Premium, grant admin, feature flags, fallback offline. Kuota tamu Free 50 attendee berlaku lintas acara; jumlah acara paket tidak dibatasi kecuali ada override admin eksplisit.
+- **Pembayaran fail-closed** — katalog order server-owned, checkout/status Midtrans, dan Google Play prepaid termasuk Developer API verification, acknowledgement, restore, serta RTDN OIDC sudah diimplementasikan pada branch. Semua provider checkout tetap nonaktif sampai migration, kredensial, readiness operator, dan uji provider siap; tidak ada klaim payment/Play production. Xendit tetap belum diimplementasikan. Lihat [panduan pembayaran](docs/PEMBAYARAN.md).
 - **Capacitor Android** — satu `applicationId`: `id.bukutamu.app`.
 - **Vitest + fake-indexeddb** — unit test validasi, statistik, CSV, dan outbox.
 

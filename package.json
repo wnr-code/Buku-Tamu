@@ -3,6 +3,9 @@
   "private": true,
   "version": "1.1.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
@@ -14,20 +17,25 @@
     "test:accessibility": "node tests/browser/accessibility.mjs",
     "test:production": "node tests/browser/production-readonly.mjs",
     "test:android-apk": "node tests/android-apk-assets.mjs",
+    "postinstall": "node scripts/patch-native-purchases.mjs",
     "android:sync": "npm run build && cap sync android",
     "android:open": "cap open android",
-    "android:build": "cd android && ./gradlew assembleDebug",
+    "android:build": "node scripts/run-android-gradle.mjs assembleDebug",
+    "android:bundle": "npm run android:sync && node scripts/run-android-gradle.mjs bundleRelease",
     "worker:check": "tsc -p cloudflare/tsconfig.json --noEmit",
     "worker:dev": "wrangler dev --port 8787",
     "worker:dry-run": "wrangler deploy --dry-run",
-    "worker:deploy": "npm run build && wrangler deploy --config wrangler.jsonc",
+    "worker:deploy": "wrangler deploy --config wrangler.jsonc",
     "db:start": "supabase start",
     "db:test": "supabase db test"
   },
   "dependencies": {
     "@capacitor-community/sqlite": "^7.0.3",
     "@capacitor/android": "^7.4.3",
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/browser": "^7.0.5",
     "@capacitor/core": "^7.4.3",
+    "@capgo/native-purchases": "7.19.3",
     "@fontsource-variable/plus-jakarta-sans": "^5.2.8",
     "@fontsource/dm-serif-display": "^5.2.6",
     "@phosphor-icons/react": "^2.1.10",
@@ -57,7 +65,18 @@
     "typescript-eslint": "^8.34.1",
     "vite": "^6.3.5",
     "vite-plugin-pwa": "^0.21.2",
-    "vitest": "^3.2.4",
+    "vitest": "^5.1.2",
     "wrangler": "^4.169.1"
+  },
+  "overrides": {
+    "@capacitor/cli": {
+      "tar": "^8.1.0"
+    },
+    "workbox-build": {
+      "glob": "^14.0.7"
+    },
+    "miniflare": {
+      "ws": "^8.23.1"
+    }
   }
 }

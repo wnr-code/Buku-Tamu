@@ -1,11 +1,13 @@
 import { ArrowRight, BookOpenCheck, Check, CheckCircle2, CloudOff, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Sparkles } from '../icons';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Logo } from '../components/Logo';
 import { Button, Field, Input } from '../components/UI';
 import { useApp } from '../context/AppContext';
 import { getRememberMePreference, setRememberMePreference } from '../lib/auth-storage';
+import { googleOAuthErrorMessage, startAndroidGoogleOAuth } from '../lib/google-oauth';
 import { supabase } from '../lib/supabase';
+import { Capacitor } from '@capacitor/core';
 
 export default function Auth({ mode }: { mode: 'login' | 'register' | 'forgot' }) {
   const { user, loading, isDemo, loginDemo, notify } = useApp();
@@ -17,10 +19,33 @@ export default function Auth({ mode }: { mode: 'login' | 'register' | 'forgot' }
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
-  if (!loading && user && mode === 'login') return <Navigate to="/app" replace />;
+  const isAndroidApp = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  const googleLoginEnabled = import.meta.env.VITE_GOOGLE_ANDROID_LOGIN_ENABLED === 'true';
+
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('oauth') === 'google-error') {
+      setError('Login Google dibatalkan atau belum berhasil. Silakan coba lagi.');
+    }
+  }, [location.search]);
+
+  if (!loading && user && mode !== 'forgot') return <Navigate to="/app" replace />;
   const destination = (location.state as { from?: string } | null)?.from || '/app';
+
+  const submitGoogle = async () => {
+    setError('');
+    setGoogleSubmitting(true);
+    try {
+      setRememberMePreference(rememberMe);
+      await startAndroidGoogleOAuth();
+    } catch (authError) {
+      setError(googleOAuthErrorMessage(authError));
+    } finally {
+      setGoogleSubmitting(false);
+    }
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setError('');
@@ -62,6 +87,13 @@ export default function Auth({ mode }: { mode: 'login' | 'register' | 'forgot' }
       {sent ? <div className="auth-sent"><span><Mail size={28} /></span><h1>{mode === 'register' ? 'Periksa email Anda' : 'Tautan pemulihan disiapkan'}</h1><p>{isDemo ? 'Ini adalah pratinjau. Tidak ada email yang benar-benar dikirim.' : mode === 'register' ? 'Jika pendaftaran berhasil, buka tautan konfirmasi yang kami kirim untuk mengaktifkan akun Anda.' : 'Jika akun dengan email tersebut terdaftar, Anda akan menerima petunjuk untuk mengatur ulang kata sandi.'}</p><Button variant="secondary" onClick={() => { setSent(false); if (mode === 'register') navigate('/login'); }}>Kembali ke halaman masuk</Button></div> : <>
         <div className="auth-heading"><span className="auth-heading__icon">{mode === 'forgot' ? <LockKeyhole size={22} /> : mode === 'register' ? <Sparkles size={22} /> : <BookOpenCheck size={22} />}</span><h1>{mode === 'forgot' ? 'Pulihkan kata sandi' : mode === 'register' ? 'Mulai catat momen Anda' : 'Selamat datang kembali'}</h1><p>{mode === 'forgot' ? 'Masukkan email akun Anda untuk menerima petunjuk pemulihan.' : mode === 'register' ? 'Satu akun untuk semua acara dan sambutan berharga.' : 'Masuk untuk mengelola acara dan buku tamu Anda.'}</p></div>
         {isDemo && <div className="auth-demo-notice"><Sparkles size={17} /><div><strong>Mode pratinjau lokal</strong><p>Gunakan kredensial demo yang sudah terisi. Tidak ada autentikasi server atau email nyata.</p></div></div>}
+        {isAndroidApp && googleLoginEnabled && mode !== 'forgot' && !isDemo && <div className="auth-google-actions">
+          <Button type="button" variant="secondary" size="lg" className="auth-google-button" loading={googleSubmitting} disabled={!supabase} onClick={() => void submitGoogle()}>
+            <span className="auth-google-mark" aria-hidden="true">G</span>
+            {mode === 'register' ? 'Daftar dengan Google' : 'Lanjutkan dengan Google'}
+          </Button>
+          <div className="auth-divider"><span>atau gunakan email</span></div>
+        </div>}
         <form onSubmit={submit} className="auth-form">
           {mode === 'register' && <Field label="Nama lengkap" required><Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Nama Anda" autoComplete="name" /></Field>}
           <Field label="Alamat email" required><div className="auth-input-icon"><Mail size={17} /><Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nama@email.com" autoComplete="email" /></div></Field>

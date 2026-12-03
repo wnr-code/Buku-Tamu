@@ -8,6 +8,12 @@ export interface RuntimeConfigInput {
   publicApiUrl?: string;
 }
 
+export function buildWorkerApiUrl(publicApiUrl: string, path: string): string {
+  const origin = publicApiUrl.replace(/\/+$/, '');
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return `${origin}/api${normalizedPath}`;
+}
+
 /**
  * These values are public client configuration, never server credentials.
  * Native builds default to production instead of silently seeding demo data.

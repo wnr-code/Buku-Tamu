@@ -17,6 +17,20 @@ const browser = await puppeteer.launch({
   defaultViewport: { width: 1440, height: 1000, deviceScaleFactor: 1 },
 });
 const page = await browser.newPage();
+const readDemoEventSettings = () => page.evaluate(() => new Promise((resolve, reject) => {
+  const request = indexedDB.open('buku-tamu-local-v1');
+  request.onerror = () => reject(request.error);
+  request.onsuccess = () => {
+    const database = request.result;
+    const read = database.transaction('events', 'readonly').objectStore('events').get('demo-event-nadia-bima');
+    read.onerror = () => reject(read.error);
+    read.onsuccess = () => {
+      const event = read.result;
+      database.close();
+      resolve(event ? Object.fromEntries(['name', 'type', 'organizer', 'startsAt', 'endsAt', 'location', 'description', 'publicSlug', 'status', 'selfServiceEnabled', 'photoUrl', 'photoMediaId', 'profiles'].map((key) => [key, event[key]])) : null);
+    };
+  };
+}));
 // Keep the dashboard fixture deterministic after the second active demo event
 // was introduced; time-based auto-selection otherwise changes throughout the day.
 await page.evaluateOnNewDocument(() => localStorage.setItem('bukutamu.selected-event.demo-owner-rani', 'demo-event-nadia-bima'));
@@ -29,6 +43,11 @@ try {
   await sleep(1200);
   const dashboardText = await page.$eval('body', (body) => body.innerText);
   assert(dashboardText.includes('Pernikahan Nadia & Bima') && dashboardText.includes('Total entri tamu'), 'Dashboard demo renders');
+  const webWelcomeActions = await page.$eval('.welcome-actions', (actions) => ({
+    labels: actions.innerText,
+    publicLink: actions.querySelector('a[href^="/e/"]')?.getAttribute('href') || null,
+  }));
+  assert(webWelcomeActions.labels.includes('Halaman tamu') && webWelcomeActions.labels.includes('Bagikan QR') && Boolean(webWelcomeActions.publicLink), 'Web dashboard keeps its public guest-page and QR actions', JSON.stringify(webWelcomeActions));
   const sidebarPlan = await page.$eval('.plan-card', (card) => card.innerText);
   assert(sidebarPlan.includes('Paket Free') && sidebarPlan.includes('Demo') && sidebarPlan.includes('kuota production tidak diterapkan'), 'Sidebar plan uses entitlement and labels demo quota honestly', sidebarPlan);
   await page.screenshot({ path: '.cache/browser-check/dashboard.png', fullPage: true });
@@ -37,7 +56,10 @@ try {
   await page.evaluate(() => Array.from(document.querySelectorAll('.settings-tabs button')).find((button) => button.textContent.includes('Paket & data'))?.click());
   await page.waitForSelector('.current-plan-card');
   const planText = await page.$eval('.current-plan-card', (card) => card.innerText);
-  assert(planText.includes('BukuTamu Free') && planText.includes('kuota production tidak diterapkan') && !planText.includes('kuota backend belum diaktifkan'), 'Plan settings use entitlement and identify the demo quota exception honestly', planText);
+  assert(planText.includes('Akses acara: Free') && planText.includes('Modern Green · tema Free universal') && planText.includes('kuota production tidak diterapkan') && planText.includes('Kuota Free berisi 50 tamu') && !planText.includes('/2 acara'), 'Plan settings show the Free theme and guest allowance without a package event cap', planText);
+  await page.waitForSelector('.payment-entitlement-status');
+  const quotaStatus = await page.$eval('.payment-entitlement-status', (status) => status.innerText);
+  assert(quotaStatus.includes('Data demo') && quotaStatus.includes('server tidak dihubungi'), 'Quota status does not claim server verification in demo mode', quotaStatus);
   await page.evaluate(() => Array.from(document.querySelectorAll('.settings-tabs button')).find((button) => button.textContent.includes('Profil saya'))?.click());
   await page.waitForSelector('button[aria-label="Peringatan sinkronisasi otomatis"]');
   await page.click('button[aria-label="Peringatan sinkronisasi otomatis"]');
@@ -166,31 +188,93 @@ try {
   }));
   assert(recoveredQueue === null, 'Explicit HAPUS removes only the approved quarantined outbox row');
 
+  // Give the local demo event a different compatible visual preference so the
+  // browser test can exercise an actual Free-theme change and its confirmation.
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('buku-tamu-local-v1');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      const transaction = database.transaction('events', 'readwrite');
+      const store = transaction.objectStore('events');
+      const read = store.get('demo-event-nadia-bima');
+      read.onerror = () => reject(read.error);
+      read.onsuccess = () => {
+        if (!read.result) { reject(new Error('Demo event fixture is missing.')); return; }
+        store.put({ ...read.result, themeId: 'clean-ivory', requestedThemeId: 'clean-ivory' });
+      };
+      transaction.oncomplete = () => { database.close(); resolve(true); };
+      transaction.onerror = () => reject(transaction.error);
+    };
+  }));
+
   await page.goto(`${base}/app/themes`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.theme-card-grid', { timeout: 20000 });
-  assert(await page.$$eval('.theme-card', (cards) => cards.length) === 4, 'Theme gallery filters wedding category plus universal Free theme');
-  await page.click('button[aria-label="Buka preview Burgundy"]');
+  assert(await page.$$eval('.theme-card', (cards) => cards.length) === 5 && (await page.$eval('.theme-gallery-meta', (meta) => meta.innerText)).includes('1 tema Free · 14 tema Premium'), 'Theme gallery shows compatible themes and the single-Free/14-Premium policy');
+  await page.select('select[aria-label="Kategori tema"]', 'Semua');
+  assert(await page.$$eval('.theme-card', (cards) => cards.length) === 5 && await page.$('[data-theme-id="sky-blue-joy"]') === null, 'The all-category filter never reveals designs incompatible with the selected wedding');
+  const themeSearch = 'input[aria-label="Cari nama tema..."]';
+  await page.type(themeSearch, 'Royal Gold');
+  assert(await page.$$eval('.theme-card', (cards) => cards.length) === 1 && await page.$('[data-theme-id="royal-gold"]') !== null, 'Theme name search returns the matching compatible design');
+  await page.click(themeSearch);
+  await page.keyboard.down('Control');
+  await page.keyboard.press('A');
+  await page.keyboard.up('Control');
+  await page.keyboard.press('Backspace');
+  await page.type(themeSearch, 'Sky Blue');
+  assert(await page.$$('.theme-card').then((cards) => cards.length) === 0, 'Name search cannot surface a theme incompatible with the selected event');
+  await page.click(themeSearch);
+  await page.keyboard.down('Control');
+  await page.keyboard.press('A');
+  await page.keyboard.up('Control');
+  await page.keyboard.press('Backspace');
+  await page.click('.theme-tier-filter button:nth-child(3)');
+  assert(await page.$$eval('.theme-card', (cards) => cards.length) === 4, 'Premium filter applies within the event-compatible theme set');
+  await page.click('.theme-tier-filter button:nth-child(2)');
+  assert(await page.$$eval('.theme-card', (cards) => cards.length) === 1 && await page.$('[data-theme-id="modern-green"]') !== null, 'Free filter keeps the one universal Modern Green theme');
+  await page.click('.theme-tier-filter button:first-child');
+  await page.setViewport({ width: 320, height: 720, deviceScaleFactor: 1 });
+  assert(await page.$eval('.theme-card-grid', (grid) => getComputedStyle(grid).gridTemplateColumns.split(' ').length) === 2, 'Narrow 320px gallery retains a two-column theme grid');
+  assert(await page.$eval('.theme-card__preview .theme-preview', (preview) => preview.getBoundingClientRect().height >= 250) && await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Narrow mobile cards keep tall live previews without horizontal overflow');
+  await page.$eval('[data-theme-id="burgundy-heritage"] .theme-card__preview', (button) => { button.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); button.click(); });
   await page.waitForSelector('.theme-detail');
+  assert(await page.$eval('.modal:has(.theme-detail)', (modal) => Math.round(modal.getBoundingClientRect().width)) === 320 && await page.$eval('.modal:has(.theme-detail)', (modal) => Math.round(modal.getBoundingClientRect().height)) === 720, 'Theme detail opens as a full-screen mobile preview workspace');
   assert(await page.$$eval('.theme-preview-tabs button', (tabs) => tabs.length) === 4, 'Every theme exposes four independent preview modes');
-  assert(await page.$eval('.theme-detail__footer button', (button) => button.disabled), 'Free account can preview but cannot apply Premium');
+  const themeDetailText = (await page.$eval('.theme-detail__info', (detail) => detail.innerText)).toLocaleLowerCase('id-ID');
+  assert(themeDetailText.includes('cocok untuk') && themeDetailText.includes('palet warna') && themeDetailText.includes('dm serif display') && themeDetailText.includes('plus jakarta sans') && themeDetailText.includes('ornamen') && themeDetailText.includes('fitur tema'), 'Theme detail exposes suitability, palette, typography, ornaments, and features');
+  assert(await page.$eval('.theme-detail__footer button', (button) => button.disabled && button.innerText.includes('Tidak tersedia di demo')), 'Free account can preview locked Premium themes, while demo-only purchase restore stays disabled and honest');
   await page.click('.theme-preview-tabs button:last-child');
   await page.waitForSelector('.theme-preview__signage canvas');
   await page.keyboard.press('Escape');
   await page.waitForSelector('.modal', { hidden: true });
-  await page.click('button[aria-label="Buka preview Clean Ivory"]');
-  await page.waitForSelector('.theme-detail__footer button:not([disabled])');
-  await page.click('.theme-detail__footer button');
+  await page.setViewport({ width: 1440, height: 1000, deviceScaleFactor: 1 });
+  await page.click('[data-theme-id="modern-green"] .theme-card__preview');
+  await page.waitForSelector('.theme-detail');
+  const eventSettingsBeforeApply = await readDemoEventSettings();
+  const activeThemeBeforeConfirm = await page.$eval('.theme-active-summary strong', (label) => label.innerText);
+  const applyButton = '.theme-detail__footer button:not([disabled])';
+  await page.waitForSelector(applyButton, { timeout: 15000 });
+  await page.click(applyButton);
+  await page.waitForSelector('.theme-apply-confirmation');
+  assert((await page.$eval('.theme-apply-confirmation', (confirmation) => confirmation.innerText)).includes('Data acara tetap aman') && (await page.$eval('.theme-active-summary strong', (label) => label.innerText)) === activeThemeBeforeConfirm, 'Applying a theme requires confirmation and leaves the active theme unchanged beforehand');
+  await page.click('.theme-apply-confirmation button:first-of-type');
+  await page.waitForSelector('.theme-detail');
+  await page.click(applyButton);
+  await page.waitForSelector('.theme-apply-confirmation');
+  await page.click('.theme-apply-confirmation button:last-child');
   await page.waitForSelector('.modal', { hidden: true, timeout: 15000 });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.querySelector('.theme-card--active')?.textContent?.includes('Clean Ivory'), { timeout: 20000 });
-  assert((await page.$eval('.theme-card--active', (card) => card.innerText)).includes('Clean Ivory'), 'Free theme persists after full reload');
+  await page.waitForFunction(() => document.querySelector('.theme-card--active')?.textContent?.includes('Modern Green'), { timeout: 20000 });
+  assert((await page.$eval('.theme-card--active', (card) => card.innerText)).includes('Modern Green'), 'The single Free theme persists after full reload');
+  const eventSettingsAfterApply = await readDemoEventSettings();
+  assert(JSON.stringify(eventSettingsAfterApply) === JSON.stringify(eventSettingsBeforeApply), 'Applying a theme preserves event details, settings, profiles, and media references');
   await sleep(700);
   await page.screenshot({ path: '.cache/browser-check/themes.png', fullPage: true });
 
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
   await page.goto(`${base}/e/nadia-bima`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.public-guest-form', { timeout: 20000 });
-  assert(await page.$eval('.public-event-page', (element) => element.dataset.theme) === 'clean-ivory', 'Selected Free theme reaches the public reception page');
+  assert(await page.$eval('.public-event-page', (element) => element.dataset.theme) === 'modern-green', 'Selected Free theme reaches the public reception page');
   assert(await page.$('.public-purpose-options') === null && await page.$('.public-optional-details') === null, 'Public form starts with only the short identity step');
   await page.screenshot({ path: '.cache/browser-check/public-mobile-step-one.png', fullPage: true });
   await page.setViewport({ width: 320, height: 720, deviceScaleFactor: 1 });
@@ -208,7 +292,7 @@ try {
   await page.screenshot({ path: '.cache/browser-check/public-mobile-step-two.png', fullPage: true });
   await page.click('.public-form-actions .public-submit');
   await page.waitForSelector('.public-success', { timeout: 15000 });
-  assert((await page.$eval('.public-success', (element) => element.innerText)).includes('Kehadiran Anda sudah tercatat'), 'Public guest success confirmation');
+  assert((await page.$eval('.public-success', (element) => element.innerText)).includes('Catatan tersimpan di mode demo'), 'Public guest demo success confirmation is explicit');
   assert((await page.$eval('.public-success', (element) => element.innerText)).includes('Keluarga mempelai perempuan'), 'Structured purpose appears in the success confirmation');
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Public page has no horizontal overflow');
   await sleep(400);
@@ -293,6 +377,62 @@ try {
   assert(await page.$eval('.mobile-bottom-nav', (nav) => getComputedStyle(nav).display) === 'flex', 'Mobile bottom navigation is visible');
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Mobile dashboard has no horizontal page overflow');
   await page.screenshot({ path: '.cache/browser-check/mobile.png', fullPage: true });
+
+  await page.goto(`${base}/app/settings`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.settings-page', { timeout: 20000 });
+  await page.evaluate(() => { document.documentElement.dataset.appPlatform = 'android'; });
+  const androidSettingsTabs = await page.evaluate(() => {
+    const tabs = document.querySelector('.settings-tabs');
+    const buttons = Array.from(document.querySelectorAll('.settings-tabs > button'));
+    return { display: tabs ? getComputedStyle(tabs).display : '', count: buttons.length, allVisible: buttons.every((button) => button.getBoundingClientRect().height > 0), pageWidth: document.documentElement.scrollWidth, viewportWidth: window.innerWidth };
+  });
+  assert(androidSettingsTabs.display === 'grid' && androidSettingsTabs.count === 4 && androidSettingsTabs.allVisible && androidSettingsTabs.pageWidth <= androidSettingsTabs.viewportWidth, 'Android settings exposes all four sections without horizontal scrolling', JSON.stringify(androidSettingsTabs));
+  await page.evaluate(() => Array.from(document.querySelectorAll('.settings-tabs button')).find((button) => button.textContent.includes('Paket & data'))?.click());
+  await page.waitForSelector('.current-plan-card');
+  await sleep(350);
+  const nativeSettingsLayout = await page.evaluate(() => {
+    const content = document.querySelector('.page-content');
+    const nav = document.querySelector('.mobile-bottom-nav');
+    const navRect = nav?.getBoundingClientRect();
+    return {
+      viewportWidth: window.innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      pageOverflowY: content ? getComputedStyle(content).overflowY : '',
+      pageCanScroll: Boolean(content && content.scrollHeight > content.clientHeight),
+      navFixed: nav ? getComputedStyle(nav).position === 'fixed' : false,
+      navBottomGap: navRect ? Math.abs(window.innerHeight - navRect.bottom) : Infinity,
+      documentScrollTop: document.scrollingElement?.scrollTop ?? 0,
+    };
+  });
+  assert(nativeSettingsLayout.documentWidth <= nativeSettingsLayout.viewportWidth, 'Android settings plan has no horizontal overflow', JSON.stringify(nativeSettingsLayout));
+  assert(nativeSettingsLayout.pageOverflowY === 'auto' && nativeSettingsLayout.pageCanScroll && nativeSettingsLayout.navFixed && nativeSettingsLayout.navBottomGap <= 1 && nativeSettingsLayout.documentScrollTop === 0, 'Android shell scrolls the page region independently above a fixed bottom navigation', JSON.stringify(nativeSettingsLayout));
+  await page.screenshot({ path: '.cache/browser-check/android-settings-plan-390.png', fullPage: true });
+  await page.setViewport({ width: 320, height: 720, deviceScaleFactor: 1 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Android plan card stays within a narrow 320px viewport');
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
+  await page.evaluate(() => { const content = document.querySelector('.page-content'); if (content) content.scrollTop = 240; });
+  await page.evaluate(() => Array.from(document.querySelectorAll('.settings-tabs button')).find((button) => button.textContent.includes('Profil saya'))?.click());
+  await page.waitForFunction(() => document.querySelector('.page-content')?.scrollTop === 0);
+  await page.evaluate(() => { const content = document.querySelector('.page-content'); if (content) content.scrollTop = 240; });
+  await page.click('.mobile-bottom-nav a[href="/app/events"]');
+  await page.waitForSelector('.events-page', { timeout: 20000 });
+  await page.waitForFunction(() => document.querySelector('.page-content')?.scrollTop === 0);
+  assert(await page.evaluate(() => document.scrollingElement?.scrollTop === 0), 'Route changes reset the Android page-content scroll without scrolling the document');
+  const androidNavigation = await page.$$eval('.mobile-bottom-nav > a', (links) => links.map((link) => link.textContent?.trim() || ''));
+  assert(androidNavigation.length === 5 && androidNavigation.some((label) => label.includes('Pengaturan')), 'Android bottom navigation has five core destinations', androidNavigation.join(' · '));
+  await page.click('.mobile-bottom-nav a[href="/app"]');
+  await page.waitForSelector('.dashboard-shortcuts', { timeout: 20000 });
+  const androidDashboardActions = await page.$eval('.welcome-actions', (actions) => actions.innerText);
+  assert(androidDashboardActions.includes('Catat tamu') && androidDashboardActions.includes('Bagikan QR') && !androidDashboardActions.includes('Halaman tamu'), 'Android dashboard prioritizes guest entry and QR actions');
+  await page.click('.topbar-add');
+  await page.waitForSelector('.guest-entry-core', { timeout: 15000 });
+  assert(await page.$('.guest-extra-fields:not([open])'), 'Android staff form starts with optional details collapsed');
+  await page.click('.guest-extra-fields > summary');
+  await page.waitForFunction(() => document.querySelector('.guest-extra-fields')?.open === true);
+  assert(await page.$eval('.guest-extra-fields', (details) => details.innerText.includes('Nomor WhatsApp') && details.innerText.includes('Ucapan / doa')), 'Android staff form keeps optional details accessible on demand');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.modal', { hidden: true });
+
   await page.goto(`${base}/app/themes`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.theme-card-grid', { timeout: 20000 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Android-sized theme gallery has no horizontal overflow');
@@ -313,8 +453,8 @@ try {
   assert((await page.$eval('body', (body) => body.innerText)).includes('Tamu Uji Browser'), 'PWA app shell and IndexedDB data load while offline');
   await page.screenshot({ path: '.cache/browser-check/offline.png', fullPage: true });
   await page.goto(`${base}/app/themes`, { waitUntil: 'domcontentloaded', timeout: 20000 });
-  await page.waitForFunction(() => document.querySelector('.theme-card--active')?.textContent?.includes('Clean Ivory'), { timeout: 20000 });
-  assert((await page.$eval('.theme-card--active', (card) => card.innerText)).includes('Clean Ivory'), 'Selected theme and gallery remain available offline');
+  await page.waitForFunction(() => document.querySelector('.theme-card--active')?.textContent?.includes('Modern Green'), { timeout: 20000 });
+  assert((await page.$eval('.theme-card--active', (card) => card.innerText)).includes('Modern Green'), 'Selected Free theme and gallery remain available offline');
 
   await page.goto(`${base}/e/pelayanan-desa`, { waitUntil: 'domcontentloaded', timeout: 20000 });
   await cdp.send('Network.enable');

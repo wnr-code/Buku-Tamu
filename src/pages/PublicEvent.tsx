@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, BookOpenCheck, CalendarDays, Check, CheckCircle2, CloudOff, Heart, LoaderCircle, MapPin, Minus, Plus, ShieldCheck, UsersRound } from '../icons';
+import { ArrowLeft, ArrowRight, BookOpenCheck, CalendarDays, Check, CheckCircle2, CloudOff, Heart, LoaderCircle, MapPin, Minus, Plus, RefreshCw, ShieldCheck, UsersRound } from '../icons';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Logo } from '../components/Logo';
@@ -31,6 +31,8 @@ export default function PublicEvent() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitted, setSubmitted] = useState(false);
   const [queuedOffline, setQueuedOffline] = useState(false);
+  const [quotaBlocked, setQuotaBlocked] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
   const [coverFailed, setCoverFailed] = useState(false);
   const idempotencyKey = useRef(crypto.randomUUID());
@@ -38,7 +40,7 @@ export default function PublicEvent() {
 
   useEffect(() => {
     setEvent(null); setFormStep(1); setName(''); setOrigin(''); setVisitPurpose(''); setAttendeeCount(1);
-    setWhatsapp(''); setWishes(''); setErrors({}); setSubmitted(false); setQueuedOffline(false);
+    setWhatsapp(''); setWishes(''); setErrors({}); setSubmitted(false); setQueuedOffline(false); setQuotaBlocked(false);
     idempotencyKey.current = crypto.randomUUID();
   }, [slug]);
 
@@ -94,7 +96,13 @@ export default function PublicEvent() {
     const scope = `public:${event.id}`;
     // Automatic reconnect retry; Background Sync is not required for this path.
     void syncPending(scope, pushOutboxItem, true).then((result) => {
-      if (result.synced > 0 && result.remaining === 0) setQueuedOffline(false);
+      if (result.synced > 0 && result.remaining === 0) {
+        setQueuedOffline(false);
+        setQuotaBlocked(false);
+      } else if (result.quotaBlocked > 0) {
+        setQueuedOffline(true);
+        setQuotaBlocked(true);
+      }
     });
   }, [online, event, isDemo]);
 
@@ -110,6 +118,21 @@ export default function PublicEvent() {
     setError(''); setFormStep(2); scrollToForm();
   };
 
+  const retryQueuedSubmission = async () => {
+    if (!event || isDemo || !navigator.onLine || retrying) return;
+    setRetrying(true);
+    try {
+      const scope = `public:${event.id}`;
+      const result = await syncPending(scope, pushOutboxItem, true, true);
+      const stillQueued = result.remaining > 0 || result.failed > 0;
+      setQueuedOffline(stillQueued);
+      setQuotaBlocked(result.quotaBlocked > 0);
+      if (!stillQueued) setError('');
+    } catch (retryError) {
+      setError(retryError instanceof Error ? retryError.message : 'Sinkronisasi belum berhasil. Catatan lokal tetap tersimpan.');
+    } finally { setRetrying(false); }
+  };
+
   const submit = async (formEvent: React.FormEvent) => {
     formEvent.preventDefault();
     if (!event) return;
@@ -123,7 +146,7 @@ export default function PublicEvent() {
       return;
     }
     if (event.status !== 'active' || !event.selfServiceEnabled) { setError('Input mandiri untuk buku tamu ini sedang tidak tersedia. Silakan hubungi petugas.'); return; }
-    setSubmitting(true); setError('');
+    setSubmitting(true); setError(''); setQueuedOffline(false); setQuotaBlocked(false);
     const publicUser: AppUser = { id: `public-${getDeviceId()}`, name: 'Tamu mandiri', email: '', initials: 'TM', role: 'staff' };
     const scope = isDemo && 'ownerId' in event ? event.ownerId : `public:${event.id}`;
     try {
@@ -136,6 +159,7 @@ export default function PublicEvent() {
       } else {
         const result = await syncPending(scope, pushOutboxItem, true);
         if (result.failed || result.remaining > 0) setQueuedOffline(true);
+        setQuotaBlocked(result.quotaBlocked > 0);
       }
       setSubmitted(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -144,7 +168,7 @@ export default function PublicEvent() {
   };
 
   const reset = () => {
-    setSubmitted(false); setQueuedOffline(false); setFormStep(1); setName(''); setOrigin(''); setVisitPurpose('');
+    setSubmitted(false); setQueuedOffline(false); setQuotaBlocked(false); setFormStep(1); setName(''); setOrigin(''); setVisitPurpose('');
     setAttendeeCount(1); setWhatsapp(''); setWishes(''); setErrors({}); setError('');
     idempotencyKey.current = crypto.randomUUID();
   };
@@ -166,7 +190,7 @@ export default function PublicEvent() {
       <div className="public-ornament public-ornament--left" aria-hidden="true">✦</div><div className="public-ornament public-ornament--right" aria-hidden="true">✧</div>
       <section className="public-event-card">
         <div className="public-cover">{coverUrl ? <img src={coverUrl} alt={event.name} onError={() => setCoverFailed(true)} /> : <div className="public-cover-placeholder">{isInstitutionType(event.type) ? <BookOpenCheck size={38} /> : <Heart size={35} />}</div>}<div className="public-cover__overlay" /><div className="public-cover__content"><span className="public-event-type">BUKU TAMU DIGITAL · {event.type.toUpperCase()}</span><h1>{displayNames}</h1><p>{event.organizer}</p></div></div>
-        {submitted ? <div className="public-success" aria-live="polite"><span className="success-seal"><Check size={35} /></span><p className="public-eyebrow">KONFIRMASI BERHASIL</p><h2>Kehadiran Anda sudah tercatat</h2><p>Terima kasih, <strong>{name}</strong>. {queuedOffline ? 'Catatan tersimpan di perangkat ini dan menunggu koneksi.' : 'Data kunjungan Anda telah dikonfirmasi.'}</p><div className="success-summary"><div><CheckCircle2 size={20} /><span>Tujuan kunjungan<strong>{visitPurpose}</strong></span></div><div><UsersRound size={20} /><span>Jumlah hadir<strong>{attendeeCount} orang</strong></span></div><div><ShieldCheck size={20} /><span>Status<strong>{queuedOffline ? 'Menunggu sinkronisasi' : isDemo ? 'Tersimpan lokal · Demo' : 'Berhasil dikirim'}</strong></span></div></div>{queuedOffline && <div className="offline-confirmation"><CloudOff size={19} /><p>Perangkat sedang offline atau server belum dapat dihubungi. Data aman di antrean perangkat ini dan akan dikirim saat koneksi pulih menggunakan ID transaksi yang sama.</p></div>}<p className="success-note">Anda dapat menutup halaman ini setelah status berhasil dikirim.</p><Button variant="secondary" onClick={reset}>Catat tamu berikutnya<ArrowRight size={16} /></Button></div> : <>
+        {submitted ? <div className="public-success" aria-live="polite"><span className={`success-seal ${queuedOffline ? 'success-seal--pending' : ''}`}>{queuedOffline ? <CloudOff size={32} /> : <Check size={35} />}</span><p className="public-eyebrow">{quotaBlocked ? 'KUOTA PENUH · BELUM TERKIRIM' : queuedOffline ? 'MENUNGGU PENGIRIMAN' : isDemo ? 'MODE DEMO · LOKAL' : 'KONFIRMASI BERHASIL'}</p><h2>{quotaBlocked ? 'Kuota tamu acara sedang penuh' : queuedOffline ? 'Konfirmasi tersimpan di perangkat' : isDemo ? 'Catatan tersimpan di mode demo' : 'Kehadiran Anda sudah tercatat'}</h2><p>Terima kasih, <strong>{name}</strong>. {quotaBlocked ? 'Data belum masuk ke buku tamu. Antrean tetap tersimpan di perangkat ini; pemilik acara perlu menambah kuota sebelum pengiriman ulang.' : queuedOffline ? 'Pengiriman belum terkonfirmasi. Catatan tersimpan di perangkat ini dan akan dikirim saat koneksi tersedia.' : isDemo ? 'Catatan ini hanya contoh lokal mode demo dan tidak dikirim ke server.' : 'Data kunjungan Anda telah dikonfirmasi.'}</p><div className="success-summary"><div><CheckCircle2 size={20} /><span>Tujuan kunjungan<strong>{visitPurpose}</strong></span></div><div><UsersRound size={20} /><span>Jumlah hadir<strong>{attendeeCount} orang</strong></span></div><div><ShieldCheck size={20} /><span>Status<strong>{quotaBlocked ? 'Kuota penuh · belum terkirim' : queuedOffline ? 'Menunggu sinkronisasi' : isDemo ? 'Tersimpan lokal · Demo' : 'Berhasil dikirim'}</strong></span></div></div>{queuedOffline && <div className="offline-confirmation"><CloudOff size={19} /><p>{quotaBlocked ? 'Kuota tamu acara sudah habis. Data tidak dihapus. Pemilik acara perlu menambah kuota; setelah itu coba kirim ulang dari perangkat ini.' : 'Perangkat offline atau server belum merespons. Data tetap tersimpan di antrean lokal dan dapat dikirim ulang dengan ID transaksi yang sama.'}</p></div>}{error && <div className="public-error" role="status">{error}</div>}{queuedOffline && !isDemo && <Button variant="secondary" loading={retrying} disabled={!online} icon={<RefreshCw size={16} />} onClick={() => void retryQueuedSubmission()}>{online ? 'Coba kirim ulang' : 'Menunggu koneksi'}</Button>}<p className="success-note">{queuedOffline ? 'Belum ada konfirmasi server. Gunakan perangkat yang sama untuk mencoba kembali.' : isDemo ? 'Mode demo: catatan hanya tersimpan lokal dan tidak masuk ke server.' : 'Anda dapat menutup halaman ini setelah status berhasil dikirim.'}</p><Button variant="secondary" onClick={reset}>Catat tamu berikutnya<ArrowRight size={16} /></Button></div> : <>
           <div className="public-event-info"><div><CalendarDays size={19} /><span><strong>{formatDate(event.startsAt, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</strong><small>Pukul {formatTime(event.startsAt)} WIB</small></span></div><div><MapPin size={19} /><span><strong>{event.location || 'Lokasi akan diinformasikan petugas'}</strong><small>Lokasi acara / layanan</small></span></div></div>
           <div className="public-form-section" id="formulir" ref={formTopRef}><div className="public-welcome"><span className="public-welcome__icon"><BookOpenCheck size={23} /></span><div><p className="public-eyebrow">FORMULIR PENGUNJUNG</p><h2>Selamat datang</h2><p>{formProfile.welcomeText}</p></div></div>
             <div className="public-progress" aria-label={`Langkah ${formStep} dari 2`}><div className="active"><i>{formStep === 2 ? <Check size={13} /> : '1'}</i><span>Data diri</span></div><b /><div className={formStep === 2 ? 'active' : ''}><i>2</i><span>Tujuan & kirim</span></div></div>

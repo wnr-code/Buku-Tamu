@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import production from '../../config/public-runtime.json';
-import { resolveRuntimeConfig } from './runtime-config';
+import { buildWorkerApiUrl, resolveRuntimeConfig } from './runtime-config';
 
 describe('public runtime configuration', () => {
   it('keeps an unconfigured Web preview in explicit demo mode', () => {
@@ -24,6 +24,15 @@ describe('public runtime configuration', () => {
     expect(resolveRuntimeConfig({ nativeAndroid: false, mode: 'production' })).toMatchObject({
       isSupabaseConfigured: true, supabaseUrl: production.supabaseUrl, publicApiUrl: '',
     });
+    expect(buildWorkerApiUrl('', '/payments/catalog')).toBe('/api/payments/catalog');
+  });
+
+  it('routes the native package catalog to the Worker path exactly once', () => {
+    const runtime = resolveRuntimeConfig({ nativeAndroid: true });
+    expect(buildWorkerApiUrl(runtime.publicApiUrl, '/payments/catalog'))
+      .toBe(`${production.nativePublicApiUrl}/api/payments/catalog`);
+    expect(buildWorkerApiUrl('https://api.example.com/', 'payments/catalog'))
+      .toBe('https://api.example.com/api/payments/catalog');
   });
 
   it('allows public environment configuration to override defaults', () => {
