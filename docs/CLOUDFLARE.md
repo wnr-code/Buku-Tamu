@@ -158,8 +158,6 @@ VITE_APP_MODE=production npm run worker:deploy
 
 Production deployment is handled by the Cloudflare–GitHub integration. When a commit reaches the production branch, `main`, Cloudflare Workers Builds builds and deploys the Worker. Cloudflare manages the integration's authorization; this path does not require a `CLOUDFLARE_API_TOKEN` GitHub Actions secret.
 
-An explicitly authorized direct branch release can instead use `.github/workflows/deploy-worker.yml`. It runs the application/Worker checks and requires a GitHub Actions `CLOUDFLARE_API_TOKEN` secret with deploy permissions. A push tagged `[preflight-production]` checks the credential without deploying; the production deploy step requires both `[deploy-production]` and `[migration-016-applied]` in the commit message. The workflow does not apply Supabase migrations: apply and verify migration 016 first. Its manual dispatch also requires confirmation that migration 016 is applied. Do not use both deployment mechanisms for the same release unless a second deployment is intentional; the Cloudflare integration still deploys commits that reach `main`.
-
 Use these production settings for the `buku-tamu` service:
 
 1. Production branch: `main`.
