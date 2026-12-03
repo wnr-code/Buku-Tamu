@@ -4,7 +4,7 @@ Status dokumen: implementasi repository 1 Desember 2026. Tidak ada migrasi/deplo
 
 ## 1. Registry 15 tema
 
-Sumber kebenaran frontend: `src/lib/themes.ts`. Migrasi `202612020014_single_universal_free_theme_modern_green.sql` memperbarui otorisasi/default database agar sama dengan registry; file tersebut lokal dan belum diterapkan ke production.
+Sumber kebenaran frontend: `src/lib/themes.ts`. Migrasi `202612020014_single_universal_free_theme_modern_green.sql` memperbarui otorisasi/default database agar sama dengan registry; query `list_migrations` read-only terakhir mencatat migration remote sampai `202612020015`, termasuk migration 014. Tidak ada penulisan ulang preferensi/data tema dalam migration tersebut.
 
 | Kategori | Free | Premium |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ Paket akun yang dapat dikelola Super Admin: **Free, Pro, Premium**. Free adalah 
 - Status langganan efektif: `active` dan `trialing`.
 - `past_due`, `cancelled`, dan periode yang sudah berakhir tidak membuka Premium.
 - `entitlement_grants` menyiapkan pembelian satu kali/manual grant, refund, revocation, periode, dan referensi eksternal.
-- Order prepaid Google Play dan verifikasi server Developer API/RTDN telah diimplementasikan terpisah dari entitlement tema. Migration belum diterapkan, provider tetap disabled, dan kebijakan pembelian/kepatuhan Play belum dinyatakan lulus; tidak ada klaim compliance.
+- Order prepaid Google Play dan verifikasi server Google Play Developer API telah diimplementasikan terpisah dari entitlement tema; RTDN Pub/Sub/OIDC bersifat opsional. Tanpa RTDN, deteksi refund/revoke dapat tertunda sampai token diverifikasi ulang. Migration `202612020016` belum diterapkan remote, provider tetap disabled, dan kebijakan pembelian/kepatuhan Play belum dinyatakan lulus; tidak ada klaim compliance.
 - Jika langganan kedaluwarsa tetapi grant masih aktif, tanggal grant yang berlaku digunakan; tanggal kedaluwarsa lama tidak menutupi hak aktif lainnya.
 
 Frontend menyimpan entitlement per akun pada IndexedDB. Cache Premium tanpa tanggal akhir tetap kedaluwarsa setelah tujuh hari dan wajib diverifikasi online. Cache dengan `currentPeriodEndsAt` berakhir pada tanggal tersebut. Perubahan tema tidak pernah mengandalkan boolean buatan client tanpa RPC backend.
@@ -91,8 +91,8 @@ Status `pending`, `linked`, `failed`, dan `not_configured` terlihat pada portal.
 
 Urutan yang disarankan setelah backup dan dry-run:
 
-1. Terapkan migrasi BukuTamu dalam urutan versi pada **project BukuTamu yang sesuai**. Migrasi `202612020014_single_universal_free_theme_modern_green.sql` harus melewati review/approval dan saat ini masih lokal.
-2. Jalankan `supabase db test`; `003_themes_entitlements_reporting.sql` saat ini memiliki 22 assertion dan belum dijalankan setelah perubahan kebijakan.
+1. Verifikasi project BukuTamu yang tepat dan history migration sebelum bertindak. Query read-only terakhir mencatat migration sampai `202612020015`, termasuk `202612020014_single_universal_free_theme_modern_green.sql`; jangan menerapkan ulang migration yang sudah tercatat.
+2. Jalankan `supabase db test` pada database disposable setelah perubahan kebijakan. `003_themes_entitlements_reporting.sql` memiliki 22 assertion dan pernah lulus sebagai bagian dari CI database sementara; itu bukan uji runtime/data production.
 3. Pasang `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` pada Worker.
 4. Untuk Android, build dengan `VITE_APP_MODE=production`; konfigurasi publik native ada di `config/public-runtime.json`. Jangan menambahkan reporter secret/service-role key ke APK.
 5. Untuk issue otomatis, pasang `GITHUB_ISSUE_TOKEN` dengan hak minimum menulis issue pada `wnr-code/Buku-Tamu`. Owner/repo non-secret sudah ada di `wrangler.jsonc`.

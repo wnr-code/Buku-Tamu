@@ -20,7 +20,7 @@ export function paymentProviderRuntime(env: Env): Record<PaymentProvider, { conf
         && midtransEnvironment(env) && env.MIDTRANS_SIGNATURE_CONFIG_VERIFIED === 'verified'),
       checkoutImplemented: true,
     },
-    // Play checkout remains fail-closed until server credentials and authenticated RTDN are configured.
+    // Play checkout requires Developer API credentials plus operator acknowledgement; RTDN is optional.
     google_play: { configured: googlePlayRuntimeConfigured(env), checkoutImplemented: true },
   };
 }

@@ -1,8 +1,9 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from './env';
 import {
-  getGooglePlaySubscription, googlePlayIntegrationConfigured, googlePlayRuntimeConfigured,
-  parseGooglePlayRtdn, parseGooglePlaySubscription, verifyGooglePlayRtdnAuthorization,
+  getGooglePlaySubscription, googlePlayDeveloperApiConfigured, googlePlayRtdnConfigured,
+  googlePlayRuntimeConfigured, parseGooglePlayRtdn, parseGooglePlaySubscription,
+  verifyGooglePlayRtdnAuthorization,
 } from './google-play';
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers });
@@ -60,18 +61,21 @@ beforeAll(async () => {
 beforeEach(() => vi.stubGlobal('fetch', vi.fn()));
 
 describe('Google Play server verification', () => {
-  it('keeps readiness closed until the operator verifies Developer API, RTDN, and active base plans', () => {
+  it('keeps the operator readiness gate while allowing Developer API checkout without optional RTDN', () => {
     const env = environment();
-    expect(googlePlayIntegrationConfigured(env)).toBe(true);
+    expect(googlePlayDeveloperApiConfigured(env)).toBe(true);
+    expect(googlePlayRtdnConfigured(env)).toBe(true);
+    expect(googlePlayRuntimeConfigured(env)).toBe(true);
+    delete env.GOOGLE_PLAY_RTDN_AUDIENCE;
+    delete env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL;
+    expect(googlePlayRtdnConfigured(env)).toBe(false);
+    expect(googlePlayDeveloperApiConfigured(env)).toBe(true);
     expect(googlePlayRuntimeConfigured(env)).toBe(true);
     delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
-    expect(googlePlayIntegrationConfigured(env)).toBe(true);
+    expect(googlePlayDeveloperApiConfigured(env)).toBe(true);
     expect(googlePlayRuntimeConfigured(env)).toBe(false);
     env.GOOGLE_PLAY_CONFIG_VERIFIED = 'verified';
     env.GOOGLE_PLAY_PACKAGE_NAME = 'id.other.app';
-    expect(googlePlayRuntimeConfigured(env)).toBe(false);
-    env.GOOGLE_PLAY_PACKAGE_NAME = 'id.bukutamu.app';
-    delete env.GOOGLE_PLAY_RTDN_AUDIENCE;
     expect(googlePlayRuntimeConfigured(env)).toBe(false);
   });
 
@@ -119,9 +123,11 @@ describe('Google Play server verification', () => {
     expect(parseGooglePlaySubscription({ subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE', lineItems: 'bad' })).toBeNull();
   });
 
-  it('uses a signed service-account assertion for recovery verification even if new-checkout readiness is withdrawn', async () => {
+  it('verifies purchases through Developer API without checkout acknowledgement or RTDN configuration', async () => {
     const env = environment();
     delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
+    delete env.GOOGLE_PLAY_RTDN_AUDIENCE;
+    delete env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL;
     const token = 'purchase-token-for-google-play-unit-test-001';
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     vi.mocked(fetch).mockImplementation(async (input, init) => {

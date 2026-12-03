@@ -2,8 +2,8 @@ import { getRuntimeConfig, type Env } from './env';
 import { createMediaKey, eventMediaPrefix, MAX_MEDIA_BYTES, mediaExtension, parseMediaKey, validateImageBytes } from './media-security';
 import { emptyLegacySupabaseEventMedia, emptyR2Prefix, purgeDueAccounts } from './purge';
 import {
-  acknowledgeGooglePlaySubscription, getGooglePlaySubscription, googlePlayIntegrationConfigured, googlePlayValidation,
-  parseGooglePlayRtdn, verifyGooglePlayRtdnAuthorization,
+  acknowledgeGooglePlaySubscription, getGooglePlaySubscription, googlePlayDeveloperApiConfigured,
+  googlePlayRtdnConfigured, googlePlayValidation, parseGooglePlayRtdn, verifyGooglePlayRtdnAuthorization,
 } from './google-play';
 import {
   createMidtransSnapSession, getMidtransStatus, normalizeIdrGrossAmount,
@@ -742,7 +742,9 @@ async function getPaymentProviders(request: Request, env: Env): Promise<Response
     providers: settings.map((setting) => ({
       ...setting, public_config: setting.public_config,
       serverConfigured: runtime[setting.provider]?.configured === true,
-      verificationAvailable: setting.provider === 'google_play' && googlePlayIntegrationConfigured(env),
+      verificationAvailable: setting.provider === 'google_play' && googlePlayDeveloperApiConfigured(env),
+      rtdnConfigured: setting.provider === 'google_play' && googlePlayRtdnConfigured(env),
+      readinessAcknowledged: setting.provider === 'google_play' && env.GOOGLE_PLAY_CONFIG_VERIFIED === 'verified',
       checkoutImplemented: runtime[setting.provider]?.checkoutImplemented === true,
       operational: setting.enabled && runtime[setting.provider]?.configured === true
         && (setting.provider === 'trakteer' || runtime[setting.provider]?.checkoutImplemented === true),
@@ -764,9 +766,9 @@ async function setPaymentProvider(request: Request, env: Env): Promise<Response>
   if (body.enabled && !['trakteer', 'midtrans', 'google_play'].includes(provider)) throw new HttpError(409, 'Checkout provider ini belum diimplementasikan; status aktif tidak diizinkan.');
   const runtime = paymentProviderRuntime(env)[provider];
   if (body.enabled && !runtime.configured) throw new HttpError(409, provider === 'google_play'
-    ? googlePlayIntegrationConfigured(env)
-      ? 'GOOGLE_PLAY_CONFIG_VERIFIED=verified belum diatur. Checkout baru tetap nonaktif; verifikasi order dan RTDN yang sudah ada tetap tersedia.'
-      : 'Service account Google Play, audience RTDN HTTPS, dan email service account push belum lengkap. Provider tetap nonaktif.'
+    ? googlePlayDeveloperApiConfigured(env)
+      ? 'GOOGLE_PLAY_CONFIG_VERIFIED=verified belum diatur. Checkout baru tetap nonaktif; RTDN tidak diwajibkan.'
+      : 'Service account Google Play Developer API atau nama paket belum lengkap. Provider tetap nonaktif.'
     : 'Secret server, environment, atau acknowledgement keamanan belum lengkap. Provider tetap nonaktif.');
   if (body.enabled && !runtime.checkoutImplemented && provider !== 'trakteer') throw new HttpError(409, 'Checkout provider belum tersedia.');
   const result = body.provider === 'midtrans'
@@ -935,7 +937,9 @@ async function getPaymentCatalog(request: Request, env: Env): Promise<Response> 
       midtrans: { enabled: enabled.get('midtrans') === true, configured: runtime.midtrans.configured, operational: midtransOperational },
       googlePlay: {
         enabled: enabled.get('google_play') === true, configured: runtime.google_play.configured,
-        verificationAvailable: googlePlayIntegrationConfigured(env), operational: playOperational, alternativeBillingEnabled: false,
+        verificationAvailable: googlePlayDeveloperApiConfigured(env),
+        rtdnConfigured: googlePlayRtdnConfigured(env),
+        operational: playOperational, alternativeBillingEnabled: false,
       },
     },
   });
@@ -1048,7 +1052,7 @@ async function postGooglePlayCheckout(request: Request, env: Env): Promise<Respo
     || request.headers.get('Idempotency-Key') !== idempotencyKey) {
     throw new HttpError(400, 'Paket atau idempotency key tidak valid.');
   }
-  if (!paymentProviderRuntime(env).google_play.configured) throw new HttpError(503, 'Verifikasi Google Play dan Pub/Sub RTDN belum dikonfigurasi.');
+  if (!paymentProviderRuntime(env).google_play.configured) throw new HttpError(503, 'Google Play Developer API atau pengakuan readiness checkout belum siap.');
   if (!await providerEnabled(env, 'google_play')) throw new HttpError(409, 'Checkout Google Play sedang dinonaktifkan.');
 
   const created = await supabaseAsUser(env, user.token, '/rest/v1/rpc/create_billing_order', {
@@ -1175,7 +1179,9 @@ async function applyVerifiedGooglePlayPurchase(
   } else if (subscription.subscriptionState === 'SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED') {
     orderStatus = 'failed';
   } else if (subscription.subscriptionState === 'SUBSCRIPTION_STATE_EXPIRED') {
-    orderStatus = 'expired';
+    // An EXPIRED state with a future Play expiry is an early revoke/refund signal.
+    // Without RTDN, this API re-check is the only server-side evidence available.
+    orderStatus = expiryEpoch > now ? 'revoked' : 'expired';
   } else {
     orderStatus = 'review_required';
   }
@@ -1226,7 +1232,7 @@ async function postGooglePlayVerify(request: Request, env: Env): Promise<Respons
   if (!env.RATE_LIMIT) throw new HttpError(503, 'Verifikasi pembelian belum dapat digunakan.');
   const limited = await checkRateLimit(env, `payment:google-play:verify:${user.id}`, 30, 60);
   if (!limited.allowed) throw new HttpError(429, 'Verifikasi terlalu sering. Coba kembali sebentar lagi.');
-  if (!googlePlayIntegrationConfigured(env)) throw new HttpError(503, 'Verifikasi Google Play belum dikonfigurasi.');
+  if (!googlePlayDeveloperApiConfigured(env)) throw new HttpError(503, 'Verifikasi Google Play Developer API belum dikonfigurasi.');
   if (!request.headers.get('Content-Type')?.toLowerCase().includes('application/json')) throw new HttpError(415, 'Format permintaan verifikasi tidak valid.');
   let raw: string;
   try { raw = await readBoundedRequestText(request, 8192); } catch { throw new HttpError(413, 'Permintaan verifikasi terlalu besar.'); }
@@ -1269,7 +1275,7 @@ async function postGooglePlayRtdn(request: Request, env: Env): Promise<Response>
   if (!env.RATE_LIMIT) throw new HttpError(503, 'Penerimaan notifikasi Google Play belum tersedia.');
   const limited = await checkRateLimit(env, `payment:google-play:rtdn:${request.headers.get('CF-Connecting-IP') || 'unknown'}`, 120, 60);
   if (!limited.allowed) throw new HttpError(429, 'Terlalu banyak notifikasi Google Play.');
-  if (!googlePlayIntegrationConfigured(env)) throw new HttpError(503, 'Verifikasi Google Play dan Pub/Sub RTDN belum dikonfigurasi.');
+  if (!googlePlayRtdnConfigured(env)) throw new HttpError(503, 'Endpoint RTDN opsional belum dikonfigurasi.');
   if (!await verifyGooglePlayRtdnAuthorization(env, request.headers.get('Authorization'))) throw new HttpError(401, 'Notifikasi Pub/Sub tidak diizinkan.');
   let raw: string;
   try { raw = await readBoundedRequestText(request, 16_384); } catch { throw new HttpError(413, 'Notifikasi terlalu besar.'); }

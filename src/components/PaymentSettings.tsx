@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, ExternalLink, KeyRound, RefreshCw, Save, ShieldCheck } from '../icons';
+import { AlertTriangle, CheckCircle2, ExternalLink, Info, KeyRound, RefreshCw, Save, ShieldCheck } from '../icons';
 import { useEffect, useState } from 'react';
 import { Badge, Button, Field, Input } from './UI';
 import { workerApiError, workerApiFetch } from '../lib/supabase';
@@ -11,6 +11,8 @@ interface Provider {
   updated_at: string;
   serverConfigured: boolean;
   verificationAvailable: boolean;
+  rtdnConfigured: boolean;
+  readinessAcknowledged: boolean;
   checkoutImplemented: boolean;
   operational: boolean;
 }
@@ -34,7 +36,7 @@ const metadata: Record<ProviderId, { name: string; description: string; docs: Ar
     docs: [{ label: 'Panduan integrasi Snap', url: 'https://docs.midtrans.com/docs/snap-snap-integration-guide' }, { label: 'Access Keys resmi', url: 'https://docs.midtrans.com/docs/access-keys' }],
   },
   google_play: {
-    name: 'Google Play Billing', description: 'Pembelian prepaid diverifikasi server melalui Google Play Developer API. Aktivasi juga memerlukan pengakuan readiness operator setelah produk/base plan dan RTDN diuji.',
+    name: 'Google Play Billing', description: 'Pembelian prepaid wajib diverifikasi server melalui Google Play Developer API. RTDN Pub/Sub hanyalah notifikasi opsional, bukan syarat checkout atau penerimaan pembayaran.',
     secrets: 'GOOGLE_PLAY_SERVICE_ACCOUNT_JSON',
     docs: [
       { label: 'Google Play Billing', url: 'https://developer.android.com/google/play/billing' },
@@ -95,13 +97,19 @@ export default function PaymentSettings({ isDemo, onSaved }: { isDemo: boolean; 
           {(provider.provider === 'google_play' ? provider.verificationAvailable : provider.serverConfigured)
             ? <CheckCircle2 size={17} /> : <KeyRound size={17} />}
           <span>{provider.provider === 'google_play'
-            ? <>Env service-account + RTDN: <strong>{provider.verificationAvailable ? 'terkonfigurasi (akses nyata belum diuji di sini)' : 'belum lengkap'}</strong></>
+            ? <>Developer API + service-account: <strong>{provider.verificationAvailable ? 'terkonfigurasi (akses nyata belum diuji di sini)' : 'belum lengkap'}</strong></>
             : <>Konfigurasi Worker: <strong>{provider.serverConfigured ? 'lengkap' : 'belum lengkap'}</strong></>}</span>
         </div>
-        {provider.provider === 'google_play' && <div className="payment-provider__server">
-          {provider.serverConfigured ? <CheckCircle2 size={17} /> : <KeyRound size={17} />}
-          <span>Pengakuan readiness checkout: <strong>{provider.serverConfigured ? 'ada' : 'belum ada — checkout baru tertutup'}</strong></span>
-        </div>}
+        {provider.provider === 'google_play' && <>
+          <div className="payment-provider__server">
+            {provider.rtdnConfigured ? <CheckCircle2 size={17} /> : <Info size={17} />}
+            <span>RTDN Pub/Sub (opsional): <strong>{provider.rtdnConfigured ? 'variabel Worker lengkap; push belum diuji' : 'tidak dipakai — tidak menghalangi checkout'}</strong></span>
+          </div>
+          <div className="payment-provider__server">
+            {provider.readinessAcknowledged ? <CheckCircle2 size={17} /> : <KeyRound size={17} />}
+            <span>Pengakuan readiness operator: <strong>{provider.readinessAcknowledged ? 'ada' : 'belum ada — checkout baru tertutup'}</strong></span>
+          </div>
+        </>}
         {provider.provider === 'trakteer' && <div className="payment-provider__fields">
           <Field label="URL profil Trakteer (opsional)"><Input type="url" value={draft.profileUrl} placeholder="https://trakteer.id/nama-akun" onChange={(event) => setDrafts((current) => ({ ...current, trakteer: { ...draft, profileUrl: event.target.value } }))} /></Field>
           <Field label="Catatan internal tanpa data rahasia"><Input value={draft.note} maxLength={1000} onChange={(event) => setDrafts((current) => ({ ...current, trakteer: { ...draft, note: event.target.value } }))} /></Field>
@@ -109,10 +117,13 @@ export default function PaymentSettings({ isDemo, onSaved }: { isDemo: boolean; 
         <p className="payment-provider__secrets"><ShieldCheck size={15} />{provider.provider === 'midtrans'
           ? <>Cloudflare Dashboard → Workers &amp; Pages → <code>buku-tamu</code> → Settings → Variables and Secrets → Add secret:</>
           : provider.provider === 'google_play'
-            ? <>Cloudflare Worker Secret: <code>{info.secrets}</code>. Set these as Worker variables: <code>GOOGLE_PLAY_PACKAGE_NAME, GOOGLE_PLAY_RTDN_AUDIENCE, GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL, GOOGLE_PLAY_CONFIG_VERIFIED</code>.</>
+            ? <>Cloudflare Worker Secret: <code>{info.secrets}</code>. Variable wajib: <code>GOOGLE_PLAY_PACKAGE_NAME</code> dan <code>GOOGLE_PLAY_CONFIG_VERIFIED</code>. Variable RTDN <code>GOOGLE_PLAY_RTDN_AUDIENCE</code> dan <code>GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL</code> bersifat opsional.</>
             : 'Simpan di Cloudflare Worker Secrets:'}{provider.provider !== 'google_play' && <> <code>{info.secrets}</code></>}</p>
         {provider.provider === 'midtrans' && <p className="payment-provider__secrets"><ShieldCheck size={15} />Tambahkan juga Variable <code>MIDTRANS_ENVIRONMENT=sandbox</code>. Isi <code>MIDTRANS_SIGNATURE_CONFIG_VERIFIED=verified</code> hanya setelah konfigurasi Signature Secret Key akun diperiksa.</p>}
-        {provider.provider === 'google_play' && <p className="payment-provider__secrets"><ShieldCheck size={15} />Isi <code>GOOGLE_PLAY_CONFIG_VERIFIED=verified</code> hanya setelah migrasi database diterapkan, akses service account ke Google Play Developer API diuji, RTDN authenticated push berhasil diuji, dan seluruh product/base plan serta harga Play Console sudah aktif dan cocok dengan katalog. Hapus pengakuan ini jika konfigurasi berubah.</p>}
+        {provider.provider === 'google_play' && <>
+          <p className="payment-provider__secrets"><ShieldCheck size={15} />Isi <code>GOOGLE_PLAY_CONFIG_VERIFIED=verified</code> hanya setelah migrasi database diterapkan dan diuji, akses service account ke Google Play Developer API serta pembelian internal-test diverifikasi, dan seluruh product/base plan serta harga Play Console aktif dan cocok dengan katalog. RTDN tidak termasuk syarat readiness. Hapus pengakuan ini jika konfigurasi penting berubah.</p>
+          {!provider.rtdnConfigured && <p className="payment-provider__secrets"><AlertTriangle size={15} />Tanpa RTDN, Worker tidak menerima pemberitahuan refund/revoke otomatis. Status hanya diperbarui saat token pembelian kembali dikirim untuk verifikasi—misalnya melalui Pulihkan pembelian—sehingga pencabutan dini dapat terlambat; akses tetap dibatasi oleh masa berlaku lisensi yang tercatat.</p>}
+        </>}
         <div className="payment-provider__links">{info.docs.map((doc) => <a key={doc.url} href={doc.url} target="_blank" rel="noreferrer">{doc.label}<ExternalLink size={13} /></a>)}</div>
         {provider.provider === 'trakteer' || provider.provider === 'midtrans' || provider.provider === 'google_play' ? <Button size="sm" variant={provider.enabled ? 'secondary' : 'primary'} icon={<Save size={15} />} loading={busy === provider.provider} disabled={!provider.enabled && (!provider.serverConfigured || (provider.provider !== 'trakteer' && !provider.checkoutImplemented))} onClick={() => void save(provider, !provider.enabled)}>{provider.enabled ? 'Simpan & nonaktifkan' : provider.provider === 'midtrans' ? 'Simpan & aktifkan Snap' : provider.provider === 'google_play' ? 'Simpan & aktifkan Google Play' : 'Simpan & aktifkan webhook'}</Button> : <Button size="sm" disabled title="Checkout dan verifikasi entitlement belum diimplementasikan">Checkout belum tersedia</Button>}
       </article>;

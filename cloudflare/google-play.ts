@@ -49,16 +49,21 @@ function validRtdnServiceAccount(value: string | undefined): value is string {
   return Boolean(value && GOOGLE_EMAIL.test(value));
 }
 
-/** Credentials and authenticated RTDN remain available for recovery/revocation processing. */
-export function googlePlayIntegrationConfigured(env: Env): boolean {
-  return Boolean(readGooglePlayServiceAccount(env)
-    && validRtdnAudience(env.GOOGLE_PLAY_RTDN_AUDIENCE?.trim())
-    && validRtdnServiceAccount(env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL?.trim()));
+/** Server credentials for Google Play Developer API verification. RTDN is configured separately and is optional. */
+export function googlePlayDeveloperApiConfigured(env: Env): boolean {
+  return Boolean(readGooglePlayServiceAccount(env));
 }
 
-/** New checkout stays closed until the operator verifies the API, RTDN, and active catalog entries. */
+/** Optional authenticated Pub/Sub push is available only when its OIDC identity is fully configured. */
+export function googlePlayRtdnConfigured(env: Env): boolean {
+  return googlePlayDeveloperApiConfigured(env)
+    && validRtdnAudience(env.GOOGLE_PLAY_RTDN_AUDIENCE?.trim())
+    && validRtdnServiceAccount(env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL?.trim());
+}
+
+/** Checkout requires verified Developer API credentials and operator acknowledgement, never RTDN. */
 export function googlePlayRuntimeConfigured(env: Env): boolean {
-  return googlePlayIntegrationConfigured(env) && env.GOOGLE_PLAY_CONFIG_VERIFIED === 'verified';
+  return googlePlayDeveloperApiConfigured(env) && env.GOOGLE_PLAY_CONFIG_VERIFIED === 'verified';
 }
 
 function base64UrlEncode(bytes: Uint8Array): string {
@@ -109,7 +114,7 @@ async function readResponseText(response: Response, maximumBytes: number): Promi
 
 async function googlePlayAccessToken(env: Env): Promise<string> {
   const account = readGooglePlayServiceAccount(env);
-  if (!account || !googlePlayIntegrationConfigured(env)) throw new Error('GOOGLE_PLAY_NOT_CONFIGURED');
+  if (!account || !googlePlayDeveloperApiConfigured(env)) throw new Error('GOOGLE_PLAY_NOT_CONFIGURED');
   const keyMatch = account.privateKey.match(/^-----BEGIN PRIVATE KEY-----\s*([A-Za-z0-9+/=\s]+)-----END PRIVATE KEY-----\s*$/);
   const der = keyMatch ? base64Decode(keyMatch[1].replace(/\s/g, '')) : null;
   if (!der || der.byteLength < 256) throw new Error('GOOGLE_PLAY_INVALID_SERVICE_ACCOUNT');
@@ -223,7 +228,7 @@ export function parseGooglePlaySubscription(value: unknown): GooglePlaySubscript
 }
 
 export async function getGooglePlaySubscription(env: Env, purchaseToken: string): Promise<GooglePlaySubscription | null> {
-  if (!PLAY_TOKEN.test(purchaseToken) || !googlePlayIntegrationConfigured(env)) throw new Error('GOOGLE_PLAY_NOT_CONFIGURED');
+  if (!PLAY_TOKEN.test(purchaseToken) || !googlePlayDeveloperApiConfigured(env)) throw new Error('GOOGLE_PLAY_NOT_CONFIGURED');
   const accessToken = await googlePlayAccessToken(env);
   const url = `${ANDROID_PUBLISHER_ORIGIN}/androidpublisher/v3/applications/${encodeURIComponent(PLAY_PACKAGE_NAME)}`
     + `/purchases/subscriptionsv2/tokens/${encodeURIComponent(purchaseToken)}`;
@@ -243,7 +248,7 @@ export async function getGooglePlaySubscription(env: Env, purchaseToken: string)
 }
 
 export async function acknowledgeGooglePlaySubscription(env: Env, productId: string, purchaseToken: string): Promise<void> {
-  if (!PLAY_PRODUCT_ID.test(productId) || !PLAY_TOKEN.test(purchaseToken) || !googlePlayIntegrationConfigured(env)) {
+  if (!PLAY_PRODUCT_ID.test(productId) || !PLAY_TOKEN.test(purchaseToken) || !googlePlayDeveloperApiConfigured(env)) {
     throw new Error('GOOGLE_PLAY_NOT_CONFIGURED');
   }
   const accessToken = await googlePlayAccessToken(env);
@@ -338,8 +343,7 @@ async function loadGoogleOidcKeys(forceRefresh = false): Promise<GoogleJwk[]> {
 
 /** Verify Pub/Sub push OIDC tokens against Google's signing keys, audience, and configured service identity. */
 export async function verifyGooglePlayRtdnAuthorization(env: Env, authorizationHeader: string | null): Promise<boolean> {
-  if (!googlePlayIntegrationConfigured(env) || !validRtdnAudience(env.GOOGLE_PLAY_RTDN_AUDIENCE)
-    || !validRtdnServiceAccount(env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL)) return false;
+  if (!googlePlayRtdnConfigured(env)) return false;
   const match = authorizationHeader?.match(/^Bearer ([A-Za-z0-9._-]{1,8192})$/);
   if (!match) return false;
   const parts = match[1].split('.');
