@@ -86,7 +86,26 @@ describe('authenticated Worker contracts', () => {
     });
   });
 
-  it('keeps restore verification available while withholding new checkout after the readiness marker is removed', async () => {
+  it('advertises Google Play checkout as operational without RTDN when the provider is enabled', async () => {
+    const env = configuredGooglePlayEnvironment();
+    delete env.GOOGLE_PLAY_RTDN_AUDIENCE;
+    delete env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL;
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/rest/v1/rpc/list_billing_products')) return json([]);
+      if (url.includes('/rest/v1/payment_provider_settings?')) return json([
+        { provider: 'google_play', enabled: true },
+      ]);
+      throw new Error(`Unexpected ${url}`);
+    });
+    const response = await worker.fetch(new Request('https://api.example.com/api/payments/catalog'), env, {} as ExecutionContext);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ providers: { googlePlay: {
+      enabled: true, configured: true, verificationAvailable: true, rtdnConfigured: false, operational: true,
+    } } });
+  });
+
+  it('keeps Developer API verification available while withholding new checkout after the readiness marker is removed', async () => {
     const env = configuredGooglePlayEnvironment();
     delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
     vi.mocked(fetch).mockImplementation(async (input) => {
@@ -98,7 +117,7 @@ describe('authenticated Worker contracts', () => {
     const response = await worker.fetch(new Request('https://api.example.com/api/payments/catalog'), env, {} as ExecutionContext);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
-      providers: { googlePlay: { enabled: true, configured: false, verificationAvailable: true, operational: false } },
+      providers: { googlePlay: { enabled: true, configured: false, verificationAvailable: true, rtdnConfigured: true, operational: false } },
     });
   });
 
@@ -126,6 +145,18 @@ describe('authenticated Worker contracts', () => {
       body: JSON.stringify({ message: { data: 'eyJwYWNrYWdlTmFtZSI6ImlkLmJ1a3V0YW11LmFwcCJ9' } }),
     }), env, {} as ExecutionContext);
     expect(response.status).toBe(401);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps the optional RTDN webhook closed when its OIDC settings are absent', async () => {
+    const env = configuredGooglePlayEnvironment();
+    delete env.GOOGLE_PLAY_RTDN_AUDIENCE;
+    delete env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL;
+    const response = await worker.fetch(new Request('https://api.example.com/api/webhooks/google-play', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(503);
+    expect((await response.json() as { error: string }).error).toContain('RTDN opsional');
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -203,8 +234,10 @@ describe('authenticated Worker contracts', () => {
     expect(apiCalls.some((url) => url.endsWith(':acknowledge'))).toBe(false);
   });
 
-  it('creates a Google Play prepaid order with server-owned product mapping and per-order account ID', async () => {
+  it('creates a Google Play prepaid order without RTDN using server-owned mapping and account ID', async () => {
     const env = configuredGooglePlayEnvironment();
+    delete env.GOOGLE_PLAY_RTDN_AUDIENCE;
+    delete env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL;
     const googlePlayAccountId = 'abcdef0123456789abcdef0123456789';
     const orderId = '41000000-0000-4000-8000-000000000004';
     const createdPayloads: unknown[] = [];
@@ -239,8 +272,10 @@ describe('authenticated Worker contracts', () => {
     expect(createdPayloads).toEqual([{ p_provider: 'google_play', p_product_code: 'starter', p_idempotency_key: idempotencyKey }]);
   });
 
-  it('verifies a purchase through Google, grants only the matching prepaid order, and acknowledges after database commit', async () => {
+  it('verifies and acknowledges a matching prepaid order without optional RTDN', async () => {
     const env = configuredGooglePlayEnvironment();
+    delete env.GOOGLE_PLAY_RTDN_AUDIENCE;
+    delete env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL;
     const googlePlayAccountId = 'abcdef0123456789abcdef0123456789';
     const orderId = '42000000-0000-4000-8000-000000000004';
     const purchaseToken = 'purchase-token-for-worker-test-0001';
@@ -304,6 +339,59 @@ describe('authenticated Worker contracts', () => {
     expect(databaseWrites[0].body).not.toContain(purchaseToken);
     expect(googleCalls).toHaveLength(2);
     expect(googleCalls.some((url) => url.endsWith(':acknowledge'))).toBe(true);
+  });
+
+  it('revokes a prepaid entitlement on Developer API re-check without RTDN when Play reports an early EXPIRED state', async () => {
+    const env = configuredGooglePlayEnvironment();
+    delete env.GOOGLE_PLAY_RTDN_AUDIENCE;
+    delete env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL;
+    const accountId = 'abcdef0123456789abcdef0123456789';
+    const orderId = '42200000-0000-4000-8000-000000000004';
+    const purchaseToken = 'purchase-token-for-api-revoke-fallback-01';
+    const start = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+    const expiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const order = {
+      id: orderId, ownerId: userId, provider: 'google_play', productCode: 'starter', productName: 'Starter',
+      amountIdr: 19000, currency: 'IDR', status: 'paid', durationMonths: 2,
+      googlePlayProductId: 'starter', googlePlayBasePlanId: 'prepaid-2m', googlePlayAccountId: accountId,
+      createdAt: new Date(start.getTime() - 60_000).toISOString(),
+    };
+    const requests: Array<{ url: string; body?: string }> = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input); requests.push({ url, body: typeof init?.body === 'string' ? init.body : undefined });
+      if (url.endsWith('/auth/v1/user')) return json({ id: userId });
+      if (url.endsWith('/rest/v1/rpc/get_billing_order_for_worker')) return json(order);
+      if (url === 'https://oauth2.googleapis.com/token') return json({
+        access_token: 'google-access-token-for-revoke-fallback', token_type: 'Bearer', expires_in: 3600,
+      });
+      if (url.includes('/purchases/subscriptionsv2/tokens/')) return json({
+        subscriptionState: 'SUBSCRIPTION_STATE_EXPIRED', acknowledgementState: 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
+        startTime: start.toISOString(), latestOrderId: 'GPA.1234-5678-9012-34567',
+        externalAccountIdentifiers: { obfuscatedExternalAccountId: accountId },
+        lineItems: [{ productId: 'starter', expiryTime: expiry.toISOString(), offerDetails: { basePlanId: 'prepaid-2m' }, prepaidPlan: {} }],
+      });
+      if (url.endsWith('/rest/v1/rpc/apply_google_play_status')) return json({
+        status: 'revoked', entitlementGranted: false, licenseExpiresAt: expiry.toISOString(),
+      });
+      if (url.endsWith('/rest/v1/rpc/get_my_billing_order')) return json({
+        id: orderId, productCode: 'starter', productName: 'Starter', amountIdr: 19000, currency: 'IDR',
+        status: 'revoked', licenseExpiresAt: expiry.toISOString(),
+      });
+      throw new Error(`Unexpected ${url}`);
+    });
+
+    const response = await worker.fetch(new Request('https://api.example.com/api/payments/google-play/verify', {
+      method: 'POST', headers: { Authorization: 'Bearer user-jwt', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId, purchaseToken }),
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ entitlementGranted: false, order: { id: orderId, status: 'revoked' } });
+    const applied = JSON.parse(requests.find((request) => request.url.endsWith('/rest/v1/rpc/apply_google_play_status'))!.body!) as Record<string, unknown>;
+    expect(applied).toMatchObject({
+      p_order_id: orderId, p_order_status: 'revoked', p_provider_status: 'SUBSCRIPTION_STATE_EXPIRED',
+      p_source: 'play_verification',
+    });
+    expect(requests.some((request) => request.url.includes('/api/webhooks/google-play'))).toBe(false);
   });
 
   it('rejects a Google Play prepaid purchase made with an unsupported promotional offer', async () => {
@@ -460,7 +548,7 @@ describe('authenticated Worker contracts', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the Google Play provider disabled when its operator readiness marker is withdrawn', async () => {
+  it('keeps the Google Play enablement gate but allows readiness without optional RTDN', async () => {
     const env = configuredGooglePlayEnvironment();
     delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
     const calls: string[] = [];
@@ -468,15 +556,32 @@ describe('authenticated Worker contracts', () => {
       const url = String(input); calls.push(url);
       if (url.endsWith('/auth/v1/user')) return json({ id: userId });
       if (url.includes('/rest/v1/profiles?')) return json([{ account_status: 'active', is_platform_admin: true }]);
+      if (url.endsWith('/rest/v1/rpc/set_google_play_provider_setting_by_worker')) return json({});
+      if (url.includes('/rest/v1/payment_provider_settings?')) return json([
+        { provider: 'google_play', enabled: true, public_config: {}, updated_at: new Date().toISOString() },
+      ]);
+      if (url.includes('/rest/v1/payment_webhook_events?')) return json([]);
       throw new Error(`Unexpected ${url}`);
     });
-    const response = await worker.fetch(new Request('https://api.example.com/api/platform/payments', {
+    const makeRequest = () => new Request('https://api.example.com/api/platform/payments', {
       method: 'PUT', headers: { Authorization: 'Bearer admin-jwt', 'Content-Type': 'application/json' },
       body: JSON.stringify({ provider: 'google_play', enabled: true, publicConfig: {} }),
-    }), env, {} as ExecutionContext);
-    expect(response.status).toBe(409);
-    expect((await response.json() as { error: string }).error).toContain('GOOGLE_PLAY_CONFIG_VERIFIED=verified');
+    });
+    const denied = await worker.fetch(makeRequest(), env, {} as ExecutionContext);
+    expect(denied.status).toBe(409);
+    expect((await denied.json() as { error: string }).error).toContain('GOOGLE_PLAY_CONFIG_VERIFIED=verified');
     expect(calls.some((url) => url.endsWith('/rest/v1/rpc/set_google_play_provider_setting_by_worker'))).toBe(false);
+
+    env.GOOGLE_PLAY_CONFIG_VERIFIED = 'verified';
+    delete env.GOOGLE_PLAY_RTDN_AUDIENCE;
+    delete env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL;
+    const enabled = await worker.fetch(makeRequest(), env, {} as ExecutionContext);
+    expect(enabled.status).toBe(200);
+    expect(await enabled.json()).toMatchObject({ providers: [{
+      provider: 'google_play', enabled: true, serverConfigured: true, verificationAvailable: true,
+      rtdnConfigured: false, readinessAcknowledged: true, operational: true,
+    }] });
+    expect(calls.filter((url) => url.endsWith('/rest/v1/rpc/set_google_play_provider_setting_by_worker'))).toHaveLength(1);
   });
 
   it('allows Super Admin to enable Midtrans only after Worker readiness and uses the server-only SQL gate', async () => {

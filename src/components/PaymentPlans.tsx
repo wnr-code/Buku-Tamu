@@ -27,7 +27,7 @@ interface BillingCatalog {
   products: BillingProduct[];
   providers: {
     midtrans: { enabled: boolean; configured: boolean; operational: boolean };
-    googlePlay: { enabled: boolean; configured: boolean; verificationAvailable: boolean; operational: boolean; alternativeBillingEnabled: false };
+    googlePlay: { enabled: boolean; configured: boolean; verificationAvailable: boolean; rtdnConfigured: boolean; operational: boolean; alternativeBillingEnabled: false };
   };
 }
 
@@ -421,19 +421,19 @@ export function PaymentPlans() {
             ? isAndroidApp
               ? googlePlayProductsLoading ? 'Memeriksa ketersediaan tiap product ID, base plan, dan harga melalui Play Store…'
                 : googlePlayProductsError ? `Google Play belum dapat diperiksa: ${googlePlayProductsError}`
-                  : 'Server verifikasi dan RTDN siap. Status aktif, base plan, dan harga tetap diperiksa lagi saat produk dimuat dari Play Store di perangkat.'
+                  : `Konfigurasi Developer API tersedia${catalog.providers.googlePlay.rtdnConfigured ? '; variabel RTDN lengkap (pengiriman Pub/Sub belum diuji)' : '; tanpa RTDN, deteksi refund/revoke dapat terlambat sampai token diverifikasi ulang'}. Status aktif, base plan, dan harga tetap diperiksa lagi saat produk dimuat dari Play Store di perangkat.`
               : 'Integrasi server tersedia, tetapi pembelian hanya ditawarkan dari aplikasi Android setelah Play Store mengembalikan produk dan harga yang cocok.'
             : !catalog.providers.googlePlay.verificationAvailable
-              ? 'Konfigurasi service account, audience RTDN HTTPS, atau email push belum lengkap; pemulihan dan RTDN tidak tersedia sampai diperbaiki. Produk/base plan Play Console tetap dikelola operator.'
+              ? 'Service account Google Play Developer API atau nama paket belum lengkap; checkout, verifikasi, dan pemulihan tidak tersedia. RTDN tidak menggantikan verifikasi server. Produk/base plan Play Console tetap dikelola operator.'
               : !catalog.providers.googlePlay.configured
-                ? 'Checkout baru dijeda karena pengakuan GOOGLE_PLAY_CONFIG_VERIFIED belum ada. Verifikasi token dan RTDN untuk pembelian yang sudah ada tetap tersedia; gunakan Pulihkan pembelian Google Play.'
+                ? 'Checkout baru dijeda karena pengakuan GOOGLE_PLAY_CONFIG_VERIFIED belum ada. Verifikasi Developer API dan pemulihan token pembelian tetap tersedia; RTDN opsional. Gunakan Pulihkan pembelian Google Play untuk meminta status terbaru.'
                 : 'Provider checkout Google Play dinonaktifkan operator. Pembelian baru tertutup; verifikasi dan pemulihan transaksi yang sudah ada tetap tersedia.'}</p>
             {isAndroidApp && canBuy && catalog.providers.googlePlay.verificationAvailable && <div className="payment-order__actions">
               <Button size="sm" variant="secondary" icon={<RefreshCw size={15} />} loading={restoringGooglePlay}
                 disabled={!isOnline || checkoutCode !== null || restoringGooglePlay} onClick={() => void restoreGooglePlayPurchases()}>
-                Pulihkan pembelian Google Play
+                Pulihkan / periksa pembelian Google Play
               </Button>
-              <small>Riwayat Play hanya kandidat; server mencocokkan token dan akun sebelum lisensi berlaku.</small>
+              <small>Riwayat Play hanya kandidat; server mencocokkan token dan akun sebelum lisensi berlaku. Tanpa RTDN, pemeriksaan ulang ini tidak menjamin deteksi jika Play tidak lagi menyediakan token.</small>
             </div>}
           </div>
         </div>
