@@ -24,6 +24,36 @@ export function parseAndroidGoogleOAuthCallback(rawUrl: string): GoogleOAuthCall
   }
 }
 
+type OAuthCodeExchange = (code: string) => Promise<{ error: unknown | null }>;
+type OAuthRedirect = (path: string) => void;
+
+/** Exchange the PKCE code, then fully reload the app so AppProvider reads the new session. */
+export async function finishAndroidGoogleOAuthCallback(
+  rawUrl: string,
+  exchangeCode: OAuthCodeExchange = async (code) => {
+    if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
+    return supabase.auth.exchangeCodeForSession(code);
+  },
+  redirect: OAuthRedirect = (path) => window.location.replace(path),
+): Promise<'ignored' | 'success' | 'error'> {
+  const callback = parseAndroidGoogleOAuthCallback(rawUrl);
+  if (callback.kind === 'ignore') return 'ignored';
+  if (callback.kind === 'error') {
+    redirect('/login?oauth=google-error');
+    return 'error';
+  }
+
+  try {
+    const { error } = await exchangeCode(callback.code);
+    if (error) throw error;
+    redirect('/app');
+    return 'success';
+  } catch {
+    redirect('/login?oauth=google-error');
+    return 'error';
+  }
+}
+
 export async function startAndroidGoogleOAuth(): Promise<void> {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
     throw new Error('Login Google Android hanya tersedia di aplikasi Android.');
@@ -56,21 +86,10 @@ export function initializeAndroidGoogleOAuth(): Promise<void> {
     const { App } = await import('@capacitor/app');
 
     const handleUrl = async (rawUrl: string) => {
-      const callback = parseAndroidGoogleOAuthCallback(rawUrl);
-      if (callback.kind === 'ignore' || handledCallbacks.has(rawUrl)) return;
+      if (parseAndroidGoogleOAuthCallback(rawUrl).kind === 'ignore' || handledCallbacks.has(rawUrl)) return;
       handledCallbacks.add(rawUrl);
-
-      try {
-        await Browser.close().catch(() => undefined);
-        if (callback.kind !== 'code') throw new Error('Google OAuth callback did not contain an authorization code.');
-        if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
-
-        const { error } = await supabase.auth.exchangeCodeForSession(callback.code);
-        if (error) throw error;
-        navigateTo('/app');
-      } catch {
-        navigateTo('/login?oauth=google-error');
-      }
+      await Browser.close().catch(() => undefined);
+      await finishAndroidGoogleOAuthCallback(rawUrl);
     };
 
     await App.addListener('appUrlOpen', ({ url }) => { void handleUrl(url); });
@@ -79,11 +98,6 @@ export function initializeAndroidGoogleOAuth(): Promise<void> {
   })();
 
   return initialization;
-}
-
-function navigateTo(path: string): void {
-  window.history.replaceState({}, '', path);
-  window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
 export function googleOAuthErrorMessage(error: unknown): string {

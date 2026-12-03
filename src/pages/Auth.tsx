@@ -31,7 +31,7 @@ export default function Auth({ mode }: { mode: 'login' | 'register' | 'forgot' }
     }
   }, [location.search]);
 
-  if (!loading && user && mode === 'login') return <Navigate to="/app" replace />;
+  if (!loading && user && mode !== 'forgot') return <Navigate to="/app" replace />;
   const destination = (location.state as { from?: string } | null)?.from || '/app';
 
   const submitGoogle = async () => {
