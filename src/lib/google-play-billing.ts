@@ -89,9 +89,10 @@ export async function purchaseGooglePlayPlan(
 }
 
 export function isVerifiableGooglePlayPurchase(purchase: Transaction): boolean {
+  // Play's local history is only a token source; server API verification establishes ownership.
+  // Some restore surfaces omit appAccountToken, so do not use that client field as a recovery gate.
   return purchase.purchaseState === '1'
-    && typeof purchase.purchaseToken === 'string' && purchase.purchaseToken.length >= 20
-    && typeof purchase.appAccountToken === 'string' && /^[0-9a-f]{32}$/.test(purchase.appAccountToken);
+    && typeof purchase.purchaseToken === 'string' && purchase.purchaseToken.length >= 20;
 }
 
 /** Return locally discovered Play purchases only as candidates for a server verification request. */
@@ -101,15 +102,4 @@ export async function getGooglePlayPurchases(): Promise<Transaction[]> {
   if (!isBillingSupported) throw new Error('Google Play Billing tidak didukung pada perangkat ini.');
   const { purchases } = await NativePurchases.getPurchases({ productType: PURCHASE_TYPE.SUBS });
   return purchases.filter(isVerifiableGooglePlayPurchase);
-}
-
-/** Fetch a token from Play's native purchase history only when the signed-in app order has its account ID. */
-export async function getGooglePlayPurchaseForOrder(appAccountId: string): Promise<Transaction | null> {
-  if (!/^[0-9a-f]{32}$/.test(appAccountId)) return null;
-  const { purchases } = await NativePurchases.getPurchases({
-    productType: PURCHASE_TYPE.SUBS,
-    appAccountToken: appAccountId,
-  });
-  return purchases.find((purchase) => purchase.appAccountToken === appAccountId
-    && isVerifiableGooglePlayPurchase(purchase)) || null;
 }

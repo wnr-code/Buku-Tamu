@@ -4,7 +4,7 @@ Status dokumen: implementasi repository 1 Desember 2026. Tidak ada migrasi/deplo
 
 ## 1. Registry 15 tema
 
-Sumber kebenaran frontend: `src/lib/themes.ts`. Migrasi `202612020014_single_universal_free_theme_modern_green.sql` memperbarui otorisasi/default database agar sama dengan registry; query `list_migrations` read-only terakhir mencatat migration remote sampai `202612020015`, termasuk migration 014. Tidak ada penulisan ulang preferensi/data tema dalam migration tersebut.
+Sumber kebenaran frontend: `src/lib/themes.ts`. Migrasi `202612020014_single_universal_free_theme_modern_green.sql` memperbarui otorisasi/default database agar sama dengan registry; query `list_migrations` read-only terakhir mencatat migration remote sampai `202612020016`, termasuk migration 014. Tidak ada penulisan ulang preferensi/data tema dalam migration tersebut.
 
 | Kategori | Free | Premium |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ Paket akun yang dapat dikelola Super Admin: **Free, Pro, Premium**. Free adalah 
 - Status langganan efektif: `active` dan `trialing`.
 - `past_due`, `cancelled`, dan periode yang sudah berakhir tidak membuka Premium.
 - `entitlement_grants` menyiapkan pembelian satu kali/manual grant, refund, revocation, periode, dan referensi eksternal.
-- Order prepaid Google Play dan verifikasi server Google Play Developer API telah diimplementasikan terpisah dari entitlement tema; RTDN Pub/Sub/OIDC bersifat opsional. Tanpa RTDN, deteksi refund/revoke dapat tertunda sampai token diverifikasi ulang. Migration `202612020016` belum diterapkan remote, provider tetap disabled, dan kebijakan pembelian/kepatuhan Play belum dinyatakan lulus; tidak ada klaim compliance.
+- Google Play adalah satu-satunya provider pembayaran dan hanya ditawarkan di Android. Order prepaid diverifikasi server melalui Developer API dan terpisah dari entitlement tema. Aplikasi memeriksa token saat pembelian, pembukaan status paket, app resume, koneksi pulih, serta pemulihan; API yang gagal menghasilkan verifikasi tertunda tanpa menghapus akses yang sudah terverifikasi. Hanya hash token yang disimpan, sehingga refund/revoke diproses saat pemeriksaan token berikutnya, bukan polling terjadwal. Tidak ada RTDN/Pub/Sub/webhook. Migration provider tunggal `202612030018` dan verifikasi-only `202612030017` masih lokal. Provider tetap disabled; tidak ada perubahan Play Console atau klaim readiness, compliance, maupun transaksi production.
 - Jika langganan kedaluwarsa tetapi grant masih aktif, tanggal grant yang berlaku digunakan; tanggal kedaluwarsa lama tidak menutupi hak aktif lainnya.
 
 Frontend menyimpan entitlement per akun pada IndexedDB. Cache Premium tanpa tanggal akhir tetap kedaluwarsa setelah tujuh hari dan wajib diverifikasi online. Cache dengan `currentPeriodEndsAt` berakhir pada tanggal tersebut. Perubahan tema tidak pernah mengandalkan boolean buatan client tanpa RPC backend.
@@ -91,7 +91,7 @@ Status `pending`, `linked`, `failed`, dan `not_configured` terlihat pada portal.
 
 Urutan yang disarankan setelah backup dan dry-run:
 
-1. Verifikasi project BukuTamu yang tepat dan history migration sebelum bertindak. Query read-only terakhir mencatat migration sampai `202612020015`, termasuk `202612020014_single_universal_free_theme_modern_green.sql`; jangan menerapkan ulang migration yang sudah tercatat.
+1. Verifikasi project BukuTamu yang tepat dan history migration sebelum bertindak. Query read-only terakhir mencatat migration sampai `202612020016`, termasuk `202612020014_single_universal_free_theme_modern_green.sql`; jangan menerapkan ulang migration yang sudah tercatat.
 2. Jalankan `supabase db test` pada database disposable setelah perubahan kebijakan. `003_themes_entitlements_reporting.sql` memiliki 22 assertion dan pernah lulus sebagai bagian dari CI database sementara; itu bukan uji runtime/data production.
 3. Pasang `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` pada Worker.
 4. Untuk Android, build dengan `VITE_APP_MODE=production`; konfigurasi publik native ada di `config/public-runtime.json`. Jangan menambahkan reporter secret/service-role key ke APK.

@@ -38,14 +38,15 @@ describe('Google Play product gate', () => {
     expect(findGooglePlayPlanProduct({ ...starter, androidAvailable: false }, [storeProduct()])).toBeNull();
   });
 
-  it('treats restored Play history only as a candidate when it includes a completed purchase token and server-mappable account ID', () => {
+  it('treats Play history as a token candidate even when local account metadata is absent', () => {
     const purchase = {
       purchaseState: '1', purchaseToken: 'purchase-token-from-play-history-001',
       appAccountToken: 'ab'.repeat(16), productIdentifier: 'starter',
     } as unknown as Transaction;
     expect(isVerifiableGooglePlayPurchase(purchase)).toBe(true);
+    expect(isVerifiableGooglePlayPurchase({ ...purchase, appAccountToken: null })).toBe(true);
+    expect(isVerifiableGooglePlayPurchase({ ...purchase, appAccountToken: 'different-local-id' })).toBe(true);
     expect(isVerifiableGooglePlayPurchase({ ...purchase, purchaseState: '2' })).toBe(false);
-    expect(isVerifiableGooglePlayPurchase({ ...purchase, appAccountToken: null })).toBe(false);
     expect(isVerifiableGooglePlayPurchase({ ...purchase, purchaseToken: 'short' })).toBe(false);
   });
 });

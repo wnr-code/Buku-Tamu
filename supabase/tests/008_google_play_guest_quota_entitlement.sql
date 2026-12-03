@@ -1,5 +1,5 @@
--- Local-only coverage for the Midtrans order ledger and account-wide attendee quota.
--- Requires migrations through 202612020012; never run against production.
+-- Local-only coverage for the Google Play order ledger and account-wide attendee quota.
+-- Requires migrations through 202612030018; never run against production.
 begin;
 select plan(49);
 
@@ -15,13 +15,14 @@ update public.profiles set is_platform_admin = true where id = tests.get_supabas
 -- Paid rows below are fixtures for entitlement resolution only. The verified user is
 -- intentionally left with a created order and receives no license until the RPC is called.
 insert into public.billing_orders(id, owner_id, provider, product_code, product_name_snapshot, amount_idr, currency,
-  guest_limit_snapshot, duration_months_snapshot, idempotency_key, external_order_id, status)
+  guest_limit_snapshot, duration_months_snapshot, idempotency_key, external_order_id, status,
+  google_play_product_id_snapshot, google_play_base_plan_id_snapshot, google_play_account_id)
 values
-  ('90000000-0000-4000-8000-000000000001', tests.get_supabase_uid('payment_quota_overlap'), 'midtrans', 'plus', 'Plus', 99999, 'IDR', 1500, 2, '90000000-0000-4000-8000-000000000011', 'TEST-OVERLAP-PLUS', 'paid'),
-  ('90000000-0000-4000-8000-000000000002', tests.get_supabase_uid('payment_quota_overlap'), 'midtrans', 'pro', 'Pro', 149000, 'IDR', 3000, 3, '90000000-0000-4000-8000-000000000012', 'TEST-OVERLAP-PRO', 'paid'),
-  ('90000000-0000-4000-8000-000000000003', tests.get_supabase_uid('payment_quota_overlap'), 'midtrans', 'unlimited', 'Unlimited', 500000, 'IDR', null, 6, '90000000-0000-4000-8000-000000000013', 'TEST-OVERLAP-UNLIMITED', 'paid'),
-  ('91000000-0000-4000-8000-000000000001', tests.get_supabase_uid('payment_quota_pro'), 'midtrans', 'pro', 'Pro', 149000, 'IDR', 3000, 3, '91000000-0000-4000-8000-000000000011', 'TEST-PRO-ACTIVE', 'paid'),
-  ('92000000-0000-4000-8000-000000000001', tests.get_supabase_uid('payment_quota_verified'), 'midtrans', 'plus', 'Plus', 99999, 'IDR', 1500, 2, '92000000-0000-4000-8000-000000000011', 'TEST-VERIFIED-ORDER', 'created');
+  ('90000000-0000-4000-8000-000000000001', tests.get_supabase_uid('payment_quota_overlap'), 'google_play', 'plus', 'Plus', 99999, 'IDR', 1500, 2, '90000000-0000-4000-8000-000000000011', 'TEST-OVERLAP-PLUS', 'paid', 'plus', 'prepaid-2m', '00000000000000000000000000000001'),
+  ('90000000-0000-4000-8000-000000000002', tests.get_supabase_uid('payment_quota_overlap'), 'google_play', 'pro', 'Pro', 149000, 'IDR', 3000, 3, '90000000-0000-4000-8000-000000000012', 'TEST-OVERLAP-PRO', 'paid', 'pro', 'prepaid-3m', '00000000000000000000000000000002'),
+  ('90000000-0000-4000-8000-000000000003', tests.get_supabase_uid('payment_quota_overlap'), 'google_play', 'unlimited', 'Unlimited', 500000, 'IDR', null, 6, '90000000-0000-4000-8000-000000000013', 'TEST-OVERLAP-UNLIMITED', 'paid', 'unlimited', 'prepaid-6m', '00000000000000000000000000000003'),
+  ('91000000-0000-4000-8000-000000000001', tests.get_supabase_uid('payment_quota_pro'), 'google_play', 'pro', 'Pro', 149000, 'IDR', 3000, 3, '91000000-0000-4000-8000-000000000011', 'TEST-PRO-ACTIVE', 'paid', 'pro', 'prepaid-3m', '00000000000000000000000000000004'),
+  ('92000000-0000-4000-8000-000000000001', tests.get_supabase_uid('payment_quota_verified'), 'google_play', 'plus', 'Plus', 99999, 'IDR', 1500, 2, '92000000-0000-4000-8000-000000000011', 'TEST-VERIFIED-ORDER', 'created', 'plus', 'prepaid-2m', '00000000000000000000000000000005');
 insert into public.guest_quota_licenses(owner_id, order_id, product_code, guest_limit, starts_at, expires_at, status)
 values
   (tests.get_supabase_uid('payment_quota_overlap'), '90000000-0000-4000-8000-000000000001', 'plus', 1500, now() - interval '1 hour', now() + interval '2 months', 'active'),
@@ -84,51 +85,61 @@ select is((public.get_my_entitlement() ->> 'guestLimit')::int, 3000, 'Pro quota 
 select tests.authenticate_as('payment_quota_verified');
 select is((public.get_my_entitlement() ->> 'guestLimit')::int, 50, 'A created order alone grants no paid quota');
 select tests.authenticate_as('payment_quota_staff');
-select throws_ok($$select public.create_billing_order('midtrans', 'plus', '93000000-0000-4000-8000-000000000001')$$, 'P0001', 'NOT_TENANT_OWNER', 'Event staff cannot buy an account license for an owner tenant');
+select throws_ok($$select public.create_billing_order('google_play', 'plus', '93000000-0000-4000-8000-000000000001')$$, 'P0001', 'NOT_TENANT_OWNER', 'Event staff cannot buy an account license for an owner tenant');
 select tests.authenticate_as('payment_quota_free');
-select throws_ok($$select public.create_billing_order('midtrans', 'plus', '93000000-0000-4000-8000-000000000002')$$, 'P0001', 'PROVIDER_DISABLED', 'Checkout stays closed while the Midtrans provider flag is disabled');
-select is(has_function_privilege('authenticated', 'public.set_midtrans_provider_setting_by_worker(uuid,boolean,jsonb)', 'EXECUTE'), false, 'Authenticated role has no SQL execute privilege for Worker-only Midtrans RPC');
-select is(has_function_privilege('service_role', 'public.set_midtrans_provider_setting_by_worker(uuid,boolean,jsonb)', 'EXECUTE'), true, 'Service role alone receives execute privilege for Worker-only Midtrans RPC');
+select throws_ok($$select public.create_billing_order('google_play', 'plus', '93000000-0000-4000-8000-000000000002')$$, 'P0001', 'PROVIDER_DISABLED', 'Google Play checkout stays closed while its provider setting is disabled');
+select is(has_function_privilege('authenticated', 'public.set_google_play_provider_setting_by_worker(uuid,boolean,jsonb)', 'EXECUTE'), false, 'Authenticated role has no SQL execute privilege for the Worker-only Google Play RPC');
+select is(has_function_privilege('service_role', 'public.set_google_play_provider_setting_by_worker(uuid,boolean,jsonb)', 'EXECUTE'), true, 'Service role alone receives execute privilege for the Worker-only Google Play RPC');
 select tests.authenticate_as('payment_quota_admin');
-select throws_ok($$select public.set_payment_provider_setting('midtrans', true, '{}'::jsonb)$$, 'P0001', 'MIDTRANS_REQUIRES_WORKER_READINESS', 'Authenticated admin RPC cannot bypass the Worker readiness gate');
-select throws_ok($$select public.set_midtrans_provider_setting_by_worker(tests.get_supabase_uid('payment_quota_admin'), true, '{}'::jsonb)$$, '42501', 'permission denied for function set_midtrans_provider_setting_by_worker', 'Browser JWT cannot call the service-role-only Midtrans setting RPC');
+select throws_ok($$select public.set_payment_provider_setting('midtrans', true, '{}'::jsonb)$$, 'P0001', 'INVALID_PROVIDER', 'Authenticated admin RPC rejects a retired provider');
+select throws_ok($$select public.set_google_play_provider_setting_by_worker(tests.get_supabase_uid('payment_quota_admin'), true, '{}'::jsonb)$$, '42501', 'permission denied for function set_google_play_provider_setting_by_worker', 'Browser JWT cannot call the service-role-only Google Play setting RPC');
 select set_config('role', 'service_role', true);
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
-select lives_ok($$select public.set_midtrans_provider_setting_by_worker(tests.get_supabase_uid('payment_quota_admin'), true, '{}'::jsonb)$$, 'Worker service-role RPC can enable Midtrans for an active Super Admin after Worker readiness checks');
+select lives_ok($$select public.set_google_play_provider_setting_by_worker(tests.get_supabase_uid('payment_quota_admin'), true, '{}'::jsonb)$$, 'Worker service-role RPC can enable Google Play for an active Super Admin after runtime readiness checks');
 select set_config('role', 'authenticated', true);
 select tests.authenticate_as('payment_quota_admin');
-select lives_ok($$select public.set_payment_provider_setting('midtrans', false, '{}'::jsonb)$$, 'Authenticated Super Admin can disable Midtrans');
+select lives_ok($$select public.set_payment_provider_setting('google_play', false, '{}'::jsonb)$$, 'Authenticated Super Admin can disable Google Play');
 
--- Simulate a provider status verified by the Worker. Repeated notices are idempotent;
--- refund and late settlement cannot reactivate a refunded license.
+-- Apply a mocked but structurally valid Developer API response. Payment status is
+-- idempotent, and a terminal verified refund/revoke cannot restore entitlement.
 select set_config('role', 'service_role', true);
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
-select set_config('test.apply_paid', public.apply_midtrans_status(
-  '92000000-0000-4000-8000-000000000001', 'TEST-VERIFIED-ORDER', 'txn-payment-001', '200', '99999', 'IDR',
-  'settlement', 'accept', 'bank_transfer', repeat('a', 64), 'notification')::text, true);
-select is(current_setting('test.apply_paid')::jsonb ->> 'status', 'paid', 'Server-verified settlement pays the order and grants its license');
-select set_config('test.apply_duplicate', public.apply_midtrans_status(
-  '92000000-0000-4000-8000-000000000001', 'TEST-VERIFIED-ORDER', 'txn-payment-001', '200', '99999', 'IDR',
-  'settlement', 'accept', 'bank_transfer', repeat('a', 64), 'notification')::text, true);
-select is((current_setting('test.apply_duplicate')::jsonb ->> 'duplicate')::boolean, true, 'Duplicate provider event is acknowledged idempotently');
-select is((select count(*)::int from public.guest_quota_licenses where order_id = '92000000-0000-4000-8000-000000000001'), 1, 'A duplicate notification does not create another license');
-select public.flag_midtrans_order_review('92000000-0000-4000-8000-000000000001', 'TEST-VERIFIED-MISMATCH', 'txn-payment-999', 'order_mismatch', repeat('e', 64), 'notification');
-select is((select status from public.billing_orders where id = '92000000-0000-4000-8000-000000000001'), 'review_required', 'A provider-order mismatch is persisted for review without granting a new license');
-select throws_ok($$select public.apply_midtrans_status('92000000-0000-4000-8000-000000000001', 'TEST-VERIFIED-ORDER', 'txn-payment-002', '200', '1', 'IDR', 'settlement', 'accept', 'bank_transfer', repeat('b', 64), 'notification')$$, 'P0001', 'PROVIDER_ORDER_MISMATCH', 'Amount mismatch is rejected before it can grant entitlement');
-select set_config('test.apply_refund', public.apply_midtrans_status(
-  '92000000-0000-4000-8000-000000000001', 'TEST-VERIFIED-ORDER', 'txn-payment-001', '200', '99999', 'IDR',
-  'partial_refund', 'accept', 'bank_transfer', repeat('c', 64), 'notification')::text, true);
-select is(current_setting('test.apply_refund')::jsonb ->> 'status', 'refunded', 'Refund revokes the active license');
+select set_config('test.play_start', (now() - interval '1 minute')::text, true);
+select set_config('test.play_expiry', ((now() - interval '1 minute') + interval '2 months')::text, true);
+select set_config('test.apply_paid', public.apply_google_play_status(
+  '92000000-0000-4000-8000-000000000001', '00000000000000000000000000000005', repeat('a', 64),
+  'plus', 'prepaid-2m', 'active', 'SUBSCRIPTION_STATE_ACTIVE', current_setting('test.play_expiry')::timestamptz,
+  current_setting('test.play_start')::timestamptz, 'GPA.1234-5678-9012-34567', 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
+  repeat('b', 64), 'play_verification')::text, true);
+select is(current_setting('test.apply_paid')::jsonb ->> 'status', 'paid', 'A server-verified active prepaid purchase pays the order');
+select is((current_setting('test.apply_paid')::jsonb ->> 'entitlementGranted')::boolean, true, 'Only a verified active purchase grants quota entitlement');
+select set_config('test.apply_duplicate', public.apply_google_play_status(
+  '92000000-0000-4000-8000-000000000001', '00000000000000000000000000000005', repeat('a', 64),
+  'plus', 'prepaid-2m', 'active', 'SUBSCRIPTION_STATE_ACTIVE', current_setting('test.play_expiry')::timestamptz,
+  current_setting('test.play_start')::timestamptz, 'GPA.1234-5678-9012-34567', 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
+  repeat('b', 64), 'play_verification')::text, true);
+select is((current_setting('test.apply_duplicate')::jsonb ->> 'duplicate')::boolean, true, 'Duplicate verified status is acknowledged idempotently');
+select is((select count(*)::int from public.guest_quota_licenses where order_id = '92000000-0000-4000-8000-000000000001'), 1, 'Duplicate verification does not create another license');
+select set_config('test.apply_revoke', public.apply_google_play_status(
+  '92000000-0000-4000-8000-000000000001', '00000000000000000000000000000005', repeat('a', 64),
+  'plus', 'prepaid-2m', 'revoked', 'SUBSCRIPTION_STATE_EXPIRED', current_setting('test.play_expiry')::timestamptz,
+  current_setting('test.play_start')::timestamptz, 'GPA.1234-5678-9012-34567', 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
+  repeat('c', 64), 'play_verification')::text, true);
+select is(current_setting('test.apply_revoke')::jsonb ->> 'status', 'revoked', 'A Google-verified early revoke deactivates the license');
+select is((select status from public.guest_quota_licenses where order_id = '92000000-0000-4000-8000-000000000001'), 'revoked', 'Revocation is stored on the entitlement ledger');
 select set_config('role', 'authenticated', true);
 select tests.authenticate_as('payment_quota_verified');
-select is((public.get_my_entitlement() ->> 'guestLimit')::int, 50, 'After refund, entitlement falls back to Free 50 without deleting data');
+select is((public.get_my_entitlement() ->> 'guestLimit')::int, 50, 'After revoke, entitlement falls back to Free 50 without deleting data');
 select set_config('role', 'service_role', true);
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
-select set_config('test.apply_late', public.apply_midtrans_status(
-  '92000000-0000-4000-8000-000000000001', 'TEST-VERIFIED-ORDER', 'txn-payment-001', '200', '99999', 'IDR',
-  'settlement', 'accept', 'bank_transfer', repeat('d', 64), 'status_reconciliation')::text, true);
-select is(current_setting('test.apply_late')::jsonb ->> 'status', 'refunded', 'Late settlement cannot revive a refunded order');
-select is((select status from public.guest_quota_licenses where order_id = '92000000-0000-4000-8000-000000000001'), 'refunded', 'License revocation remains persistent after out-of-order notices');
+select is((public.apply_google_play_status(
+  '92000000-0000-4000-8000-000000000001', '00000000000000000000000000000005', repeat('a', 64),
+  'plus', 'prepaid-2m', 'active', 'SUBSCRIPTION_STATE_ACTIVE', current_setting('test.play_expiry')::timestamptz,
+  current_setting('test.play_start')::timestamptz, 'GPA.1234-5678-9012-34567', 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
+  repeat('d', 64), 'play_verification') ->> 'status'), 'revoked', 'A later active response cannot restore a revoked order');
+select is((select status from public.guest_quota_licenses where order_id = '92000000-0000-4000-8000-000000000001'), 'revoked', 'The revoked entitlement stays inactive after a later response');
 
+select set_config('role', 'authenticated', true);
+select tests.authenticate_as('payment_quota_verified');
 select * from finish();
 rollback;
