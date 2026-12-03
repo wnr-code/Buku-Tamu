@@ -3,13 +3,9 @@ import { createMediaKey, eventMediaPrefix, MAX_MEDIA_BYTES, mediaExtension, pars
 import { emptyLegacySupabaseEventMedia, emptyR2Prefix, purgeDueAccounts } from './purge';
 import {
   acknowledgeGooglePlaySubscription, getGooglePlaySubscription, googlePlayDeveloperApiConfigured,
-  googlePlayRtdnConfigured, googlePlayValidation, parseGooglePlayRtdn, verifyGooglePlayRtdnAuthorization,
+  googlePlayRuntimeConfigured, googlePlayValidation,
 } from './google-play';
-import {
-  createMidtransSnapSession, getMidtransStatus, normalizeIdrGrossAmount,
-  parseMidtransNotification, parseMidtransStatus, parseTrakteerReceipt, paymentProviderRuntime,
-  readBoundedRequestText, sha256, verifyMidtransNotification, verifyWebhookToken, type PaymentProvider,
-} from './payments';
+import { readBoundedRequestText, sha256 } from './payments';
 
 interface GuestPayload {
   eventId: string;
@@ -723,7 +719,7 @@ async function syncGithubIssue(env: Env, report: Record<string, unknown>): Promi
 }
 
 interface PaymentProviderRow {
-  provider: PaymentProvider;
+  provider: 'google_play';
   enabled: boolean;
   public_config: Record<string, unknown>;
   updated_at: string;
@@ -731,25 +727,20 @@ interface PaymentProviderRow {
 
 async function getPaymentProviders(request: Request, env: Env): Promise<Response> {
   await requirePlatformAdmin(request, env);
-  const [settingsResult, receiptsResult] = await Promise.all([
-    supabaseRest(env, '/payment_provider_settings?select=provider,enabled,public_config,updated_at&order=provider.asc'),
-    supabaseRest(env, '/payment_webhook_events?select=provider,external_id,status,detail,received_at,processed_at&order=received_at.desc&limit=30'),
-  ]);
-  if (!settingsResult.ok || !receiptsResult.ok) throw new HttpError(502, 'Konfigurasi pembayaran belum dapat dimuat.');
+  const settingsResult = await supabaseRest(env,
+    '/payment_provider_settings?provider=eq.google_play&select=provider,enabled,public_config,updated_at&limit=1');
+  if (!settingsResult.ok) throw new HttpError(502, 'Konfigurasi Google Play belum dapat dimuat.');
   const settings = await settingsResult.json() as PaymentProviderRow[];
-  const runtime = paymentProviderRuntime(env);
+  const configured = googlePlayRuntimeConfigured(env);
   return respond(request, env, 200, {
     providers: settings.map((setting) => ({
-      ...setting, public_config: setting.public_config,
-      serverConfigured: runtime[setting.provider]?.configured === true,
-      verificationAvailable: setting.provider === 'google_play' && googlePlayDeveloperApiConfigured(env),
-      rtdnConfigured: setting.provider === 'google_play' && googlePlayRtdnConfigured(env),
-      readinessAcknowledged: setting.provider === 'google_play' && env.GOOGLE_PLAY_CONFIG_VERIFIED === 'verified',
-      checkoutImplemented: runtime[setting.provider]?.checkoutImplemented === true,
-      operational: setting.enabled && runtime[setting.provider]?.configured === true
-        && (setting.provider === 'trakteer' || runtime[setting.provider]?.checkoutImplemented === true),
+      ...setting,
+      serverConfigured: configured,
+      verificationAvailable: googlePlayDeveloperApiConfigured(env),
+      readinessAcknowledged: env.GOOGLE_PLAY_CONFIG_VERIFIED === 'verified',
+      checkoutImplemented: true,
+      operational: setting.enabled && configured,
     })),
-    receipts: await receiptsResult.json(),
   });
 }
 
@@ -757,64 +748,27 @@ async function setPaymentProvider(request: Request, env: Env): Promise<Response>
   const admin = await requirePlatformAdmin(request, env);
   const length = Number(request.headers.get('Content-Length') || 0);
   if (length > 10_000) throw new HttpError(413, 'Konfigurasi terlalu besar.');
-  let body: { provider?: PaymentProvider; enabled?: boolean; publicConfig?: Record<string, unknown> };
+  let body: { provider?: string; enabled?: boolean; publicConfig?: Record<string, unknown> };
   try { body = await request.json() as typeof body; } catch { throw new HttpError(400, 'Konfigurasi tidak valid.'); }
-  if (!body || !['trakteer', 'xendit', 'midtrans', 'google_play'].includes(body.provider || '') || typeof body.enabled !== 'boolean' || !body.publicConfig || typeof body.publicConfig !== 'object' || Array.isArray(body.publicConfig)) throw new HttpError(400, 'Konfigurasi tidak valid.');
-  const provider = body.provider as PaymentProvider;
+  if (!body || body.provider !== 'google_play' || typeof body.enabled !== 'boolean'
+    || !body.publicConfig || typeof body.publicConfig !== 'object' || Array.isArray(body.publicConfig)) {
+    throw new HttpError(400, 'Konfigurasi pembayaran hanya menerima provider Google Play.');
+  }
   const allowedKeys = ['profileUrl', 'note'];
-  if (Object.keys(body.publicConfig).some((key) => !allowedKeys.includes(key)) || Object.values(body.publicConfig).some((value) => typeof value !== 'string' || value.length > 1000)) throw new HttpError(400, 'Hanya URL profil dan catatan publik yang dapat disimpan. Secret wajib melalui Cloudflare.');
-  if (body.enabled && !['trakteer', 'midtrans', 'google_play'].includes(provider)) throw new HttpError(409, 'Checkout provider ini belum diimplementasikan; status aktif tidak diizinkan.');
-  const runtime = paymentProviderRuntime(env)[provider];
-  if (body.enabled && !runtime.configured) throw new HttpError(409, provider === 'google_play'
-    ? googlePlayDeveloperApiConfigured(env)
-      ? 'GOOGLE_PLAY_CONFIG_VERIFIED=verified belum diatur. Checkout baru tetap nonaktif; RTDN tidak diwajibkan.'
-      : 'Service account Google Play Developer API atau nama paket belum lengkap. Provider tetap nonaktif.'
-    : 'Secret server, environment, atau acknowledgement keamanan belum lengkap. Provider tetap nonaktif.');
-  if (body.enabled && !runtime.checkoutImplemented && provider !== 'trakteer') throw new HttpError(409, 'Checkout provider belum tersedia.');
-  const result = body.provider === 'midtrans'
-    ? await supabaseRest(env, '/rpc/set_midtrans_provider_setting_by_worker', {
-      method: 'POST', headers: { Prefer: 'return=representation' },
-      body: JSON.stringify({ p_updated_by: admin.id, p_enabled: body.enabled, p_public_config: body.publicConfig }),
-    })
-    : body.provider === 'google_play'
-      ? await supabaseRest(env, '/rpc/set_google_play_provider_setting_by_worker', {
-        method: 'POST', headers: { Prefer: 'return=representation' },
-        body: JSON.stringify({ p_updated_by: admin.id, p_enabled: body.enabled, p_public_config: body.publicConfig }),
-      })
-      : await supabaseAsUser(env, admin.token, '/rest/v1/rpc/set_payment_provider_setting', {
-        method: 'POST', headers: { Prefer: 'return=representation' },
-        body: JSON.stringify({ p_provider: body.provider, p_enabled: body.enabled, p_public_config: body.publicConfig }),
-      });
+  if (Object.keys(body.publicConfig).some((key) => !allowedKeys.includes(key))
+    || Object.values(body.publicConfig).some((value) => typeof value !== 'string' || value.length > 1000)) {
+    throw new HttpError(400, 'Konfigurasi publik tidak valid. Secret hanya boleh disimpan di Cloudflare.');
+  }
+  if (body.enabled && !googlePlayRuntimeConfigured(env)) throw new HttpError(409,
+    googlePlayDeveloperApiConfigured(env)
+      ? 'GOOGLE_PLAY_CONFIG_VERIFIED=verified belum diatur. Checkout baru tetap nonaktif.'
+      : 'Service account Google Play Developer API atau nama paket belum lengkap. Provider tetap nonaktif.');
+  const result = await supabaseRest(env, '/rpc/set_google_play_provider_setting_by_worker', {
+    method: 'POST', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ p_updated_by: admin.id, p_enabled: body.enabled, p_public_config: body.publicConfig }),
+  });
   if (!result.ok) throw new HttpError(502, 'Konfigurasi ditolak database dan tidak dianggap tersimpan.');
   return getPaymentProviders(request, env);
-}
-
-async function postTrakteerWebhook(request: Request, env: Env): Promise<Response> {
-  if (!env.RATE_LIMIT) throw new HttpError(503, 'Penerimaan webhook belum dikonfigurasi.');
-  const limited = await checkRateLimit(env, `payment:trakteer:${request.headers.get('CF-Connecting-IP') || 'unknown'}`, 60, 60);
-  if (!limited.allowed) throw new HttpError(429, 'Terlalu banyak webhook.');
-  const receivedToken = request.headers.get('X-Webhook-Token') || '';
-  if (!await verifyWebhookToken(receivedToken, env.TRAKTEER_WEBHOOK_TOKEN)) throw new HttpError(401, 'Webhook tidak diizinkan.');
-  let raw: string;
-  try { raw = await readBoundedRequestText(request); } catch { throw new HttpError(413, 'Payload webhook terlalu besar.'); }
-  const enabledResult = await supabaseRest(env, '/payment_provider_settings?provider=eq.trakteer&select=enabled&limit=1');
-  const enabledRows = enabledResult.ok ? await enabledResult.json() as Array<{ enabled: boolean }> : [];
-  if (enabledRows[0]?.enabled !== true) throw new HttpError(409, 'Integrasi Trakteer sedang nonaktif.');
-  const receipt = await parseTrakteerReceipt(raw);
-  if (!receipt) throw new HttpError(400, 'Receipt webhook tidak valid.');
-  const inserted = await supabaseRest(env, '/payment_webhook_events?on_conflict=provider,external_id', {
-    method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
-    body: JSON.stringify({ provider: 'trakteer', external_id: receipt.transactionId, payload_sha256: receipt.payloadHash, status: 'review_required', detail: 'Token valid; pembayaran menunggu pencocokan order. Tidak ada entitlement otomatis.', processed_at: new Date().toISOString() }),
-  });
-  if (!inserted.ok) throw new HttpError(502, 'Receipt belum dapat disimpan; pengirim dapat mencoba kembali.');
-  const rows = await inserted.json() as Array<{ id: string }>;
-  if (!rows.length) {
-    const existing = await supabaseRest(env, `/payment_webhook_events?provider=eq.trakteer&external_id=eq.${encodeURIComponent(receipt.transactionId)}&select=payload_sha256&limit=1`);
-    const hashes = existing.ok ? await existing.json() as Array<{ payload_sha256: string }> : [];
-    if (hashes[0]?.payload_sha256 !== receipt.payloadHash) throw new HttpError(409, 'ID receipt sudah digunakan untuk payload berbeda.');
-    return respond(request, env, 200, { ok: true, duplicate: true, entitlementGranted: false });
-  }
-  return respond(request, env, 202, { ok: true, duplicate: false, status: 'review_required', entitlementGranted: false });
 }
 
 interface BillingProductRow {
@@ -838,8 +792,6 @@ interface WorkerBillingOrder {
   currency: string;
   externalOrderId: string;
   status: string;
-  snapToken?: string | null;
-  redirectUrl?: string | null;
   guestLimit?: number | null;
   durationMonths?: number;
   paidAt?: string | null;
@@ -851,8 +803,9 @@ interface WorkerBillingOrder {
   createdAt?: string;
 }
 
-async function providerEnabled(env: Env, provider: PaymentProvider): Promise<boolean> {
-  const result = await supabaseRest(env, `/payment_provider_settings?provider=eq.${provider}&select=enabled&limit=1`);
+async function googlePlayEnabled(env: Env): Promise<boolean> {
+  const result = await supabaseRest(env,
+    '/payment_provider_settings?provider=eq.google_play&select=enabled&limit=1');
   if (!result.ok) return false;
   const rows = await result.json() as Array<{ enabled: boolean }>;
   return rows[0]?.enabled === true;
@@ -873,132 +826,36 @@ async function loadWorkerBillingOrder(env: Env, orderId: string): Promise<Worker
   return await result.json() as WorkerBillingOrder | null;
 }
 
-function midtransOrderMatches(order: WorkerBillingOrder, status: ReturnType<typeof parseMidtransStatus>): boolean {
-  if (!status || status.orderId !== order.externalOrderId || status.currency !== order.currency) return false;
-  return normalizeIdrGrossAmount(status.grossAmount) === String(order.amountIdr);
-}
-
-async function applyVerifiedMidtransStatus(
-  env: Env, order: WorkerBillingOrder, status: NonNullable<ReturnType<typeof parseMidtransStatus>>,
-  source: 'notification' | 'status_reconciliation',
-): Promise<Record<string, unknown>> {
-  const eventKey = await sha256(JSON.stringify([
-    'midtrans', status.orderId, status.transactionId, status.statusCode, status.grossAmount,
-    status.currency, status.transactionStatus, status.fraudStatus || '', status.paymentType || '',
-  ]));
-  const result = await supabaseRest(env, '/rpc/apply_midtrans_status', {
-    method: 'POST', body: JSON.stringify({
-      p_order_id: order.id, p_external_order_id: status.orderId, p_transaction_id: status.transactionId,
-      p_status_code: status.statusCode, p_gross_amount: status.grossAmount, p_currency: status.currency,
-      p_transaction_status: status.transactionStatus, p_fraud_status: status.fraudStatus || null,
-      p_payment_type: status.paymentType || null, p_event_key: eventKey, p_source: source,
-    }),
-  });
-  if (!result.ok) throw new HttpError(503, 'Status pembayaran belum dapat dicatat. Midtrans dapat mengirim ulang notifikasi.');
-  return await result.json() as Record<string, unknown>;
-}
-
-async function flagMidtransOrderReview(env: Env, order: WorkerBillingOrder, status: NonNullable<ReturnType<typeof parseMidtransStatus>>, source: 'notification' | 'status_reconciliation'): Promise<void> {
-  const eventKey = await sha256(JSON.stringify(['midtrans-review', order.id, status.orderId, status.transactionId,
-    status.statusCode, status.grossAmount, status.currency, status.transactionStatus, source]));
-  const result = await supabaseRest(env, '/rpc/flag_midtrans_order_review', {
-    method: 'POST', body: JSON.stringify({
-      p_order_id: order.id, p_external_order_id: status.orderId, p_transaction_id: status.transactionId,
-      p_provider_status: 'order_mismatch', p_event_key: eventKey, p_source: source,
-    }),
-  });
-  if (!result.ok) throw new HttpError(503, 'Pembayaran perlu ditinjau; status belum dapat disimpan.');
-}
-
 async function getPaymentCatalog(request: Request, env: Env): Promise<Response> {
   const [productsResult, settingsResult] = await Promise.all([
     supabaseRest(env, '/rpc/list_billing_products', { method: 'POST', body: '{}' }),
-    supabaseRest(env, '/payment_provider_settings?select=provider,enabled'),
+    supabaseRest(env, '/payment_provider_settings?provider=eq.google_play&select=provider,enabled&limit=1'),
   ]);
   if (!productsResult.ok || !settingsResult.ok) throw new HttpError(503, 'Katalog paket belum dapat dimuat.');
   const products = await productsResult.json() as BillingProductRow[];
-  const settings = await settingsResult.json() as Array<{ provider: PaymentProvider; enabled: boolean }>;
-  const enabled = new Map(settings.map((setting) => [setting.provider, setting.enabled]));
-  const runtime = paymentProviderRuntime(env);
-  const midtransOperational = enabled.get('midtrans') === true && runtime.midtrans.configured && runtime.midtrans.checkoutImplemented;
-  const playOperational = enabled.get('google_play') === true && runtime.google_play.configured && runtime.google_play.checkoutImplemented;
+  const settings = await settingsResult.json() as Array<{ provider: 'google_play'; enabled: boolean }>;
+  const enabled = settings[0]?.enabled === true;
+  const configured = googlePlayRuntimeConfigured(env);
+  const operational = enabled && configured;
   return respond(request, env, 200, {
     products: products.map((product) => ({
       productCode: product.product_code, name: product.display_name, amountIdr: Number(product.price_idr),
       currency: product.currency, guestLimit: product.guest_limit, durationMonths: product.duration_months,
       purchasable: product.product_code !== 'free',
-      webAvailable: product.product_code !== 'free' && midtransOperational,
-      androidAvailable: product.product_code !== 'free' && playOperational
+      androidAvailable: product.product_code !== 'free' && operational
         && Boolean(product.google_play_product_id && product.google_play_base_plan_id),
       googlePlayProductId: product.google_play_product_id,
       googlePlayBasePlanId: product.google_play_base_plan_id,
     })),
     providers: {
-      midtrans: { enabled: enabled.get('midtrans') === true, configured: runtime.midtrans.configured, operational: midtransOperational },
       googlePlay: {
-        enabled: enabled.get('google_play') === true, configured: runtime.google_play.configured,
+        enabled, configured,
         verificationAvailable: googlePlayDeveloperApiConfigured(env),
-        rtdnConfigured: googlePlayRtdnConfigured(env),
-        operational: playOperational, alternativeBillingEnabled: false,
+        operational,
+        alternativeBillingEnabled: false,
       },
     },
   });
-}
-
-async function postMidtransCheckout(request: Request, env: Env): Promise<Response> {
-  const user = await requireUser(request, env);
-  if (!env.RATE_LIMIT) throw new HttpError(503, 'Checkout belum dapat digunakan.');
-  const limited = await checkRateLimit(env, `payment:checkout:${user.id}`, 10, 60);
-  if (!limited.allowed) throw new HttpError(429, 'Terlalu banyak percobaan checkout. Coba kembali sebentar lagi.');
-  if (!request.headers.get('Content-Type')?.toLowerCase().includes('application/json')) throw new HttpError(415, 'Format permintaan checkout tidak valid.');
-  let raw: string;
-  try { raw = await readBoundedRequestText(request, 4096); } catch { throw new HttpError(413, 'Permintaan checkout terlalu besar.'); }
-  let input: unknown;
-  try { input = JSON.parse(raw); } catch { throw new HttpError(400, 'Permintaan checkout tidak valid.'); }
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, 'Permintaan checkout tidak valid.');
-  const body = input as Record<string, unknown>;
-  const productCode = body.productCode;
-  const idempotencyKey = body.idempotencyKey;
-  if (!['starter', 'basic', 'standard', 'plus', 'pro', 'unlimited'].includes(String(productCode)) || typeof idempotencyKey !== 'string' || !UUID.test(idempotencyKey)
-    || request.headers.get('Idempotency-Key') !== idempotencyKey) throw new HttpError(400, 'Paket atau idempotency key tidak valid.');
-  if (!paymentProviderRuntime(env).midtrans.configured) throw new HttpError(503, 'Konfigurasi Midtrans server belum lengkap.');
-  if (!await providerEnabled(env, 'midtrans')) throw new HttpError(409, 'Checkout Web Midtrans sedang dinonaktifkan.');
-
-  const created = await supabaseAsUser(env, user.token, '/rest/v1/rpc/create_billing_order', {
-    method: 'POST', body: JSON.stringify({ p_provider: 'midtrans', p_product_code: productCode, p_idempotency_key: idempotencyKey }),
-  });
-  if (!created.ok) {
-    const message = await supabaseErrorMessage(created);
-    if (message.includes('NOT_AUTHORIZED')) throw new HttpError(403, 'Akun tidak diizinkan membuat pesanan.');
-    if (message.includes('PROVIDER_DISABLED')) throw new HttpError(409, 'Checkout Web Midtrans sedang dinonaktifkan.');
-    if (message.includes('PRODUCT_UNAVAILABLE')) throw new HttpError(409, 'Paket belum tersedia untuk dibeli.');
-    if (message.includes('IDEMPOTENCY_KEY_REUSED')) throw new HttpError(409, 'ID checkout sudah dipakai untuk paket lain.');
-    throw new HttpError(502, 'Pesanan belum dapat dibuat. Coba kembali.');
-  }
-  const publicOrder = await created.json() as Record<string, unknown>;
-  if (typeof publicOrder.id !== 'string' || !UUID.test(publicOrder.id)) throw new HttpError(502, 'Pesanan belum dapat diverifikasi.');
-  let order = await loadWorkerBillingOrder(env, publicOrder.id);
-  if (!order || order.ownerId !== user.id || order.provider !== 'midtrans' || order.productCode !== productCode) throw new HttpError(502, 'Pesanan belum dapat diverifikasi.');
-  if (['created', 'pending'].includes(order.status) && order.snapToken && order.redirectUrl) {
-    return respond(request, env, 200, { order: { id: order.id, productCode: order.productCode, amountIdr: Number(order.amountIdr), currency: order.currency, status: order.status }, redirectUrl: order.redirectUrl });
-  }
-  if (order.status !== 'created') return respond(request, env, 200, { order: { id: order.id, productCode: order.productCode, amountIdr: Number(order.amountIdr), currency: order.currency, status: order.status } });
-  const amountIdr = Number(order.amountIdr);
-  if (!Number.isSafeInteger(amountIdr) || amountIdr <= 0 || typeof order.productName !== 'string') throw new HttpError(502, 'Paket pesanan tidak valid.');
-  let session;
-  try {
-    session = await createMidtransSnapSession(env, { orderId: order.externalOrderId, productCode: order.productCode, productName: order.productName, amountIdr });
-  } catch {
-    throw new HttpError(503, 'Sesi pembayaran belum dapat dibuat. Pesanan tetap tersimpan; coba kembali.');
-  }
-  const attached = await supabaseRest(env, '/rpc/attach_midtrans_snap_session', {
-    method: 'POST', body: JSON.stringify({ p_order_id: order.id, p_snap_token: session.token, p_redirect_url: session.redirectUrl }),
-  });
-  if (!attached.ok) throw new HttpError(503, 'Sesi pembayaran dibuat tetapi belum dapat disimpan. Coba kembali dari paket yang sama.');
-  const stored = await attached.json() as { redirectUrl?: string };
-  if (typeof stored.redirectUrl !== 'string') throw new HttpError(503, 'Sesi pembayaran belum dapat dipastikan.');
-  order = { ...order, status: 'pending', redirectUrl: stored.redirectUrl };
-  return respond(request, env, 201, { order: { id: order.id, productCode: order.productCode, amountIdr, currency: order.currency, status: order.status }, redirectUrl: order.redirectUrl });
 }
 
 async function getUserBillingOrder(request: Request, env: Env, orderId: string): Promise<Response> {
@@ -1011,25 +868,8 @@ async function getUserBillingOrder(request: Request, env: Env, orderId: string):
     method: 'POST', body: JSON.stringify({ p_order_id: orderId }),
   });
   if (!ownOrderResult.ok) throw new HttpError(502, 'Status pesanan belum dapat dimuat.');
-  let ownOrder = await ownOrderResult.json() as Record<string, unknown> | null;
-  if (!ownOrder) throw new HttpError(404, 'Pesanan tidak ditemukan.');
-  if (ownOrder.provider === 'midtrans' && paymentProviderRuntime(env).midtrans.configured) {
-    const order = await loadWorkerBillingOrder(env, orderId);
-    if (order && order.ownerId === user.id && order.snapToken) {
-      let status;
-      try { status = await getMidtransStatus(env, order.externalOrderId); }
-      catch { throw new HttpError(503, 'Status Midtrans belum dapat diperiksa. Coba kembali sebentar lagi.'); }
-      if (status && !midtransOrderMatches(order, status)) {
-        await flagMidtransOrderReview(env, order, status, 'status_reconciliation');
-        throw new HttpError(409, 'Nominal atau ID pesanan tidak cocok; status pembayaran ditahan untuk pemeriksaan.');
-      }
-      if (status) await applyVerifiedMidtransStatus(env, order, status, 'status_reconciliation');
-      const refreshed = await supabaseAsUser(env, user.token, '/rest/v1/rpc/get_my_billing_order', {
-        method: 'POST', body: JSON.stringify({ p_order_id: orderId }),
-      });
-      if (refreshed.ok) ownOrder = await refreshed.json() as Record<string, unknown> | null;
-    }
-  }
+  const ownOrder = await ownOrderResult.json() as Record<string, unknown> | null;
+  if (!ownOrder || ownOrder.provider !== 'google_play') throw new HttpError(404, 'Pesanan tidak ditemukan.');
   return respond(request, env, 200, { order: ownOrder });
 }
 
@@ -1052,8 +892,8 @@ async function postGooglePlayCheckout(request: Request, env: Env): Promise<Respo
     || request.headers.get('Idempotency-Key') !== idempotencyKey) {
     throw new HttpError(400, 'Paket atau idempotency key tidak valid.');
   }
-  if (!paymentProviderRuntime(env).google_play.configured) throw new HttpError(503, 'Google Play Developer API atau pengakuan readiness checkout belum siap.');
-  if (!await providerEnabled(env, 'google_play')) throw new HttpError(409, 'Checkout Google Play sedang dinonaktifkan.');
+  if (!googlePlayRuntimeConfigured(env)) throw new HttpError(503, 'Google Play Developer API atau pengakuan readiness checkout belum siap.');
+  if (!await googlePlayEnabled(env)) throw new HttpError(409, 'Checkout Google Play sedang dinonaktifkan.');
 
   const created = await supabaseAsUser(env, user.token, '/rest/v1/rpc/create_billing_order', {
     method: 'POST', body: JSON.stringify({ p_provider: 'google_play', p_product_code: productCode, p_idempotency_key: idempotencyKey }),
@@ -1102,12 +942,12 @@ function googlePlayPeriodMatches(startTime: string, expiryTime: string, duration
 }
 
 async function flagGooglePlayOrderReview(
-  env: Env, order: WorkerBillingOrder, reason: string, tokenHash: string, source: 'play_verification' | 'play_rtdn',
+  env: Env, order: WorkerBillingOrder, reason: string, tokenHash: string,
 ): Promise<Record<string, unknown>> {
-  const eventKey = await sha256(JSON.stringify(['google-play-review', order.id, tokenHash, reason, source]));
+  const eventKey = await sha256(JSON.stringify(['google-play-review', order.id, tokenHash, reason, 'play_verification']));
   const result = await supabaseRest(env, '/rpc/flag_google_play_order_review', {
     method: 'POST', body: JSON.stringify({
-      p_order_id: order.id, p_provider_status: reason, p_event_key: eventKey, p_source: source,
+      p_order_id: order.id, p_provider_status: reason, p_event_key: eventKey, p_source: 'play_verification',
     }),
   });
   if (!result.ok) throw new HttpError(503, 'Pembelian perlu ditinjau; status belum dapat disimpan.');
@@ -1127,29 +967,27 @@ async function applyVerifiedGooglePlayPurchase(
   purchaseToken: string,
   tokenHash: string,
   subscription: NonNullable<Awaited<ReturnType<typeof getGooglePlaySubscription>>>,
-  source: 'play_verification' | 'play_rtdn',
-  forceRevoked = false,
 ): Promise<GooglePlayApplyResult> {
   const expectedAccountId = order.googlePlayAccountId;
   if (!expectedAccountId || !googlePlayValidation.accountIdPattern.test(expectedAccountId)
     || subscription.obfuscatedExternalAccountId !== expectedAccountId) {
-    await flagGooglePlayOrderReview(env, order, 'ACCOUNT_MISMATCH', tokenHash, source);
+    await flagGooglePlayOrderReview(env, order, 'ACCOUNT_MISMATCH', tokenHash);
     return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
   }
   const matchingItems = subscription.lineItems.filter((item) =>
     item.productId === order.googlePlayProductId && item.basePlanId === order.googlePlayBasePlanId);
   if (matchingItems.length !== 1) {
     const hasProduct = subscription.lineItems.some((item) => item.productId === order.googlePlayProductId);
-    await flagGooglePlayOrderReview(env, order, hasProduct ? 'BASE_PLAN_MISMATCH' : 'PRODUCT_MISMATCH', tokenHash, source);
+    await flagGooglePlayOrderReview(env, order, hasProduct ? 'BASE_PLAN_MISMATCH' : 'PRODUCT_MISMATCH', tokenHash);
     return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
   }
   const lineItem = matchingItems[0];
   if (lineItem.offerId !== null) {
-    await flagGooglePlayOrderReview(env, order, 'OFFER_NOT_SUPPORTED', tokenHash, source);
+    await flagGooglePlayOrderReview(env, order, 'OFFER_NOT_SUPPORTED', tokenHash);
     return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
   }
   if (!lineItem.prepaid || lineItem.autoRenewing) {
-    await flagGooglePlayOrderReview(env, order, 'NOT_PREPAID', tokenHash, source);
+    await flagGooglePlayOrderReview(env, order, 'NOT_PREPAID', tokenHash);
     return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
   }
   const expiryTime = lineItem.expiryTime;
@@ -1158,10 +996,13 @@ async function applyVerifiedGooglePlayPurchase(
   const startEpoch = startTime ? Date.parse(startTime) : Number.NaN;
   const now = Date.now();
   const active = subscription.subscriptionState === 'SUBSCRIPTION_STATE_ACTIVE';
+  if (active && !['ACKNOWLEDGEMENT_STATE_PENDING', 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED'].includes(subscription.acknowledgementState)) {
+    throw new HttpError(503, 'Verifikasi Google Play tertunda karena status acknowledgement belum dapat dipastikan; entitlement tidak diubah.');
+  }
   if (active && (!startTime || !Number.isFinite(startEpoch) || !googlePlayPeriodMatches(startTime, expiryTime, order.durationMonths || 0)
     || (order.createdAt && startEpoch < Date.parse(order.createdAt) - 5 * 60 * 1000)
     || startEpoch > now + 5 * 60 * 1000)) {
-    await flagGooglePlayOrderReview(env, order, 'EXPIRY_MISMATCH', tokenHash, source);
+    await flagGooglePlayOrderReview(env, order, 'EXPIRY_MISMATCH', tokenHash);
     return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
   }
   if (active && expiryEpoch <= now) {
@@ -1169,10 +1010,7 @@ async function applyVerifiedGooglePlayPurchase(
   }
   let orderStatus: 'active' | 'pending' | 'failed' | 'expired' | 'revoked' | 'review_required';
   let providerStatus = subscription.subscriptionState;
-  if (forceRevoked) {
-    orderStatus = 'revoked';
-    providerStatus = 'SUBSCRIPTION_REVOKED_BY_RTDN';
-  } else if (active) {
+  if (active) {
     orderStatus = expiryEpoch > now ? 'active' : 'expired';
   } else if (subscription.subscriptionState === 'SUBSCRIPTION_STATE_PENDING') {
     orderStatus = 'pending';
@@ -1180,7 +1018,7 @@ async function applyVerifiedGooglePlayPurchase(
     orderStatus = 'failed';
   } else if (subscription.subscriptionState === 'SUBSCRIPTION_STATE_EXPIRED') {
     // An EXPIRED state with a future Play expiry is an early revoke/refund signal.
-    // Without RTDN, this API re-check is the only server-side evidence available.
+    // A future expiry with Google's terminal state is a server-verified early-revoke signal.
     orderStatus = expiryEpoch > now ? 'revoked' : 'expired';
   } else {
     orderStatus = 'review_required';
@@ -1189,7 +1027,7 @@ async function applyVerifiedGooglePlayPurchase(
   const eventKey = await sha256(JSON.stringify([
     'google-play', order.id, tokenHash, subscription.subscriptionState, orderStatus,
     lineItem.productId, lineItem.basePlanId, expiryTime, startTime || '', transactionId || '',
-    subscription.acknowledgementState, source,
+    subscription.acknowledgementState, 'play_verification',
   ]));
   const applied = await supabaseRest(env, '/rpc/apply_google_play_status', {
     method: 'POST', body: JSON.stringify({
@@ -1205,10 +1043,14 @@ async function applyVerifiedGooglePlayPurchase(
       p_transaction_id: transactionId,
       p_acknowledgement_state: subscription.acknowledgementState,
       p_event_key: eventKey,
-      p_source: source,
+      p_source: 'play_verification',
     }),
   });
-  if (!applied.ok) throw new HttpError(503, 'Status Google Play belum dapat dicatat. Verifikasi dapat dicoba kembali.');
+  if (!applied.ok) {
+    const message = await supabaseErrorMessage(applied);
+    if (message.includes('GOOGLE_PLAY_TOKEN_REUSED')) throw new HttpError(409, 'Token Google Play ini sudah terkait dengan pesanan lain; tidak ada entitlement kedua yang diberikan.');
+    throw new HttpError(503, 'Status Google Play belum dapat dicatat. Verifikasi dapat dicoba kembali.');
+  }
   const result = await applied.json() as GooglePlayApplyResult;
   if (orderStatus === 'active' && result.entitlementGranted === true
     && subscription.acknowledgementState === 'ACKNOWLEDGEMENT_STATE_PENDING') {
@@ -1254,86 +1096,21 @@ async function postGooglePlayVerify(request: Request, env: Env): Promise<Respons
   }
   let subscription;
   try { subscription = await getGooglePlaySubscription(env, purchaseToken); }
-  catch { throw new HttpError(503, 'Transaksi belum dapat diverifikasi oleh Google Play. Coba kembali.'); }
-  if (!subscription) throw new HttpError(404, 'Google Play tidak menemukan transaksi ini.');
+  catch { throw new HttpError(503, 'Verifikasi Google Play tertunda. Lisensi yang sudah terverifikasi tidak diubah; coba kembali saat koneksi tersedia.'); }
+  if (!subscription) throw new HttpError(404, 'Google Play belum dapat mengonfirmasi token ini. Lisensi yang sudah terverifikasi tidak diubah; coba pulihkan kembali.');
   if (!order) {
     const accountId = subscription.obfuscatedExternalAccountId;
     if (!accountId || !googlePlayValidation.accountIdPattern.test(accountId)) throw new HttpError(404, 'Transaksi tidak terhubung dengan pesanan BukuTamu.');
     order = await loadGooglePlayOrderByAccountId(env, accountId);
     if (!order || order.ownerId !== user.id || order.provider !== 'google_play') throw new HttpError(404, 'Pesanan Google Play tidak ditemukan.');
   }
-  const result = await applyVerifiedGooglePlayPurchase(env, order, purchaseToken, tokenHash, subscription, 'play_verification');
+  const result = await applyVerifiedGooglePlayPurchase(env, order, purchaseToken, tokenHash, subscription);
   if (result.reviewRequired) throw new HttpError(409, 'Detail pembelian tidak cocok dengan pesanan. Status ditahan untuk pemeriksaan dan kuota belum diaktifkan.');
   const ownOrder = await supabaseAsUser(env, user.token, '/rest/v1/rpc/get_my_billing_order', {
     method: 'POST', body: JSON.stringify({ p_order_id: order.id }),
   });
   if (!ownOrder.ok) throw new HttpError(503, 'Status pesanan belum dapat dimuat.');
   return respond(request, env, 200, { order: await ownOrder.json(), entitlementGranted: result.entitlementGranted === true });
-}
-
-async function postGooglePlayRtdn(request: Request, env: Env): Promise<Response> {
-  if (!env.RATE_LIMIT) throw new HttpError(503, 'Penerimaan notifikasi Google Play belum tersedia.');
-  const limited = await checkRateLimit(env, `payment:google-play:rtdn:${request.headers.get('CF-Connecting-IP') || 'unknown'}`, 120, 60);
-  if (!limited.allowed) throw new HttpError(429, 'Terlalu banyak notifikasi Google Play.');
-  if (!googlePlayRtdnConfigured(env)) throw new HttpError(503, 'Endpoint RTDN opsional belum dikonfigurasi.');
-  if (!await verifyGooglePlayRtdnAuthorization(env, request.headers.get('Authorization'))) throw new HttpError(401, 'Notifikasi Pub/Sub tidak diizinkan.');
-  let raw: string;
-  try { raw = await readBoundedRequestText(request, 16_384); } catch { throw new HttpError(413, 'Notifikasi terlalu besar.'); }
-  const notification = parseGooglePlayRtdn(raw);
-  if (!notification) throw new HttpError(400, 'Notifikasi Google Play tidak valid.');
-  if (notification.packageName !== googlePlayValidation.packageName) return respond(request, env, 200, { ok: true, ignored: true });
-  if (notification.testNotification) return respond(request, env, 200, { ok: true, testNotification: true });
-  if (!notification.purchaseToken || !notification.subscriptionId || notification.notificationType === null) {
-    return respond(request, env, 200, { ok: true, ignored: true });
-  }
-  let subscription;
-  try { subscription = await getGooglePlaySubscription(env, notification.purchaseToken); }
-  catch { throw new HttpError(503, 'Status pembelian belum dapat dimuat dari Google Play; Pub/Sub dapat mencoba ulang.'); }
-  if (!subscription) return respond(request, env, 200, { ok: true, ignored: true });
-  const accountId = subscription.obfuscatedExternalAccountId;
-  if (!accountId || !googlePlayValidation.accountIdPattern.test(accountId)) return respond(request, env, 200, { ok: true, ignored: true });
-  const order = await loadGooglePlayOrderByAccountId(env, accountId);
-  if (!order || order.provider !== 'google_play' || order.googlePlayAccountId !== accountId) return respond(request, env, 200, { ok: true, ignored: true });
-  const tokenHash = await sha256(notification.purchaseToken);
-  if (order.googlePlayProductId !== notification.subscriptionId) {
-    await flagGooglePlayOrderReview(env, order, 'RTDN_PRODUCT_MISMATCH', tokenHash, 'play_rtdn');
-    return respond(request, env, 200, { ok: true, reviewRequired: true, entitlementGranted: false });
-  }
-  const result = await applyVerifiedGooglePlayPurchase(
-    env, order, notification.purchaseToken, tokenHash, subscription, 'play_rtdn', notification.notificationType === 12,
-  );
-  return respond(request, env, 200, {
-    ok: true, status: result.status, reviewRequired: result.reviewRequired === true,
-    entitlementGranted: result.entitlementGranted === true,
-  });
-}
-
-async function postMidtransWebhook(request: Request, env: Env): Promise<Response> {
-  if (!env.RATE_LIMIT) throw new HttpError(503, 'Penerimaan notifikasi pembayaran belum tersedia.');
-  const limited = await checkRateLimit(env, `payment:midtrans:${request.headers.get('CF-Connecting-IP') || 'unknown'}`, 120, 60);
-  if (!limited.allowed) throw new HttpError(429, 'Terlalu banyak notifikasi.');
-  if (!paymentProviderRuntime(env).midtrans.configured) throw new HttpError(503, 'Verifikasi Midtrans belum dikonfigurasi.');
-  let raw: string;
-  try { raw = await readBoundedRequestText(request, 16_384); } catch { throw new HttpError(413, 'Notifikasi terlalu besar.'); }
-  const notification = parseMidtransNotification(raw);
-  if (!notification) throw new HttpError(400, 'Notifikasi Midtrans tidak valid.');
-  if (!await verifyMidtransNotification(notification, env.MIDTRANS_SIGNATURE_SECRET_KEY, env.MIDTRANS_SIGNATURE_PREVIOUS_SECRET_KEY)) throw new HttpError(401, 'Tanda tangan notifikasi tidak valid.');
-  const lookup = await supabaseRest(env, `/billing_orders?provider=eq.midtrans&external_order_id=eq.${encodeURIComponent(notification.orderId)}&select=id&limit=1`);
-  if (!lookup.ok) throw new HttpError(503, 'Pesanan belum dapat dicocokkan.');
-  const rows = await lookup.json() as Array<{ id: string }>;
-  if (!rows[0]) return respond(request, env, 200, { ok: true, ignored: true });
-  const order = await loadWorkerBillingOrder(env, rows[0].id);
-  if (!order || order.provider !== 'midtrans' || order.externalOrderId !== notification.orderId) return respond(request, env, 200, { ok: true, ignored: true });
-  let status;
-  try { status = await getMidtransStatus(env, notification.orderId); }
-  catch { throw new HttpError(503, 'Status transaksi belum dapat diverifikasi. Midtrans dapat mengirim ulang notifikasi.'); }
-  if (!status) throw new HttpError(503, 'Status transaksi belum tersedia. Midtrans dapat mengirim ulang notifikasi.');
-  if (!midtransOrderMatches(order, status)) {
-    await flagMidtransOrderReview(env, order, status, 'notification');
-    return respond(request, env, 202, { ok: true, reviewRequired: true, entitlementGranted: false });
-  }
-  const result = await applyVerifiedMidtransStatus(env, order, status, 'notification');
-  return respond(request, env, 200, { ok: true, status: result.status, entitlementGranted: result.entitlementGranted === true });
 }
 
 async function postErrorReport(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -1445,11 +1222,7 @@ export default {
         reporting: { web: true, android: true, github: githubConfiguration(env) },
       });
       if (url.pathname === '/api/errors' && request.method === 'POST') return await postErrorReport(request, env, ctx);
-      if (url.pathname === '/api/webhooks/trakteer' && request.method === 'POST') return await postTrakteerWebhook(request, env);
-      if (url.pathname === '/api/webhooks/midtrans' && request.method === 'POST') return await postMidtransWebhook(request, env);
-      if (url.pathname === '/api/webhooks/google-play' && request.method === 'POST') return await postGooglePlayRtdn(request, env);
       if (url.pathname === '/api/payments/catalog' && request.method === 'GET') return await getPaymentCatalog(request, env);
-      if (url.pathname === '/api/payments/midtrans/checkout' && request.method === 'POST') return await postMidtransCheckout(request, env);
       if (url.pathname === '/api/payments/google-play/checkout' && request.method === 'POST') return await postGooglePlayCheckout(request, env);
       if (url.pathname === '/api/payments/google-play/verify' && request.method === 'POST') return await postGooglePlayVerify(request, env);
       const paymentOrderMatch = url.pathname.match(/^\/api\/payments\/orders\/([0-9a-f-]+)$/i);

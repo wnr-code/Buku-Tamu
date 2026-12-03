@@ -1,11 +1,10 @@
-import { Capacitor } from '@capacitor/core';
-import { AlertTriangle, Check, ExternalLink, Info, LoaderCircle, RefreshCw, ShieldCheck, Sparkles } from '../icons';
-import { useCallback, useEffect, useState } from 'react';
+import { App } from '@capacitor/app';
+import { AlertTriangle, Check, Info, LoaderCircle, RefreshCw, ShieldCheck, Sparkles } from '../icons';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Button } from './UI';
 import { useApp } from '../context/AppContext';
-import { canStartMidtransCheckout } from '../lib/payment-platform';
 import {
-  getGooglePlayPurchaseForOrder, getGooglePlayPurchases, isAndroidBillingPlatform,
+  getGooglePlayPurchases, isAndroidBillingPlatform,
   loadGooglePlayPlanProducts, purchaseGooglePlayPlan, type GooglePlayAvailableProduct,
 } from '../lib/google-play-billing';
 import { workerApiFetch } from '../lib/supabase';
@@ -17,7 +16,6 @@ interface BillingProduct {
   currency: 'IDR';
   guestLimit: number | null;
   durationMonths: number | null;
-  webAvailable: boolean;
   androidAvailable: boolean;
   googlePlayProductId: string | null;
   googlePlayBasePlanId: string | null;
@@ -26,8 +24,7 @@ interface BillingProduct {
 interface BillingCatalog {
   products: BillingProduct[];
   providers: {
-    midtrans: { enabled: boolean; configured: boolean; operational: boolean };
-    googlePlay: { enabled: boolean; configured: boolean; verificationAvailable: boolean; rtdnConfigured: boolean; operational: boolean; alternativeBillingEnabled: false };
+    googlePlay: { enabled: boolean; configured: boolean; verificationAvailable: boolean; operational: boolean; alternativeBillingEnabled: false };
   };
 }
 
@@ -41,8 +38,6 @@ interface BillingOrder {
 }
 
 const ACTIVE_ORDER_KEY = (userId: string) => `bukutamu.pending-billing-order:${userId}`;
-const ACTIVE_REDIRECT_KEY = (userId: string) => `bukutamu.pending-billing-redirect:${userId}`;
-const ACTIVE_GOOGLE_PLAY_ACCOUNT_KEY = (userId: string) => `bukutamu.pending-google-play-account:${userId}`;
 const CHECKOUT_KEY = (userId: string, productCode: string) => `bukutamu.checkout-key:${userId}:${productCode}`;
 const ORDER_ID = /^[0-9a-f-]{36}$/i;
 
@@ -75,16 +70,6 @@ function statusLabel(status: string): string {
   } as Record<string, string>)[status] || 'Status belum diketahui';
 }
 
-function safeMidtransRedirect(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  try {
-    const url = new URL(value);
-    if (!['https://app.midtrans.com', 'https://app.sandbox.midtrans.com'].includes(url.origin)
-      || !url.pathname.startsWith('/snap/v2/vtweb/')) return null;
-    return url.toString();
-  } catch { return null; }
-}
-
 async function responseError(response: Response, fallback: string): Promise<Error & { status: number }> {
   const body = await response.json().catch(() => null) as { error?: string } | null;
   const error = new Error(typeof body?.error === 'string' ? body.error : fallback) as Error & { status: number };
@@ -94,8 +79,7 @@ async function responseError(response: Response, fallback: string): Promise<Erro
 
 export function PaymentPlans() {
   const { user, isDemo, isOnline, entitlement, refreshData, syncNow } = useApp();
-  const paymentSurface = Capacitor.isNativePlatform() ? 'native' : 'web';
-  const isNativeApp = paymentSurface === 'native';
+  const activeUserId = user?.id;
   const isAndroidApp = isAndroidBillingPlatform();
   const [catalog, setCatalog] = useState<BillingCatalog | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(false);
@@ -106,10 +90,10 @@ export function PaymentPlans() {
   const [googlePlayProductsError, setGooglePlayProductsError] = useState('');
   const [restoringGooglePlay, setRestoringGooglePlay] = useState(false);
   const [order, setOrder] = useState<BillingOrder | null>(null);
-  const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
   const [orderError, setOrderError] = useState('');
   const [checking, setChecking] = useState(false);
   const [checkoutCode, setCheckoutCode] = useState<string | null>(null);
+  const googlePlaySyncRef = useRef({ running: false, lastAttemptAt: 0, retryPending: false });
 
   const loadCatalog = useCallback(async () => {
     if (isDemo || !user || user.role !== 'owner') return;
@@ -120,7 +104,7 @@ export function PaymentPlans() {
       const response = await workerApiFetch('/payments/catalog', { headers: { Accept: 'application/json' } });
       if (!response.ok) throw await responseError(response, 'Katalog paket belum dapat dimuat.');
       const value = await response.json() as BillingCatalog;
-      if (!Array.isArray(value.products) || !value.providers?.midtrans || !value.providers?.googlePlay) throw new Error('Format katalog paket tidak valid.');
+      if (!Array.isArray(value.products) || !value.providers?.googlePlay) throw new Error('Format katalog paket tidak valid.');
       setCatalog(value);
     } catch (error) {
       const endpointMissing = typeof error === 'object' && error !== null && 'status' in error && error.status === 404;
@@ -132,14 +116,13 @@ export function PaymentPlans() {
   }, [isDemo, user]);
 
   const finishOrderUpdate = useCallback(async (updatedOrder: BillingOrder, refreshEntitlement = true) => {
-    setOrder(updatedOrder);
+    setOrder((current) => current && ['created', 'pending'].includes(current.status) && current.id !== updatedOrder.id
+      ? current : updatedOrder);
+    const isCurrentOrder = Boolean(user && safeGet(ACTIVE_ORDER_KEY(user.id)) === updatedOrder.id);
     const finalStatus = ['paid', 'failed', 'expired', 'refunded', 'revoked'].includes(updatedOrder.status);
-    if (finalStatus && user) {
+    if (finalStatus && user && isCurrentOrder) {
       safeRemove(ACTIVE_ORDER_KEY(user.id));
-      safeRemove(ACTIVE_REDIRECT_KEY(user.id));
-      safeRemove(ACTIVE_GOOGLE_PLAY_ACCOUNT_KEY(user.id));
       if (updatedOrder.productCode) safeRemove(CHECKOUT_KEY(user.id, updatedOrder.productCode));
-      setRedirectUrl(null);
     }
     if (['paid', 'expired', 'refunded', 'revoked'].includes(updatedOrder.status) && refreshEntitlement) {
       await refreshData();
@@ -147,35 +130,18 @@ export function PaymentPlans() {
     }
   }, [refreshData, syncNow, user]);
 
-  const recoverGooglePlayPurchase = useCallback(async (orderId: string, accountId: string): Promise<BillingOrder | null> => {
-    if (!user || !isAndroidApp) return null;
-    const purchase = await getGooglePlayPurchaseForOrder(accountId);
-    if (!purchase?.purchaseToken) return null;
-    const response = await workerApiFetch('/payments/google-play/verify', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orderId, purchaseToken: purchase.purchaseToken }),
-    });
-    if (response.status === 404 || response.status === 409) return null;
-    if (!response.ok) throw await responseError(response, 'Pembelian Google Play belum dapat diverifikasi.');
-    const result = await response.json() as { order?: BillingOrder };
-    if (!result.order || result.order.id !== orderId || typeof result.order.status !== 'string') throw new Error('Status pesanan Google Play belum dapat diverifikasi.');
-    return result.order;
-  }, [isAndroidApp, user]);
-
   const checkOrder = useCallback(async (orderId: string, refreshEntitlement = true) => {
     if (!user || !ORDER_ID.test(orderId)) return;
     setChecking(true);
     setOrderError('');
     try {
-      const accountId = safeGet(ACTIVE_GOOGLE_PLAY_ACCOUNT_KEY(user.id));
-      if (isAndroidApp && safeGet(ACTIVE_ORDER_KEY(user.id)) === orderId && accountId && /^[0-9a-f]{32}$/.test(accountId)) {
-        const recoveredOrder = await recoverGooglePlayPurchase(orderId, accountId);
-        if (recoveredOrder) {
-          await finishOrderUpdate(recoveredOrder, refreshEntitlement);
-          return;
-        }
-      }
       const response = await workerApiFetch(`/payments/orders/${orderId}`, { headers: { Accept: 'application/json' } });
+      if (response.status === 404) {
+        if (safeGet(ACTIVE_ORDER_KEY(user.id)) === orderId) safeRemove(ACTIVE_ORDER_KEY(user.id));
+        setOrder((current) => current?.id === orderId ? null : current);
+        setOrderError('Riwayat pesanan ini tidak dapat diperiksa melalui Google Play. Kuota tetap mengikuti entitlement server.');
+        return;
+      }
       if (!response.ok) throw await responseError(response, 'Status pembayaran belum dapat diverifikasi.');
       const result = await response.json() as { order?: BillingOrder };
       if (!result.order || result.order.id !== orderId || typeof result.order.status !== 'string') throw new Error('Status pesanan belum dapat diverifikasi.');
@@ -183,9 +149,22 @@ export function PaymentPlans() {
     } catch (error) {
       setOrderError(error instanceof Error ? error.message : 'Status pembayaran belum dapat diverifikasi.');
     } finally { setChecking(false); }
-  }, [finishOrderUpdate, isAndroidApp, recoverGooglePlayPurchase, user]);
+  }, [finishOrderUpdate, user]);
 
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
+
+  useEffect(() => {
+    if (!activeUserId) return;
+    // Remove obsolete local checkout metadata without touching order history or entitlement.
+    safeRemove(`bukutamu.pending-billing-redirect:${activeUserId}`);
+    safeRemove(`bukutamu.pending-google-play-account:${activeUserId}`);
+  }, [activeUserId]);
+
+  useEffect(() => {
+    const reloadCatalog = () => { if (navigator.onLine) void loadCatalog(); };
+    window.addEventListener('online', reloadCatalog);
+    return () => window.removeEventListener('online', reloadCatalog);
+  }, [loadCatalog]);
 
   useEffect(() => {
     if (!isAndroidApp || isDemo || !catalog?.providers.googlePlay.operational) {
@@ -212,52 +191,16 @@ export function PaymentPlans() {
   useEffect(() => {
     if (isDemo || !user || user.role !== 'owner') return;
     const storedId = safeGet(ACTIVE_ORDER_KEY(user.id));
-    const storedRedirect = safeMidtransRedirect(safeGet(ACTIVE_REDIRECT_KEY(user.id)));
-    setRedirectUrl(storedRedirect);
     if (storedId && ORDER_ID.test(storedId)) {
       setOrder((current) => current?.id === storedId ? current : { id: storedId, status: 'pending' });
       void checkOrder(storedId);
     }
   }, [checkOrder, isDemo, user]);
 
-  const startCheckout = async (product: BillingProduct) => {
-    if (!user || !canStartMidtransCheckout(paymentSurface, product.webAvailable, isDemo)) return;
-    setCheckoutCode(product.productCode);
-    setOrderError('');
-    safeRemove(ACTIVE_GOOGLE_PLAY_ACCOUNT_KEY(user.id));
-    try {
-      const keyName = CHECKOUT_KEY(user.id, product.productCode);
-      let idempotencyKey = safeGet(keyName);
-      if (!idempotencyKey || !ORDER_ID.test(idempotencyKey)) {
-        idempotencyKey = crypto.randomUUID();
-        safeSet(keyName, idempotencyKey);
-      }
-      const response = await workerApiFetch('/payments/midtrans/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
-        body: JSON.stringify({ productCode: product.productCode, idempotencyKey }),
-      });
-      if (!response.ok) throw await responseError(response, 'Pesanan belum dapat dibuat.');
-      const result = await response.json() as { order?: BillingOrder; redirectUrl?: string };
-      if (!result.order || !ORDER_ID.test(result.order.id) || result.order.productCode !== product.productCode) throw new Error('Pesanan belum dapat diverifikasi.');
-      setOrder(result.order);
-      safeSet(ACTIVE_ORDER_KEY(user.id), result.order.id);
-      const redirect = safeMidtransRedirect(result.redirectUrl);
-      setRedirectUrl(redirect);
-      if (redirect) safeSet(ACTIVE_REDIRECT_KEY(user.id), redirect);
-      else safeRemove(ACTIVE_REDIRECT_KEY(user.id));
-      if (result.order.status === 'paid') {
-        await finishOrderUpdate(result.order);
-      }
-      if (!redirect && ['created', 'pending'].includes(result.order.status)) setOrderError('Sesi pembayaran belum tersedia. Coba kembali dari paket yang sama.');
-    } catch (error) {
-      setOrderError(error instanceof Error ? error.message : 'Checkout belum dapat dimulai.');
-    } finally { setCheckoutCode(null); }
-  };
-
   const startGooglePlayCheckout = async (product: BillingProduct) => {
     if (!user || !isAndroidApp || isDemo || user.role !== 'owner' || user.accountStatus === 'suspended' || !isOnline
       || !product.androidAvailable || !googlePlayProducts[product.productCode]?.storeProduct) return;
+    let awaitingVerification = false;
     setCheckoutCode(product.productCode);
     setOrderError('');
     try {
@@ -277,8 +220,6 @@ export function PaymentPlans() {
       if (!result.order || !ORDER_ID.test(result.order.id) || result.order.productCode !== product.productCode) throw new Error('Pesanan Google Play belum dapat diverifikasi.');
       setOrder(result.order);
       safeSet(ACTIVE_ORDER_KEY(user.id), result.order.id);
-      safeRemove(ACTIVE_REDIRECT_KEY(user.id));
-      setRedirectUrl(null);
       if (result.order.status !== 'created') {
         if (result.order.status === 'paid') await finishOrderUpdate(result.order);
         else setOrderError('Pesanan ini sudah diproses. Periksa status server sebelum memulai pembelian lain.');
@@ -287,78 +228,151 @@ export function PaymentPlans() {
       if (typeof result.googlePlayAccountId !== 'string' || !/^[0-9a-f]{32}$/.test(result.googlePlayAccountId)) {
         throw new Error('ID akun Google Play belum dapat diverifikasi.');
       }
-      safeSet(ACTIVE_GOOGLE_PLAY_ACCOUNT_KEY(user.id), result.googlePlayAccountId);
       const transaction = await purchaseGooglePlayPlan(product, result.googlePlayAccountId);
+      awaitingVerification = true;
       if (!transaction.purchaseToken) throw new Error('Token pembelian Google Play tidak tersedia; status tetap menunggu verifikasi server.');
       const verified = await workerApiFetch('/payments/google-play/verify', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderId: result.order.id, purchaseToken: transaction.purchaseToken }),
       });
-      if (!verified.ok) throw await responseError(verified, 'Pembelian belum diverifikasi oleh server.');
+      if (!verified.ok) {
+        const verificationError = await responseError(verified, 'Pembelian belum diverifikasi oleh server.');
+        awaitingVerification = verified.status === 404 || verified.status === 429 || verified.status >= 500;
+        throw verificationError;
+      }
       const verifiedResult = await verified.json() as { order?: BillingOrder };
       if (!verifiedResult.order || verifiedResult.order.id !== result.order.id || typeof verifiedResult.order.status !== 'string') {
         throw new Error('Status pembelian Google Play belum dapat diverifikasi.');
       }
+      awaitingVerification = false;
       await finishOrderUpdate(verifiedResult.order);
       if (verifiedResult.order.status !== 'paid') setOrderError('Pembelian diterima, tetapi lisensi belum aktif. Periksa kembali status server.');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Checkout Google Play belum dapat dimulai.';
+      if (awaitingVerification) googlePlaySyncRef.current.retryPending = true;
       setOrderError(/USER_CANCELED|cancelled|canceled/i.test(message)
         ? 'Pembelian dibatalkan di Google Play. Pesanan belum memberi kuota.'
-        : message);
+        : awaitingVerification
+          ? 'Verifikasi Google Play tertunda. Lisensi server yang sudah terverifikasi tidak diubah; coba lagi saat koneksi tersedia.'
+          : message);
     } finally { setCheckoutCode(null); }
   };
 
-  const restoreGooglePlayPurchases = async () => {
-    if (!user || !isAndroidApp || isDemo || user.role !== 'owner' || user.accountStatus === 'suspended' || !isOnline) return;
+  const restoreGooglePlayPurchases = useCallback(async (silent = false) => {
+    if (!user || !isAndroidApp || isDemo || user.role !== 'owner' || user.accountStatus === 'suspended') return;
+    if (!catalog?.providers.googlePlay.verificationAvailable) return;
+    if (!navigator.onLine) {
+      if (!silent) setOrderError('Anda sedang offline. Google Play akan diperiksa kembali saat koneksi pulih; akses yang sudah terverifikasi tidak diubah.');
+      return;
+    }
+    if (googlePlaySyncRef.current.running) return;
+    const now = Date.now();
+    if (silent && !googlePlaySyncRef.current.retryPending && now - googlePlaySyncRef.current.lastAttemptAt < 60_000) return;
+    let shouldRetry = false;
+    googlePlaySyncRef.current.retryPending = false;
+    googlePlaySyncRef.current.running = true;
+    googlePlaySyncRef.current.lastAttemptAt = now;
     setRestoringGooglePlay(true);
-    setOrderError('');
+    if (!silent) setOrderError('');
     try {
-      const productIds = new Set((catalog?.products || [])
+      const productIds = new Set((catalog.products || [])
         .map((product) => product.googlePlayProductId)
         .filter((productId): productId is string => Boolean(productId)));
       const purchases = (await getGooglePlayPurchases()).filter((purchase) => productIds.has(purchase.productIdentifier));
       if (!purchases.length) {
-        setOrderError('Google Play tidak menemukan pembelian prepaid aktif yang dapat dipulihkan.');
+        if (!silent) setOrderError('Google Play tidak menemukan pembelian prepaid yang dapat diperiksa. Akses yang sudah terverifikasi tetap tidak berubah.');
         return;
       }
 
       let bestOrder: BillingOrder | null = null;
+      let bestEntitlementGranted = false;
+      let bestExpiry = Number.NEGATIVE_INFINITY;
       let reviewRequired = false;
+      let pendingVerification = false;
       for (const purchase of purchases) {
         if (!purchase.purchaseToken) continue;
-        const response = await workerApiFetch('/payments/google-play/verify', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ purchaseToken: purchase.purchaseToken }),
-        });
-        if (response.status === 404) continue;
-        if (response.status === 409) { reviewRequired = true; continue; }
-        if (!response.ok) throw await responseError(response, 'Pembelian Google Play belum dapat dipulihkan.');
-        const result = await response.json() as { order?: BillingOrder; entitlementGranted?: boolean };
-        if (!result.order || !ORDER_ID.test(result.order.id) || typeof result.order.status !== 'string') {
-          throw new Error('Status pemulihan Google Play belum dapat diverifikasi.');
+        let response: Response;
+        try {
+          response = await workerApiFetch('/payments/google-play/verify', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ purchaseToken: purchase.purchaseToken }),
+          });
+        } catch {
+          pendingVerification = true;
+          shouldRetry = true;
+          continue;
         }
-        const nextExpires = Date.parse(result.order.licenseExpiresAt || '');
-        const bestExpires = Date.parse(bestOrder?.licenseExpiresAt || '');
-        if (!bestOrder || (result.order.status === 'paid' && bestOrder.status !== 'paid')
-          || (result.order.status === bestOrder.status && Number.isFinite(nextExpires) && (!Number.isFinite(bestExpires) || nextExpires > bestExpires))) {
+        if (response.status === 404) { pendingVerification = true; shouldRetry = true; continue; }
+        if (response.status === 409) { reviewRequired = true; continue; }
+        if (!response.ok) { pendingVerification = true; shouldRetry = true; continue; }
+        const result = await response.json() as { order?: BillingOrder; entitlementGranted?: boolean };
+        if (!result.order || !ORDER_ID.test(result.order.id) || typeof result.order.status !== 'string'
+          || typeof result.entitlementGranted !== 'boolean') {
+          pendingVerification = true;
+          shouldRetry = true;
+          continue;
+        }
+        const nextExpiry = Date.parse(result.order.licenseExpiresAt || '');
+        const score = Number.isFinite(nextExpiry) ? nextExpiry : Number.NEGATIVE_INFINITY;
+        if (!bestOrder || (result.entitlementGranted && !bestEntitlementGranted)
+          || (result.entitlementGranted === bestEntitlementGranted && score > bestExpiry)) {
           bestOrder = result.order;
+          bestEntitlementGranted = result.entitlementGranted;
+          bestExpiry = score;
         }
       }
 
-      if (!bestOrder) {
-        setOrderError(reviewRequired
-          ? 'Pembelian ditemukan tetapi tidak cocok dengan pesanan server. Status ditahan untuk pemeriksaan; kuota tidak diaktifkan.'
-          : 'Tidak ada pembelian Google Play yang cocok dengan akun BukuTamu ini. Kuota hanya dapat dipulihkan setelah verifikasi server.');
+      if (bestOrder) {
+        await finishOrderUpdate(bestOrder);
+        if (pendingVerification) setOrderError('Sebagian pembelian masih menunggu verifikasi Google Play. Lisensi server yang telah diverifikasi tetap dipertahankan. Coba lagi saat koneksi tersedia.');
+        else if (reviewRequired) setOrderError('Sebagian pembelian ditahan untuk pemeriksaan; hanya entitlement yang diverifikasi server yang berlaku.');
+        else if (!bestEntitlementGranted || bestOrder.status !== 'paid') setOrderError('Pembelian telah diperiksa, tetapi server belum mengaktifkan lisensi. Periksa kembali status pesanan.');
+        else setOrderError('');
         return;
       }
-      await finishOrderUpdate(bestOrder);
-      if (reviewRequired) setOrderError('Sebagian pembelian ditahan untuk pemeriksaan; hanya entitlement yang diverifikasi server yang berlaku.');
-      else if (bestOrder.status !== 'paid') setOrderError('Pembelian ditemukan, tetapi server belum mengaktifkan kuota. Periksa kembali status pesanan.');
+      if (reviewRequired) setOrderError('Pembelian ditemukan tetapi detailnya belum cocok dengan pesanan server. Status ditahan untuk pemeriksaan; kuota tidak diaktifkan.');
+      else if (pendingVerification) setOrderError('Verifikasi Google Play tertunda. Lisensi server yang telah diverifikasi tidak diubah; coba lagi saat koneksi tersedia.');
+      else if (!silent) setOrderError('Tidak ada pembelian Google Play yang cocok dengan akun BukuTamu ini. Kuota hanya dapat dipulihkan setelah verifikasi server.');
     } catch (error) {
-      setOrderError(error instanceof Error ? error.message : 'Pembelian Google Play belum dapat dipulihkan.');
-    } finally { setRestoringGooglePlay(false); }
-  };
+      shouldRetry = true;
+      setOrderError(error instanceof Error
+        ? `Verifikasi Google Play tertunda. Lisensi server yang telah diverifikasi tidak diubah. ${error.message}`
+        : 'Verifikasi Google Play tertunda. Lisensi server yang telah diverifikasi tidak diubah; coba kembali saat koneksi tersedia.');
+    } finally {
+      googlePlaySyncRef.current.retryPending = shouldRetry;
+      googlePlaySyncRef.current.running = false;
+      setRestoringGooglePlay(false);
+    }
+  }, [catalog, finishOrderUpdate, isAndroidApp, isDemo, user]);
+
+  useEffect(() => {
+    if (!isAndroidApp || isDemo || !user || user.role !== 'owner' || user.accountStatus === 'suspended'
+      || !catalog?.providers.googlePlay.verificationAvailable) return;
+    let disposed = false;
+    let appStateListener: { remove: () => Promise<void> } | undefined;
+    const synchronize = () => {
+      if (!disposed && navigator.onLine) void restoreGooglePlayPurchases(true);
+    };
+    const onVisibility = () => { if (document.visibilityState === 'visible') synchronize(); };
+    window.addEventListener('focus', synchronize);
+    window.addEventListener('online', synchronize);
+    document.addEventListener('visibilitychange', onVisibility);
+    void App.addListener('appStateChange', ({ isActive }) => { if (isActive) synchronize(); })
+      .then((listener) => {
+        if (disposed) void listener.remove();
+        else appStateListener = listener;
+      })
+      .catch(() => { /* Browser focus/visibility listeners remain available. */ });
+    synchronize();
+    return () => {
+      disposed = true;
+      window.removeEventListener('focus', synchronize);
+      window.removeEventListener('online', synchronize);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (appStateListener) void appStateListener.remove();
+    };
+  }, [catalog?.providers.googlePlay.verificationAvailable, isAndroidApp, isDemo, restoreGooglePlayPurchases, user]);
+
 
   const canBuy = Boolean(user && user.role === 'owner' && user.accountStatus !== 'suspended' && !isDemo);
   const canViewAccountQuota = Boolean(user && user.role === 'owner');
@@ -388,52 +402,49 @@ export function PaymentPlans() {
       {catalogLoading && <div className="payment-loading"><LoaderCircle className="spin" size={18} />Memuat katalog dari API…</div>}
       {catalogError && <div className="payment-notice payment-notice--error" role="status"><AlertTriangle size={17} /><span>{catalogError}</span>{!catalogEndpointMissing && <Button size="sm" variant="secondary" onClick={() => void loadCatalog()}>Coba lagi</Button>}</div>}
       {!catalogLoading && !catalogError && catalog && <>
-        {!isNativeApp && <div className="payment-provider-note">
+        <div className="payment-provider-note">
           <ShieldCheck size={18} />
-          <div><strong>Web/PWA: Midtrans Snap</strong><p>{catalog.providers.midtrans.operational ? 'Pembayaran diverifikasi oleh server; status browser tidak menjadi bukti pembayaran.' : 'Checkout belum aktif. Menunggu konfigurasi server dan pemeriksaan keamanan provider.'}</p></div>
-        </div>}
+          <div><strong>Pembayaran hanya melalui Google Play</strong><p>{isAndroidApp
+            ? 'Pembelian hanya dapat dimulai di aplikasi Android setelah produk, base plan, dan harga cocok dengan Play Store.'
+            : 'Untuk membeli paket, buka aplikasi Android. Web/PWA tidak menyediakan checkout pembayaran.'}</p></div>
+        </div>
         <div className="payment-plan-grid">
           {products.map((product) => {
             const storeProduct = googlePlayProducts[product.productCode]?.storeProduct;
-            const canStartWebCheckout = canStartMidtransCheckout(paymentSurface, product.webAvailable, isDemo);
             const canStartPlayCheckout = isAndroidApp && canBuy && isOnline && product.androidAvailable
               && Boolean(storeProduct) && !googlePlayProductsLoading;
-            const canStartCheckout = isNativeApp ? canStartPlayCheckout : canStartWebCheckout;
             const amountLabel = isAndroidApp && storeProduct ? storeProduct.priceString : formatIdr(product.amountIdr);
-            const checkoutLabel = !isNativeApp
-              ? product.webAvailable ? 'Buat pesanan Midtrans' : 'Checkout belum tersedia'
-              : !isAndroidApp ? 'Tersedia di Android saja'
-                : !product.androidAvailable ? 'Google Play belum diaktifkan'
-                  : googlePlayProductsLoading ? 'Memeriksa Google Play…'
-                    : storeProduct ? 'Beli via Google Play' : 'Produk belum tersedia di Play';
+            const checkoutLabel = !isAndroidApp ? 'Tersedia di aplikasi Android'
+              : !product.androidAvailable ? 'Google Play belum diaktifkan'
+                : googlePlayProductsLoading ? 'Memeriksa Google Play…'
+                  : storeProduct ? 'Beli via Google Play' : 'Produk belum tersedia di Play';
             return <article className="payment-plan payment-plan--premium" data-product-code={product.productCode} key={product.productCode}>
               <div className="payment-plan__heading"><div><Badge tone={product.productCode === 'unlimited' ? 'gold' : 'green'}>{product.name}</Badge><p>{product.durationMonths ? `${product.durationMonths} bulan` : 'Durasi paket belum tersedia'}</p></div><strong>{amountLabel}</strong></div>
               <div className="payment-plan__quota"><Check size={15} />{formatGuests(product.guestLimit)}</div>
-              <Button size="sm" variant="secondary" disabled={!canBuy || !canStartCheckout || checkoutCode !== null} loading={checkoutCode === product.productCode} onClick={() => void (isNativeApp ? startGooglePlayCheckout(product) : startCheckout(product))}>
+              <Button size="sm" variant="secondary" disabled={!canStartPlayCheckout || checkoutCode !== null} loading={checkoutCode === product.productCode} onClick={() => void startGooglePlayCheckout(product)}>
                 {checkoutLabel}
               </Button>
             </article>;
           })}
         </div>
-        {!isNativeApp && !catalog.providers.midtrans.operational && <div className="payment-notice"><Info size={17} /><span>Midtrans belum diaktifkan untuk checkout. Tidak ada pembayaran yang dapat dimulai sampai konfigurasi server, webhook, dan verifikasi status siap.</span></div>}
         <div className="payment-provider-note payment-provider-note--muted">
           <Info size={18} /><div><strong>Android: Google Play prepaid</strong><p>{catalog.providers.googlePlay.operational
             ? isAndroidApp
               ? googlePlayProductsLoading ? 'Memeriksa ketersediaan tiap product ID, base plan, dan harga melalui Play Store…'
                 : googlePlayProductsError ? `Google Play belum dapat diperiksa: ${googlePlayProductsError}`
-                  : `Konfigurasi Developer API tersedia${catalog.providers.googlePlay.rtdnConfigured ? '; variabel RTDN lengkap (pengiriman Pub/Sub belum diuji)' : '; tanpa RTDN, deteksi refund/revoke dapat terlambat sampai token diverifikasi ulang'}. Status aktif, base plan, dan harga tetap diperiksa lagi saat produk dimuat dari Play Store di perangkat.`
+                  : 'Developer API siap. Produk, base plan, dan harga diperiksa Play Store; pembelian dan pemulihan tetap diverifikasi backend.'
               : 'Integrasi server tersedia, tetapi pembelian hanya ditawarkan dari aplikasi Android setelah Play Store mengembalikan produk dan harga yang cocok.'
             : !catalog.providers.googlePlay.verificationAvailable
-              ? 'Service account Google Play Developer API atau nama paket belum lengkap; checkout, verifikasi, dan pemulihan tidak tersedia. RTDN tidak menggantikan verifikasi server. Produk/base plan Play Console tetap dikelola operator.'
+              ? 'Service account Google Play Developer API atau nama paket belum lengkap; checkout, verifikasi, dan pemulihan tidak tersedia. Produk/base plan Play Console tetap dikelola operator.'
               : !catalog.providers.googlePlay.configured
-                ? 'Checkout baru dijeda karena pengakuan GOOGLE_PLAY_CONFIG_VERIFIED belum ada. Verifikasi Developer API dan pemulihan token pembelian tetap tersedia; RTDN opsional. Gunakan Pulihkan pembelian Google Play untuk meminta status terbaru.'
+                ? 'Checkout baru dijeda karena pengakuan GOOGLE_PLAY_CONFIG_VERIFIED belum ada. Verifikasi Developer API dan pemulihan tetap tersedia. Gunakan Pulihkan pembelian Google Play untuk meminta status terbaru.'
                 : 'Provider checkout Google Play dinonaktifkan operator. Pembelian baru tertutup; verifikasi dan pemulihan transaksi yang sudah ada tetap tersedia.'}</p>
             {isAndroidApp && canBuy && catalog.providers.googlePlay.verificationAvailable && <div className="payment-order__actions">
               <Button size="sm" variant="secondary" icon={<RefreshCw size={15} />} loading={restoringGooglePlay}
                 disabled={!isOnline || checkoutCode !== null || restoringGooglePlay} onClick={() => void restoreGooglePlayPurchases()}>
                 Pulihkan / periksa pembelian Google Play
               </Button>
-              <small>Riwayat Play hanya kandidat; server mencocokkan token dan akun sebelum lisensi berlaku. Tanpa RTDN, pemeriksaan ulang ini tidak menjamin deteksi jika Play tidak lagi menyediakan token.</small>
+              <small>Riwayat Play hanya kandidat; backend mencocokkan token, akun, produk, dan base plan sebelum lisensi berlaku. Jika pemeriksaan tertunda, lisensi terverifikasi sebelumnya tidak dihapus.</small>
             </div>}
           </div>
         </div>
@@ -441,16 +452,15 @@ export function PaymentPlans() {
     </>}
 
     {order && <div className="payment-order">
-      <div><strong>{order.productName || order.productCode || 'Pesanan pembayaran'}</strong><Badge tone={order.status === 'paid' ? 'green' : order.status === 'failed' || order.status === 'expired' || order.status === 'refunded' || order.status === 'revoked' ? 'red' : 'gold'} dot>{statusLabel(order.status)}</Badge></div>
-      <p>{order.status === 'paid' ? 'Server telah memverifikasi pembayaran dan lisensi kuota tamu.' : 'Hanya status yang diverifikasi oleh server yang dapat mengaktifkan kuota.'}</p>
+      <div><strong>{order.productName || order.productCode || 'Pesanan Google Play'}</strong><Badge tone={order.status === 'paid' ? 'green' : order.status === 'failed' || order.status === 'expired' || order.status === 'refunded' || order.status === 'revoked' ? 'red' : 'gold'} dot>{statusLabel(order.status)}</Badge></div>
+      <p>{order.status === 'paid' ? 'Server telah memverifikasi pembelian Google Play dan lisensi kuota tamu.' : 'Hanya status yang diverifikasi server dapat mengaktifkan kuota.'}</p>
       <div className="payment-order__actions">
-        {!isNativeApp && redirectUrl && ['created', 'pending'].includes(order.status) && <a className="button button--primary button--sm" href={redirectUrl} target="_blank" rel="noopener noreferrer">Lanjutkan ke Midtrans <ExternalLink size={15} /></a>}
         <Button size="sm" variant="secondary" loading={checking} onClick={() => void checkOrder(order.id)}>Periksa status di server</Button>
       </div>
       {orderError && <p className="payment-order__error" role="status">{orderError}</p>}
       {order.licenseExpiresAt && order.status === 'paid' && <small>Lisensi berlaku sampai {new Date(order.licenseExpiresAt).toLocaleDateString('id-ID')}.</small>}
     </div>}
     {!order && orderError && <div className="payment-notice payment-notice--error"><AlertTriangle size={17} /><span>{orderError}</span></div>}
-    <p className="payment-security-note"><Info size={14} />Pembayaran tertunda, redirect, dan callback browser tidak memberikan lisensi. Perubahan kuota hanya berlaku setelah verifikasi backend.</p>
+    <p className="payment-security-note"><Info size={14} />Status Google Play dari perangkat tidak memberikan lisensi. Perubahan kuota hanya berlaku setelah verifikasi backend.</p>
   </section>;
 }

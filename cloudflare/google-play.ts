@@ -4,7 +4,6 @@ const PLAY_PACKAGE_NAME = 'id.bukutamu.app';
 const PLAY_SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
 const OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const ANDROID_PUBLISHER_ORIGIN = 'https://androidpublisher.googleapis.com';
-const GOOGLE_OIDC_CERTS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 const ACCOUNT_ID = /^[0-9a-f]{32}$/;
 const PLAY_TOKEN = /^[A-Za-z0-9._~+/=-]{20,4096}$/;
 const PLAY_PRODUCT_ID = /^[A-Za-z0-9._-]{1,100}$/;
@@ -36,32 +35,12 @@ function readGooglePlayServiceAccount(env: Env): GooglePlayServiceAccount | null
   return { clientEmail: value.client_email, privateKey: value.private_key, privateKeyId: value.private_key_id };
 }
 
-function validRtdnAudience(value: string | undefined): value is string {
-  if (!value || value.length > 512) return false;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash
-      && url.pathname === '/api/webhooks/google-play';
-  } catch { return false; }
-}
-
-function validRtdnServiceAccount(value: string | undefined): value is string {
-  return Boolean(value && GOOGLE_EMAIL.test(value));
-}
-
-/** Server credentials for Google Play Developer API verification. RTDN is configured separately and is optional. */
+/** Server-side Google Play Developer API credentials. */
 export function googlePlayDeveloperApiConfigured(env: Env): boolean {
   return Boolean(readGooglePlayServiceAccount(env));
 }
 
-/** Optional authenticated Pub/Sub push is available only when its OIDC identity is fully configured. */
-export function googlePlayRtdnConfigured(env: Env): boolean {
-  return googlePlayDeveloperApiConfigured(env)
-    && validRtdnAudience(env.GOOGLE_PLAY_RTDN_AUDIENCE?.trim())
-    && validRtdnServiceAccount(env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL?.trim());
-}
-
-/** Checkout requires verified Developer API credentials and operator acknowledgement, never RTDN. */
+/** New checkout requires verified Developer API credentials and explicit operator readiness. */
 export function googlePlayRuntimeConfigured(env: Env): boolean {
   return googlePlayDeveloperApiConfigured(env) && env.GOOGLE_PLAY_CONFIG_VERIFIED === 'verified';
 }
@@ -72,15 +51,6 @@ function base64UrlEncode(bytes: Uint8Array): string {
     binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
   }
   return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
-}
-
-function base64UrlDecode(value: string): Uint8Array | null {
-  if (!/^[A-Za-z0-9_-]+$/.test(value) || value.length > 16_384) return null;
-  try {
-    const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
-    const binary = atob(normalized + '='.repeat((4 - normalized.length % 4) % 4));
-    return Uint8Array.from(binary, (character) => character.charCodeAt(0));
-  } catch { return null; }
 }
 
 function base64Decode(value: string): Uint8Array | null {
@@ -264,126 +234,6 @@ export async function acknowledgeGooglePlaySubscription(env: Env, productId: str
     // A concurrent app/plugin acknowledgement is safe only after Google confirms the purchase on a later lookup.
     throw new Error('GOOGLE_PLAY_ACKNOWLEDGEMENT_FAILED');
   }
-}
-
-export interface GooglePlayRtdnNotification {
-  packageName: string;
-  testNotification: boolean;
-  subscriptionId: string | null;
-  purchaseToken: string | null;
-  notificationType: number | null;
-  messageId: string | null;
-}
-
-/** Decode the Pub/Sub envelope while discarding all unneeded event fields. */
-export function parseGooglePlayRtdn(raw: string): GooglePlayRtdnNotification | null {
-  if (!raw || new TextEncoder().encode(raw).byteLength > 16_384) return null;
-  let envelope: unknown;
-  try { envelope = JSON.parse(raw); } catch { return null; }
-  if (!isRecord(envelope) || !isRecord(envelope.message) || typeof envelope.message.data !== 'string'
-    || envelope.message.data.length > 12_000) return null;
-  const encoded = envelope.message.data.replace(/-/g, '+').replace(/_/g, '/');
-  const decoded = base64Decode(encoded);
-  if (!decoded || decoded.byteLength > 8_192) return null;
-  let payload: unknown;
-  try { payload = JSON.parse(new TextDecoder().decode(decoded)); } catch { return null; }
-  if (!isRecord(payload) || typeof payload.packageName !== 'string'
-    || !/^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(payload.packageName)) return null;
-  const messageId = typeof envelope.message.messageId === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(envelope.message.messageId)
-    ? envelope.message.messageId : null;
-  if (isRecord(payload.testNotification)) {
-    return { packageName: payload.packageName, testNotification: true, subscriptionId: null, purchaseToken: null, notificationType: null, messageId };
-  }
-  const notification = isRecord(payload.subscriptionNotification) ? payload.subscriptionNotification : null;
-  if (!notification || typeof notification.subscriptionId !== 'string' || !PLAY_PRODUCT_ID.test(notification.subscriptionId)
-    || typeof notification.purchaseToken !== 'string' || !PLAY_TOKEN.test(notification.purchaseToken)
-    || typeof notification.notificationType !== 'number' || !Number.isInteger(notification.notificationType)
-    || notification.notificationType < 1 || notification.notificationType > 13) return null;
-  return {
-    packageName: payload.packageName,
-    testNotification: false,
-    subscriptionId: notification.subscriptionId,
-    purchaseToken: notification.purchaseToken,
-    notificationType: notification.notificationType,
-    messageId,
-  };
-}
-
-interface GoogleJwk extends JsonWebKey {
-  kid?: string;
-  alg?: string;
-  use?: string;
-}
-
-let googleJwksCache: { expiresAt: number; keys: GoogleJwk[] } | null = null;
-let lastGoogleJwksForcedRefreshAt = 0;
-
-async function loadGoogleOidcKeys(forceRefresh = false): Promise<GoogleJwk[]> {
-  if (!forceRefresh && googleJwksCache && googleJwksCache.expiresAt > Date.now()) return googleJwksCache.keys;
-  const response = await fetch(GOOGLE_OIDC_CERTS_URL, {
-    headers: { Accept: 'application/json' },
-    signal: AbortSignal.timeout(6_000),
-  });
-  const raw = await readResponseText(response, 24_576);
-  if (!response.ok) throw new Error('GOOGLE_PLAY_RTDN_KEYS_UNAVAILABLE');
-  let result: unknown;
-  try { result = JSON.parse(raw); } catch { throw new Error('GOOGLE_PLAY_RTDN_KEYS_INVALID'); }
-  if (!isRecord(result) || !Array.isArray(result.keys) || result.keys.length > 32) throw new Error('GOOGLE_PLAY_RTDN_KEYS_INVALID');
-  const keys = result.keys.filter((item): item is GoogleJwk => isRecord(item)
-    && item.kty === 'RSA' && typeof item.kid === 'string' && item.kid.length <= 256
-    && (item.alg === undefined || item.alg === 'RS256') && (item.use === undefined || item.use === 'sig')
-    && typeof item.n === 'string' && typeof item.e === 'string');
-  if (!keys.length) throw new Error('GOOGLE_PLAY_RTDN_KEYS_INVALID');
-  const cacheControl = response.headers.get('Cache-Control') || '';
-  const maxAgeMatch = cacheControl.match(/(?:^|,)\s*max-age=(\d+)/i);
-  const maxAge = maxAgeMatch ? Number(maxAgeMatch[1]) : 300;
-  googleJwksCache = { keys, expiresAt: Date.now() + Math.min(Math.max(maxAge, 30), 3600) * 1000 };
-  return keys;
-}
-
-/** Verify Pub/Sub push OIDC tokens against Google's signing keys, audience, and configured service identity. */
-export async function verifyGooglePlayRtdnAuthorization(env: Env, authorizationHeader: string | null): Promise<boolean> {
-  if (!googlePlayRtdnConfigured(env)) return false;
-  const match = authorizationHeader?.match(/^Bearer ([A-Za-z0-9._-]{1,8192})$/);
-  if (!match) return false;
-  const parts = match[1].split('.');
-  if (parts.length !== 3) return false;
-  const headerBytes = base64UrlDecode(parts[0]);
-  const claimsBytes = base64UrlDecode(parts[1]);
-  const signature = base64UrlDecode(parts[2]);
-  if (!headerBytes || !claimsBytes || !signature) return false;
-  let header: unknown;
-  let claims: unknown;
-  try {
-    header = JSON.parse(new TextDecoder().decode(headerBytes));
-    claims = JSON.parse(new TextDecoder().decode(claimsBytes));
-  } catch { return false; }
-  if (!isRecord(header) || header.alg !== 'RS256' || typeof header.kid !== 'string' || !isRecord(claims)) return false;
-  const issuer = claims.iss;
-  const audience = claims.aud;
-  const email = claims.email;
-  const now = Math.floor(Date.now() / 1000);
-  const audiences = typeof audience === 'string' ? [audience] : Array.isArray(audience) ? audience : [];
-  if (!['https://accounts.google.com', 'accounts.google.com'].includes(String(issuer))
-    || !audiences.includes(env.GOOGLE_PLAY_RTDN_AUDIENCE)
-    || email !== env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL
-    || claims.email_verified !== true
-    || typeof claims.exp !== 'number' || claims.exp <= now || claims.exp > now + 3600
-    || typeof claims.iat !== 'number' || claims.iat > now + 300 || claims.iat < now - 3600
-    || (typeof claims.nbf === 'number' && claims.nbf > now + 300)) return false;
-  let keys: GoogleJwk[];
-  try { keys = await loadGoogleOidcKeys(); } catch { return false; }
-  let jwk = keys.find((key) => key.kid === header.kid && key.alg !== 'ES256');
-  if (!jwk && Date.now() - lastGoogleJwksForcedRefreshAt >= 30_000) {
-    lastGoogleJwksForcedRefreshAt = Date.now();
-    try { keys = await loadGoogleOidcKeys(true); } catch { return false; }
-    jwk = keys.find((key) => key.kid === header.kid && key.alg !== 'ES256');
-  }
-  if (!jwk) return false;
-  try {
-    const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-    return await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature, new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
-  } catch { return false; }
 }
 
 export const googlePlayValidation = {

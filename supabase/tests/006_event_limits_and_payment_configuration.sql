@@ -1,4 +1,5 @@
 -- Disposable pgTAP coverage for unbounded package events and payment fail-closed rules.
+-- Requires migrations through 202612030018; never run against production.
 begin;
 select plan(23);
 
@@ -26,12 +27,12 @@ select is(public.get_my_entitlement() ->> 'plan', 'pro', 'Active Pro remains a d
 select is(jsonb_typeof(public.get_my_entitlement() -> 'eventLimit'), 'null', 'Pro has no package-level event cap');
 select tests.authenticate_as('quota_admin');
 select lives_ok(format('select public.set_account_entitlement(%L, %L)', tests.get_supabase_uid('quota_free'), 'premium'), 'Admin can activate paid entitlement');
-select lives_ok('select public.set_payment_provider_setting(''xendit'', false, ''{"note":"Disiapkan"}''::jsonb)', 'Admin can save non-secret provider metadata while disabled');
-select throws_ok('select public.set_payment_provider_setting(''xendit'', true, ''{}''::jsonb)', 'P0001', 'PROVIDER_CHECKOUT_NOT_IMPLEMENTED', 'Unimplemented Xendit checkout cannot be enabled');
-select throws_ok('select public.set_payment_provider_setting(''midtrans'', true, ''{}''::jsonb)', 'P0001', 'MIDTRANS_REQUIRES_WORKER_READINESS', 'Midtrans cannot bypass the Worker readiness gate');
+select lives_ok('select public.set_payment_provider_setting(''google_play'', false, ''{}''::jsonb)', 'Super Admin can save the sole Google Play setting while keeping checkout disabled');
+select throws_ok('select public.set_payment_provider_setting(''xendit'', false, ''{}''::jsonb)', 'P0001', 'INVALID_PROVIDER', 'Retired provider configuration is rejected');
+select throws_ok('select public.set_payment_provider_setting(''midtrans'', false, ''{}''::jsonb)', 'P0001', 'INVALID_PROVIDER', 'Retired provider configuration is rejected');
+select throws_ok('select public.set_payment_provider_setting(''trakteer'', false, ''{}''::jsonb)', 'P0001', 'INVALID_PROVIDER', 'Retired provider configuration is rejected');
 select throws_ok('select public.set_payment_provider_setting(''google_play'', true, ''{}''::jsonb)', 'P0001', 'GOOGLE_PLAY_REQUIRES_WORKER_READINESS', 'Play Billing cannot bypass the Worker readiness gate');
-select throws_ok('select public.set_payment_provider_setting(''trakteer'', false, ''{"server_key":"do-not-store"}''::jsonb)', 'P0001', 'INVALID_OR_SECRET_CONFIG_KEY', 'Secret-shaped provider configuration is rejected');
-select lives_ok('select public.set_payment_provider_setting(''trakteer'', true, ''{"profileUrl":"https://trakteer.id/example"}''::jsonb)', 'Trakteer requested state can be saved; Worker still requires its secret');
+select throws_ok('select public.set_payment_provider_setting(''google_play'', false, ''{"server_key":"do-not-store"}''::jsonb)', 'P0001', 'INVALID_OR_SECRET_CONFIG_KEY', 'Secret-shaped provider configuration is rejected');
 
 select tests.authenticate_as('quota_free');
 select is(jsonb_typeof(public.get_my_entitlement() -> 'eventLimit'), 'null', 'Paid account receives unlimited event quota');

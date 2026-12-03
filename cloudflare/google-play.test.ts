@@ -1,14 +1,11 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from './env';
 import {
-  getGooglePlaySubscription, googlePlayDeveloperApiConfigured, googlePlayRtdnConfigured,
-  googlePlayRuntimeConfigured, parseGooglePlayRtdn, parseGooglePlaySubscription,
-  verifyGooglePlayRtdnAuthorization,
+  acknowledgeGooglePlaySubscription, getGooglePlaySubscription, googlePlayDeveloperApiConfigured,
+  googlePlayRuntimeConfigured, parseGooglePlaySubscription,
 } from './google-play';
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers });
-const rtdnAudience = 'https://api.example.com/api/webhooks/google-play';
-const pushEmail = 'bukutamu-rtdn@example.iam.gserviceaccount.com';
 let keyPair: CryptoKeyPair;
 let privateKeyPem = '';
 
@@ -30,7 +27,6 @@ function decodeBase64Url(value: string): Uint8Array {
 }
 
 function environment(): Env {
-  const kv = { get: vi.fn(async () => null), put: vi.fn(async () => undefined) } as unknown as KVNamespace;
   return {
     SUPABASE_URL: 'https://project.supabase.co',
     SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
@@ -41,11 +37,9 @@ function environment(): Env {
       private_key_id: 'unit-test-key-id',
       private_key: privateKeyPem,
     }),
-    GOOGLE_PLAY_RTDN_AUDIENCE: rtdnAudience,
-    GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL: pushEmail,
     GOOGLE_PLAY_CONFIG_VERIFIED: 'verified',
-    RATE_LIMIT: kv,
-    APP_CONFIG: kv,
+    RATE_LIMIT: {} as KVNamespace,
+    APP_CONFIG: {} as KVNamespace,
     BukuTamu: {} as R2Bucket,
   };
 }
@@ -60,15 +54,9 @@ beforeAll(async () => {
 
 beforeEach(() => vi.stubGlobal('fetch', vi.fn()));
 
-describe('Google Play server verification', () => {
-  it('keeps the operator readiness gate while allowing Developer API checkout without optional RTDN', () => {
+describe('Google Play Developer API verification', () => {
+  it('requires only the package-matched service account and explicit checkout readiness', () => {
     const env = environment();
-    expect(googlePlayDeveloperApiConfigured(env)).toBe(true);
-    expect(googlePlayRtdnConfigured(env)).toBe(true);
-    expect(googlePlayRuntimeConfigured(env)).toBe(true);
-    delete env.GOOGLE_PLAY_RTDN_AUDIENCE;
-    delete env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL;
-    expect(googlePlayRtdnConfigured(env)).toBe(false);
     expect(googlePlayDeveloperApiConfigured(env)).toBe(true);
     expect(googlePlayRuntimeConfigured(env)).toBe(true);
     delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
@@ -76,10 +64,11 @@ describe('Google Play server verification', () => {
     expect(googlePlayRuntimeConfigured(env)).toBe(false);
     env.GOOGLE_PLAY_CONFIG_VERIFIED = 'verified';
     env.GOOGLE_PLAY_PACKAGE_NAME = 'id.other.app';
+    expect(googlePlayDeveloperApiConfigured(env)).toBe(false);
     expect(googlePlayRuntimeConfigured(env)).toBe(false);
   });
 
-  it('extracts only the verified subscription, prepaid-plan, account, and expiry facts', () => {
+  it('extracts only the verified prepaid plan, account, expiry, and acknowledgement facts', () => {
     const subscription = parseGooglePlaySubscription({
       subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE',
       acknowledgementState: 'ACKNOWLEDGEMENT_STATE_PENDING',
@@ -105,29 +94,18 @@ describe('Google Play server verification', () => {
       }],
     });
     expect(JSON.stringify(subscription)).not.toContain('discarded-profile');
-    const promo = parseGooglePlaySubscription({
+    expect(parseGooglePlaySubscription({
       subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE', lineItems: [{
         productId: 'starter', expiryTime: '2027-02-01T10:00:00Z',
         offerDetails: { basePlanId: 'prepaid-2m', offerId: 'intro-30-days' }, prepaidPlan: {},
       }],
-    });
-    expect(promo?.lineItems[0].offerId).toBe('intro-30-days');
-    const basePlan = parseGooglePlaySubscription({
-      subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE', lineItems: [{
-        productId: 'starter', expiryTime: '2027-02-01T10:00:00Z',
-        offerDetails: { basePlanId: 'prepaid-2m', offerId: '' }, prepaidPlan: {},
-      }],
-    });
-    expect(basePlan?.lineItems[0].offerId).toBeNull();
+    })?.lineItems[0].offerId).toBe('intro-30-days');
     expect(parseGooglePlaySubscription({ subscriptionState: 'ACTIVE', lineItems: [] })).toBeNull();
     expect(parseGooglePlaySubscription({ subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE', lineItems: 'bad' })).toBeNull();
   });
 
-  it('verifies purchases through Developer API without checkout acknowledgement or RTDN configuration', async () => {
+  it('authenticates with the service account and reads the exact package purchase token through subscriptionsv2.get', async () => {
     const env = environment();
-    delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
-    delete env.GOOGLE_PLAY_RTDN_AUDIENCE;
-    delete env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL;
     const token = 'purchase-token-for-google-play-unit-test-001';
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     vi.mocked(fetch).mockImplementation(async (input, init) => {
@@ -138,6 +116,7 @@ describe('Google Play server verification', () => {
         expect(form.get('grant_type')).toBe('urn:ietf:params:oauth:grant-type:jwt-bearer');
         const assertion = form.get('assertion')!;
         const [header, claims, signature] = assertion.split('.');
+        expect(JSON.parse(new TextDecoder().decode(decodeBase64Url(header)))).toMatchObject({ alg: 'RS256', kid: 'unit-test-key-id' });
         const parsedClaims = JSON.parse(new TextDecoder().decode(decodeBase64Url(claims))) as Record<string, unknown>;
         expect(parsedClaims).toMatchObject({
           iss: 'bukutamu-publisher@example.iam.gserviceaccount.com',
@@ -148,10 +127,9 @@ describe('Google Play server verification', () => {
           'spki', await crypto.subtle.exportKey('spki', keyPair.publicKey),
           { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify'],
         );
-        const verified = await crypto.subtle.verify(
+        expect(await crypto.subtle.verify(
           'RSASSA-PKCS1-v1_5', publicKey, decodeBase64Url(signature), new TextEncoder().encode(`${header}.${claims}`),
-        );
-        expect(verified).toBe(true);
+        )).toBe(true);
         return json({ access_token: 'google-access-token-for-tests', token_type: 'Bearer', expires_in: 3600 });
       }
       if (url.includes('/purchases/subscriptionsv2/tokens/')) {
@@ -175,70 +153,33 @@ describe('Google Play server verification', () => {
     ]);
   });
 
-  it('decodes only a bounded Pub/Sub RTDN envelope and ignores unrelated event fields', () => {
-    const event = {
-      version: '1.0', packageName: 'id.bukutamu.app', eventTimeMillis: '1796205600000',
-      subscriptionNotification: { version: '1.0', notificationType: 4, purchaseToken: 'purchase-token-for-rtdn-test-001', subscriptionId: 'starter' },
-      developerPayload: 'discarded',
-    };
-    const data = base64(new TextEncoder().encode(JSON.stringify(event)));
-    const parsed = parseGooglePlayRtdn(JSON.stringify({ message: { messageId: 'msg_test_1', data }, subscription: 'projects/example/subscriptions/test' }));
-    expect(parsed).toEqual({
-      packageName: 'id.bukutamu.app', testNotification: false, subscriptionId: 'starter',
-      purchaseToken: 'purchase-token-for-rtdn-test-001', notificationType: 4, messageId: 'msg_test_1',
-    });
-    const testNotification = { packageName: 'id.bukutamu.app', testNotification: { version: '1.0' } };
-    expect(parseGooglePlayRtdn(JSON.stringify({ message: { data: base64(new TextEncoder().encode(JSON.stringify(testNotification))) } })))
-      .toMatchObject({ testNotification: true, purchaseToken: null });
-    expect(parseGooglePlayRtdn('not json')).toBeNull();
-    expect(parseGooglePlayRtdn(JSON.stringify({ message: { data: 'a'.repeat(12_001) } }))).toBeNull();
+  it('returns not found for missing tokens and fails closed when Google is unavailable', async () => {
+    const env = environment();
+    vi.mocked(fetch).mockImplementation(async (input) => String(input) === 'https://oauth2.googleapis.com/token'
+      ? json({ access_token: 'google-access-token-for-tests', token_type: 'Bearer', expires_in: 3600 })
+      : new Response(null, { status: 404 }));
+    await expect(getGooglePlaySubscription(env, 'purchase-token-for-google-play-unit-test-002')).resolves.toBeNull();
+    vi.mocked(fetch).mockImplementation(async (input) => String(input) === 'https://oauth2.googleapis.com/token'
+      ? json({ access_token: 'google-access-token-for-tests', token_type: 'Bearer', expires_in: 3600 })
+      : json({ error: 'unavailable' }, 503));
+    await expect(getGooglePlaySubscription(env, 'purchase-token-for-google-play-unit-test-003'))
+      .rejects.toThrow('GOOGLE_PLAY_PURCHASE_LOOKUP_FAILED');
   });
 
-  it('continues authenticating existing Pub/Sub RTDN after the new-checkout readiness acknowledgement is withdrawn', async () => {
+  it('acknowledges only through the server-side subscription endpoint', async () => {
     const env = environment();
-    delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
-    const kid = `rtdn-test-${Date.now()}`;
-    const now = Math.floor(Date.now() / 1000);
-    const header = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid }));
-    const claims = base64Url(JSON.stringify({
-      iss: 'https://accounts.google.com', aud: rtdnAudience, email: pushEmail, email_verified: true,
-      iat: now, exp: now + 300,
-    }));
-    const unsigned = `${header}.${claims}`;
-    const signature = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keyPair.privateKey, new TextEncoder().encode(unsigned)));
-    const jwt = `${unsigned}.${base64Url(signature)}`;
-    const jwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey);
-    vi.mocked(fetch).mockResolvedValue(json({ keys: [{ ...jwk, kid, alg: 'RS256', use: 'sig' }] }, 200, { 'Cache-Control': 'public, max-age=300' }));
-
-    await expect(verifyGooglePlayRtdnAuthorization(env, `Bearer ${jwt}`)).resolves.toBe(true);
-    const tampered = `${header}.${claims}.${base64Url(new Uint8Array(256))}`;
-    await expect(verifyGooglePlayRtdnAuthorization(env, `Bearer ${tampered}`)).resolves.toBe(false);
-    const requestsBeforeWrongAudience = vi.mocked(fetch).mock.calls.length;
-    const wrongClaims = base64Url(JSON.stringify({
-      iss: 'https://accounts.google.com', aud: 'https://attacker.example/', email: pushEmail,
-      email_verified: true, iat: now, exp: now + 300,
-    }));
-    const wrongUnsigned = `${header}.${wrongClaims}`;
-    const wrongSignature = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keyPair.privateKey, new TextEncoder().encode(wrongUnsigned)));
-    await expect(verifyGooglePlayRtdnAuthorization(env, `Bearer ${wrongUnsigned}.${base64Url(wrongSignature)}`)).resolves.toBe(false);
-    expect(vi.mocked(fetch).mock.calls.length).toBe(requestsBeforeWrongAudience);
-
-    const rotated = await crypto.subtle.generateKey(
-      { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
-      true, ['sign', 'verify'],
-    );
-    const rotatedKid = `rtdn-rotated-${Date.now()}`;
-    const rotatedHeader = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: rotatedKid }));
-    const rotatedUnsigned = `${rotatedHeader}.${claims}`;
-    const rotatedSignature = new Uint8Array(await crypto.subtle.sign(
-      'RSASSA-PKCS1-v1_5', rotated.privateKey, new TextEncoder().encode(rotatedUnsigned),
-    ));
-    const rotatedJwk = await crypto.subtle.exportKey('jwk', rotated.publicKey);
-    vi.mocked(fetch).mockResolvedValue(json({ keys: [{ ...rotatedJwk, kid: rotatedKid, alg: 'RS256', use: 'sig' }] }, 200, {
-      'Cache-Control': 'public, max-age=300',
-    }));
-    await expect(verifyGooglePlayRtdnAuthorization(env,
-      `Bearer ${rotatedUnsigned}.${base64Url(rotatedSignature)}`)).resolves.toBe(true);
-    expect(vi.mocked(fetch).mock.calls).toHaveLength(2);
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      requests.push({ url, init });
+      return url === 'https://oauth2.googleapis.com/token'
+        ? json({ access_token: 'google-access-token-for-tests', token_type: 'Bearer', expires_in: 3600 })
+        : new Response(null, { status: 204 });
+    });
+    await acknowledgeGooglePlaySubscription(env, 'starter', 'purchase-token-for-google-play-unit-test-004');
+    expect(requests[1].url).toContain('/purchases/subscriptions/starter/tokens/');
+    expect(requests[1].url).toContain(':acknowledge');
+    expect(requests[1].init?.method).toBe('POST');
+    expect(new Headers(requests[1].init?.headers).get('Authorization')).toBe('Bearer google-access-token-for-tests');
   });
 });

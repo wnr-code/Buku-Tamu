@@ -160,18 +160,25 @@ jobs:
             done
             exit 1
           fi
-      - name: Diagnose Google Play pgTAP in isolation
+      - name: Diagnose payment pgTAP in isolation
         if: ${{ failure() && steps.pgtap.outcome == 'failure' }}
         shell: bash
         run: |
-          if output=$(supabase --debug db test supabase/tests/009_google_play_prepaid_billing.sql 2>&1); then
-            printf '%s\n' "$output"
-            echo '::notice::The isolated Google Play database test passes; inspect the full-suite test runner output.'
-          else
-            printf '%s\n' "$output"
-            printf '%s\n' "$output" | tr '\r' '\n' | sed -E 's/\x1B\[[0-9;]*[[:alpha:]]//g' | tail -n 45 | while IFS= read -r line; do
-              printf '::error title=Isolated Google Play pgTAP failure::%s\n' "$line"
-            done
-          fi
+          for test_file in \
+            supabase/tests/006_event_limits_and_payment_configuration.sql \
+            supabase/tests/008_google_play_guest_quota_entitlement.sql \
+            supabase/tests/009_google_play_prepaid_billing.sql \
+            supabase/tests/010_google_play_only_payments.sql; do
+            if output=$(supabase --debug db test "$test_file" 2>&1); then
+              printf '%s\n' "$output"
+              echo "::notice::Isolated payment pgTAP passed: $test_file"
+            else
+              printf '%s\n' "$output"
+              printf '%s\n' "$output" | tr '\r' '\n' | sed -E 's/\x1B\[[0-9;]*[[:alpha:]]//g' | tail -n 45 | while IFS= read -r line; do
+                printf '::error title=Isolated payment pgTAP failure::%s\n' "$line"
+              done
+              exit 1
+            fi
+          done
       - run: supabase stop --no-backup
         if: always()

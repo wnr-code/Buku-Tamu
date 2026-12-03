@@ -1,8 +1,7 @@
 .payment-settings { margin-top: 20px; padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .payment-settings__heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .payment-settings__heading h3 { font-size: 18px; }
-.payment-settings__heading p, .payment-receipts > p { margin-top: 5px; color: var(--muted); font-size: 13px; line-height: 1.6; }
-.payment-provider-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+.payment-settings__heading p { margin-top: 5px; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .payment-provider { display: flex; flex-direction: column; align-items: flex-start; gap: 13px; min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: #fafbf9; }
 .payment-provider > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; width: 100%; }
 .payment-provider h4 { font-size: 16px; }
@@ -11,17 +10,8 @@
 .payment-provider__server svg, .payment-provider__secrets svg { margin-top: 2px; color: var(--green-700); }
 .payment-provider__secrets { color: var(--muted); overflow-wrap: anywhere; }
 .payment-provider__secrets code { color: var(--ink); }
-.payment-provider__fields { display: grid; gap: 12px; width: 100%; }
 .payment-provider__links { display: flex; flex-wrap: wrap; gap: 8px 15px; }
 .payment-provider__links a { display: inline-flex; align-items: center; gap: 4px; color: var(--green-700); font-size: 13px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
-.payment-receipts { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line); }
-.payment-receipts h4 { font-size: 16px; }
-.payment-receipts table { width: 100%; margin-top: 14px; border-collapse: collapse; font-size: 13px; }
-.payment-receipts th, .payment-receipts td { padding: 11px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-.payment-receipts td code { overflow-wrap: anywhere; }
-.table-scroll { overflow-x: auto; }
-.muted { color: var(--muted); }
-@media (max-width: 900px) { .payment-provider-grid { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .payment-settings { padding: 16px; } .payment-settings__heading { flex-direction: column; } .payment-provider { padding: 15px; } .payment-provider > header { flex-direction: column; } }
 .payment-section { overflow: hidden; }
 .payment-entitlement-status { display: flex; flex: 0 0 auto; flex-direction: column; align-items: flex-end; gap: 5px; min-width: 0; }
@@ -81,4 +71,38 @@
   .payment-security-note { padding-left: 15px; padding-right: 15px; }
   .payment-plan { grid-template-columns: 1fr; }
   .payment-plan > .button { grid-column: auto; grid-row: auto; width: 100%; }
+}
+
+/* Keep the entitlement and Google Play checkout panels usable on narrow phones. */
+.payment-section > header { min-width: 0; gap: 12px; }
+.payment-section > header > div:first-child { min-width: 0; }
+.payment-section > header > div:first-child p,
+.payment-current-quota small,
+.payment-provider-note p,
+.payment-order > p,
+.payment-order > small { overflow-wrap: anywhere; }
+.payment-plan { min-width: 0; }
+.payment-plan__heading { min-width: 0; flex-wrap: wrap; }
+.payment-plan__heading > div { min-width: 0; }
+.payment-plan__heading > strong { max-width: 100%; font-variant-numeric: tabular-nums; }
+.payment-provider__server,
+.payment-provider__secrets { min-width: 0; overflow-wrap: anywhere; }
+.payment-provider__links a { min-height: 44px; padding-block: 7px; }
+
+@media (max-width: 560px) {
+  .payment-section > header { flex-direction: column; }
+  .payment-current-quota { align-items: flex-start; }
+  .payment-current-quota > span { min-width: 0; align-items: flex-start; overflow-wrap: anywhere; }
+  .payment-current-quota > span svg { flex: 0 0 auto; margin-top: 1px; }
+  .payment-plan { gap: 11px; padding: 13px; }
+  .payment-plan__heading > strong { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .payment-plan > .button { min-height: 44px; }
+  .payment-notice { flex-wrap: wrap; }
+  .payment-notice > span { min-width: 0; flex: 1 1 180px; overflow-wrap: anywhere; }
+  .payment-provider-note > div { min-width: 0; overflow-wrap: anywhere; }
+  .payment-order__actions > .button,
+  .payment-order__actions > a { flex: 1 1 100%; justify-content: center; min-height: 44px; }
+  .payment-security-note { overflow-wrap: anywhere; }
+  .payment-settings__heading > .button { min-height: 44px; }
+  .payment-provider > .button { width: 100%; min-height: 44px; justify-content: center; }
 }

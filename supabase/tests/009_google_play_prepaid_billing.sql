@@ -1,7 +1,7 @@
 -- Local-only coverage for Google Play prepaid order snapshots and server-only entitlement RPCs.
--- Requires migrations through 202612020016; never run against production.
+-- Requires migrations through 202612030018; never run against production.
 begin;
-select plan(46);
+select plan(49);
 
 select tests.create_supabase_user('google_play_owner', 'google-play-owner@example.com');
 select tests.create_supabase_user('google_play_admin', 'google-play-admin@example.com');
@@ -57,6 +57,18 @@ select throws_ok($$insert into public.billing_orders(id, owner_id, provider, pro
     'starter', 'Starter', 19000, 'IDR', 200, 2, '94000000-0000-4000-8000-000000000003',
     'TEST-GOOGLE-INVALID-SNAPSHOT', null, null, null)$$,
   '23514', null, 'The database rejects Google Play orders without a complete product/account snapshot');
+
+select throws_ok($$select public.apply_google_play_status(
+  (current_setting('test.google_play_order')::jsonb ->> 'id')::uuid,
+  current_setting('test.google_play_order')::jsonb ->> 'googlePlayAccountId', repeat('f', 64),
+  'starter', 'prepaid-2m', 'active', 'SUBSCRIPTION_STATE_ACTIVE', now() + interval '2 months',
+  now() - interval '1 minute', 'GPA.1234-5678-9012-34567', 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
+  repeat('f', 64), 'play_rtdn')$$,
+  'P0001', 'INVALID_GOOGLE_PLAY_STATUS', 'Google Play state writes require an in-app Developer API verification');
+select throws_ok($$insert into public.billing_provider_events(provider, event_key, order_id, provider_status, source)
+  values ('google_play', repeat('8', 64),
+    (current_setting('test.google_play_order')::jsonb ->> 'id')::uuid, 'SUBSCRIPTION_STATE_ACTIVE', 'play_rtdn')$$,
+  '23514', null, 'The billing event ledger rejects retired Google Play notification sources');
 
 select set_config('test.google_play_paid', public.apply_google_play_status(
   (current_setting('test.google_play_order')::jsonb ->> 'id')::uuid,
@@ -135,14 +147,14 @@ select is((public.flag_google_play_order_review(
 select set_config('test.google_play_revoked', public.apply_google_play_status(
   (current_setting('test.google_play_order')::jsonb ->> 'id')::uuid,
   current_setting('test.google_play_order')::jsonb ->> 'googlePlayAccountId', repeat('a', 64),
-  'starter', 'prepaid-2m', 'revoked', 'SUBSCRIPTION_REVOKED_BY_RTDN', now() + interval '2 months',
+  'starter', 'prepaid-2m', 'revoked', 'SUBSCRIPTION_STATE_EXPIRED', now() + interval '2 months',
   now() - interval '1 minute', 'GPA.1234-5678-9012-34567', 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
-  repeat('c', 64), 'play_rtdn')::text, true);
+  repeat('c', 64), 'play_verification')::text, true);
 select is(current_setting('test.google_play_revoked')::jsonb ->> 'status', 'revoked',
-  'Authenticated RTDN revocation updates the order');
+  'A Developer API early-expiry result updates the order to revoked');
 select is((select status from public.guest_quota_licenses
   where order_id = (current_setting('test.google_play_order')::jsonb ->> 'id')::uuid), 'revoked',
-  'RTDN revocation removes the active license');
+  'The server-verified revoke removes the active license');
 -- Simulate a stale entitlement row to verify terminal order reconciliation remains fail-closed.
 update public.guest_quota_licenses set status = 'active', expires_at = now() + interval '1 month'
 where order_id = (current_setting('test.google_play_order')::jsonb ->> 'id')::uuid;
@@ -181,7 +193,7 @@ select set_config('test.google_play_early_revoked', public.apply_google_play_sta
   now() - interval '1 minute', 'GPA.1234-5678-9012-34570', 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
   repeat('2', 64), 'play_verification')::text, true);
 select is(current_setting('test.google_play_early_revoked')::jsonb ->> 'status', 'revoked',
-  'Developer API EXPIRED state before the stored expiry revokes the order without RTDN');
+  'Developer API EXPIRED state before the stored expiry revokes the order');
 select is((select status from public.guest_quota_licenses
   where order_id = (current_setting('test.google_play_early_revoke_order')::jsonb ->> 'id')::uuid), 'revoked',
   'Developer API early revoke deactivates the previously active license');
@@ -217,10 +229,14 @@ select set_config('test.google_play_expired', public.apply_google_play_status(
   now() - interval '1 minute', 'GPA.1234-5678-9012-34571', 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
   repeat('8', 64), 'play_verification')::text, true);
 select is(current_setting('test.google_play_expired')::jsonb ->> 'status', 'expired',
-  'A Developer API expired state updates the order even without RTDN');
+  'A Developer API expired state updates the order');
 select is((select status from public.guest_quota_licenses
   where order_id = (current_setting('test.google_play_expiring_order')::jsonb ->> 'id')::uuid), 'expired',
   'Expiry reconciliation marks the license expired instead of leaving it active');
+select is((public.flag_google_play_order_review(
+  (current_setting('test.google_play_expiring_order')::jsonb ->> 'id')::uuid,
+  'PURCHASE_STATE_UNSUPPORTED', repeat('6', 64), 'play_verification') ->> 'status'), 'expired',
+  'A review flag cannot reopen an already expired order');
 -- Migration 015 could leave an active license on an order that had already been marked expired.
 update public.guest_quota_licenses set status = 'active', expires_at = now() + interval '1 month'
 where order_id = (current_setting('test.google_play_expiring_order')::jsonb ->> 'id')::uuid;

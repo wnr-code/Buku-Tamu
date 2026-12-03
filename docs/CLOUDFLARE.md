@@ -7,8 +7,8 @@ The primary deployment configuration is **`wrangler.jsonc` at the repository roo
 Entry point: `cloudflare/worker.ts`; binding/runtime: `cloudflare/env.ts`.
 
 - `GET /api/health`: ketersediaan binding, **bukan** deep health check.
-- `GET /api/payments/catalog`: katalog server dan readiness provider Midtrans/Google Play.
-- `POST /api/payments/midtrans/checkout` dan `GET /api/payments/orders/:id`: checkout serta rekonsiliasi order yang selalu diverifikasi server.
+- `GET /api/payments/catalog`: katalog server dan readiness Google Play saja; Web/PWA tidak memiliki checkout.
+- `POST /api/payments/google-play/checkout`, `POST /api/payments/google-play/verify`, dan `GET /api/payments/orders/:id`: order Android idempoten, Developer API verification/pemulihan token, serta pembacaan order milik pengguna. Tidak ada RTDN/Pub/Sub atau webhook pembayaran.
 - `GET /api/public/events/:slug`: metadata acara publik yang disanitasi.
 - `POST /api/public/guests`: input mandiri, validasi, rate-limit, idempotency.
 - `POST /api/sync/guests`: input petugas dengan Bearer JWT pengguna; PostgREST/RLS tetap menegakkan hak akses.
