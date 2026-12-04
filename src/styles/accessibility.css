@@ -25,8 +25,7 @@ button, input, select, textarea { font-size: 16px; }
   .event-create-control .form-error { text-align: left; }
 }
 
-html[data-app-platform='android'] .topbar,
-html[data-app-platform='android'] .platform-topbar {
+html[data-app-platform='android'] .topbar {
   height: calc(70px + env(safe-area-inset-top));
   padding-top: env(safe-area-inset-top);
   padding-left: max(18px, env(safe-area-inset-left));

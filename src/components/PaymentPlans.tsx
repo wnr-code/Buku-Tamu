@@ -724,11 +724,11 @@ export function PaymentPlans() {
             ? isAndroidApp
               ? googlePlayProductsLoading ? 'Memeriksa ketersediaan tiap product ID, base plan, dan harga melalui Play Store…'
                 : googlePlayProductsError ? `Google Play belum dapat diperiksa: ${googlePlayProductsError}`
-                  : 'Checkout Google Play diaktifkan Super Admin. Produk, base plan, dan harga diperiksa Play Store; pembelian dan pemulihan tetap diverifikasi backend.'
+                  : 'Checkout Google Play aktif. Produk, base plan, dan harga diperiksa Play Store; pembelian dan pemulihan tetap diverifikasi server.'
               : 'Integrasi server tersedia, tetapi pembelian hanya ditawarkan dari aplikasi Android setelah Play Store mengembalikan produk dan harga yang cocok.'
             : !catalog.providers.googlePlay.verificationAvailable
               ? 'Service account Google Play Developer API atau nama paket belum lengkap; checkout, verifikasi, dan pemulihan tidak tersedia. Produk/base plan Play Console tetap dikelola operator.'
-              : 'Checkout baru dijeda karena provider Google Play belum diaktifkan Super Admin. Persetujuan aktivasi dicatat di audit; verifikasi dan pemulihan transaksi yang sudah ada tetap tersedia.'}</p>
+              : 'Checkout baru dijeda karena provider Google Play belum diaktifkan. Verifikasi dan pemulihan transaksi yang sudah ada tetap tersedia.'}</p>
             {isAndroidApp && canBuy && catalog.providers.googlePlay.verificationAvailable && <div className="payment-order__actions">
               <Button size="sm" variant="secondary" icon={<RefreshCw size={15} />} loading={restoringGooglePlay}
                 disabled={!isOnline || checkoutCode !== null || restoringGooglePlay || checking} onClick={() => void restoreGooglePlayPurchases()}>

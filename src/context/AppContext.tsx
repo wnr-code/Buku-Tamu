@@ -491,7 +491,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const eventCreationBlockedReason = useMemo(() => {
     if (!user) return 'Masuk ke akun untuk membuat buku tamu.';
     if (!canCreateEvents(user, isDemo) || (!isDemo && features.event_creation === false)) return 'Pembuatan acara tidak tersedia untuk akun atau konfigurasi saat ini.';
-    if (eventLimit !== null && ownedEventCount >= eventLimit) return `Batas khusus ${eventLimit} acara pada akun ini telah tercapai. Hubungi Super Admin untuk meninjau pengaturan; acara lama tetap aman.`;
+    if (eventLimit !== null && ownedEventCount >= eventLimit) return `Batas acara khusus untuk akun ini (${eventLimit}) telah tercapai. Hubungi dukungan BukuTamu untuk meninjau batas; acara lama tetap aman.`;
     return null;
   }, [eventLimit, features.event_creation, isDemo, ownedEventCount, user]);
   const canCreateEvent = eventCreationBlockedReason === null;
@@ -519,7 +519,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         p_public_slug: event.publicSlug, p_self_service_enabled: event.selfServiceEnabled, p_theme_id: event.requestedThemeId,
       });
       if (error?.message.includes('ACCOUNT_EVENT_LIMIT_REACHED')) {
-        throw new Error('Batas khusus jumlah acara pada akun ini telah tercapai. Hubungi Super Admin untuk meninjau pengaturan; acara lama tetap aman.');
+        throw new Error('Batas acara khusus untuk akun ini telah tercapai. Hubungi dukungan BukuTamu untuk meninjau batas; acara lama tetap aman.');
       }
       if (error?.message.includes('FREE_EVENT_LIMIT_REACHED')) {
         throw new Error('Server yang terhubung masih menolak acara berdasarkan batas Free lama. Jumlah acara bukan batas paket yang disepakati; backend perlu diselaraskan. Acara yang sudah ada tetap aman.');
@@ -632,7 +632,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const currentUser = userRef.current;
     if (!currentUser) return;
     assertEventPermission(eventId, 'manageStaff');
-    if (!isDemo && features.team_management === false) throw new Error('Pengelolaan tim sedang dinonaktifkan oleh Super Admin.');
+    if (!isDemo && features.team_management === false) throw new Error('Pengelolaan tim sedang dinonaktifkan untuk akun ini.');
     if (!isDemo && supabase) {
       if (!navigator.onLine) throw new Error('Undangan petugas memerlukan koneksi.');
       const { data, error } = await supabase.rpc('invite_event_staff', {
@@ -654,7 +654,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const membership = await db.staff.get(id);
     if (!membership) throw new Error('Petugas tidak ditemukan pada akun ini.');
     assertEventPermission(membership.eventId, 'manageStaff');
-    if (!isDemo && features.team_management === false) throw new Error('Pengelolaan tim sedang dinonaktifkan oleh Super Admin.');
+    if (!isDemo && features.team_management === false) throw new Error('Pengelolaan tim sedang dinonaktifkan untuk akun ini.');
     if (!isDemo && supabase) {
       const { error } = await supabase.from('event_staff').update({ status: 'revoked' }).eq('id', id);
       if (error) throw new Error(error.message);

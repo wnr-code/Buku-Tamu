@@ -98,7 +98,7 @@ export function LocalBackupSettings() {
   return <>
     <section className="panel settings-section local-backup-settings">
       <header><div><h3>Backup & pemulihan data</h3><p>Buat file terenkripsi dan simpan sendiri, atau pulihkan file yang sudah Anda pilih.</p></div><Badge tone="blue"><LockKeyhole size={13} />Manual</Badge></header>
-      <div className="admin-not-tested"><ShieldCheck size={18} /><div><strong>File tidak pernah diunggah otomatis</strong><p>Di Android, pilih lokasi melalui pemilih dokumen sistem—termasuk Google Drive jika tersedia. Simpan frasa sandi secara terpisah; file tidak dapat dipulihkan tanpa frasa tersebut.</p></div></div>
+      <div className="notice-warning"><ShieldCheck size={18} /><div><strong>File tidak pernah diunggah otomatis</strong><p>Di Android, pilih lokasi melalui pemilih dokumen sistem—termasuk Google Drive jika tersedia. Simpan frasa sandi secara terpisah; file tidak dapat dipulihkan tanpa frasa tersebut.</p></div></div>
       <div className="form-grid form-grid--2 local-backup-fields">
         <Field label="Frasa sandi backup" hint={`Minimal ${LOCAL_BACKUP_MIN_PASSPHRASE_LENGTH} karakter. Gunakan frasa unik yang mudah Anda simpan dengan aman.`} required>
           <Input type="password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} minLength={LOCAL_BACKUP_MIN_PASSPHRASE_LENGTH} maxLength={128} autoComplete="new-password" autoCapitalize="none" spellCheck={false} />
@@ -107,7 +107,7 @@ export function LocalBackupSettings() {
           <Input type="password" value={confirmPassphrase} onChange={(event) => setConfirmPassphrase(event.target.value)} maxLength={128} autoComplete="new-password" autoCapitalize="none" spellCheck={false} />
         </Field>
       </div>
-      <div className="admin-not-tested"><AlertTriangle size={17} /><div><strong>Pemulihan hanya menambahkan data yang belum ada</strong><p>Baris lokal yang sudah ada tidak ditimpa. Antrean tamu yang masih tertunda mengikuti aturan sinkronisasi biasa setelah pemulihan; server tetap memeriksa akses acara.</p></div></div>
+      <div className="notice-warning"><AlertTriangle size={17} /><div><strong>Pemulihan hanya menambahkan data yang belum ada</strong><p>Baris lokal yang sudah ada tidak ditimpa. Antrean tamu yang masih tertunda mengikuti aturan sinkronisasi biasa setelah pemulihan; server tetap memeriksa akses acara.</p></div></div>
       <footer className="local-backup-actions">
         <Button icon={<ArrowDownToLine size={16} />} loading={operation === 'backup'} disabled={!user || syncing || operation !== null || passphrase.length < LOCAL_BACKUP_MIN_PASSPHRASE_LENGTH || passphrase !== confirmPassphrase} onClick={() => void createBackup()}>Buat & simpan backup</Button>
         <Button variant="secondary" icon={<ArrowUpToLine size={16} />} loading={operation === 'open'} disabled={!user || syncing || operation !== null} onClick={() => void chooseBackup()}>Pilih file untuk pulihkan</Button>
@@ -115,7 +115,7 @@ export function LocalBackupSettings() {
     </section>
 
     <Modal open={restoreOpen} onClose={() => { if (operation !== 'restore') clearRestore(); }} title="Pulihkan backup lokal?" description="Periksa akun dan frasa sandi sebelum data ditambahkan." size="sm">
-      <div className="admin-not-tested"><AlertTriangle size={18} /><div><strong>Data yang ada tidak diganti atau dihapus</strong><p>File dibuka di perangkat ini. Pemulihan bersifat tambahan; antrean belum terkirim dapat disinkronkan sesuai aturan aplikasi ketika online.</p></div></div>
+      <div className="notice-warning"><AlertTriangle size={18} /><div><strong>Data yang ada tidak diganti atau dihapus</strong><p>File dibuka di perangkat ini. Pemulihan bersifat tambahan; antrean belum terkirim dapat disinkronkan sesuai aturan aplikasi ketika online.</p></div></div>
       <Field label="Frasa sandi backup" required>
         <Input type="password" value={restorePassphrase} onChange={(event) => setRestorePassphrase(event.target.value)} minLength={LOCAL_BACKUP_MIN_PASSPHRASE_LENGTH} maxLength={128} autoComplete="current-password" autoCapitalize="none" spellCheck={false} autoFocus />
       </Field>
