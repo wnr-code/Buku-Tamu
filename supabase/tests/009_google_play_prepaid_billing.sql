@@ -25,7 +25,7 @@ select throws_ok($$select public.set_google_play_provider_setting_by_worker(test
 select set_config('role', 'service_role', true);
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 select lives_ok($$select public.set_google_play_provider_setting_by_worker(tests.get_supabase_uid('google_play_admin'), true, '{}'::jsonb)$$,
-  'Worker may enable Google Play for an active Super Admin after runtime readiness checks');
+  'Worker may enable Google Play for an active Super Admin through the audited activation flow');
 select is((select enabled from public.payment_provider_settings where provider = 'google_play'), true,
   'Worker readiness gate stores the requested Google Play state');
 

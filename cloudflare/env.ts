@@ -7,9 +7,8 @@ export interface Env {
   GITHUB_ISSUE_OWNER?: string;
   GITHUB_ISSUE_REPO?: string;
   GOOGLE_PLAY_PACKAGE_NAME?: string;
+  /** Cloudflare Worker Secret used only for Google Play Developer API verification. */
   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON?: string;
-  /** Operator acknowledgement after Developer API access, internal-test purchase, and active catalog entries are verified. */
-  GOOGLE_PLAY_CONFIG_VERIFIED?: string;
   RATE_LIMIT: KVNamespace;
   APP_CONFIG: KVNamespace;
   BukuTamu: R2Bucket;

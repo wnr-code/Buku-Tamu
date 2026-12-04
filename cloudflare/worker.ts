@@ -3,7 +3,7 @@ import { createMediaKey, eventMediaPrefix, MAX_MEDIA_BYTES, mediaExtension, pars
 import { emptyLegacySupabaseEventMedia, emptyR2Prefix, purgeDueAccounts } from './purge';
 import {
   acknowledgeGooglePlaySubscription, getGooglePlaySubscription, googlePlayDeveloperApiConfigured,
-  googlePlayRuntimeConfigured, googlePlayValidation,
+  googlePlayValidation,
 } from './google-play';
 import { readBoundedRequestText, sha256 } from './payments';
 
@@ -731,13 +731,11 @@ async function getPaymentProviders(request: Request, env: Env): Promise<Response
     '/payment_provider_settings?provider=eq.google_play&select=provider,enabled,public_config,updated_at&limit=1');
   if (!settingsResult.ok) throw new HttpError(502, 'Konfigurasi Google Play belum dapat dimuat.');
   const settings = await settingsResult.json() as PaymentProviderRow[];
-  const configured = googlePlayRuntimeConfigured(env);
+  const configured = googlePlayDeveloperApiConfigured(env);
   return respond(request, env, 200, {
     providers: settings.map((setting) => ({
       ...setting,
       serverConfigured: configured,
-      verificationAvailable: googlePlayDeveloperApiConfigured(env),
-      readinessAcknowledged: env.GOOGLE_PLAY_CONFIG_VERIFIED === 'verified',
       checkoutImplemented: true,
       operational: setting.enabled && configured,
     })),
@@ -759,10 +757,8 @@ async function setPaymentProvider(request: Request, env: Env): Promise<Response>
     || Object.values(body.publicConfig).some((value) => typeof value !== 'string' || value.length > 1000)) {
     throw new HttpError(400, 'Konfigurasi publik tidak valid. Secret hanya boleh disimpan di Cloudflare.');
   }
-  if (body.enabled && !googlePlayRuntimeConfigured(env)) throw new HttpError(409,
-    googlePlayDeveloperApiConfigured(env)
-      ? 'GOOGLE_PLAY_CONFIG_VERIFIED=verified belum diatur. Checkout baru tetap nonaktif.'
-      : 'Service account Google Play Developer API atau nama paket belum lengkap. Provider tetap nonaktif.');
+  if (body.enabled && !googlePlayDeveloperApiConfigured(env)) throw new HttpError(409,
+    'Akses verifikasi Google Play di server belum siap. Provider tetap nonaktif.');
   const result = await supabaseRest(env, '/rpc/set_google_play_provider_setting_by_worker', {
     method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ p_updated_by: admin.id, p_enabled: body.enabled, p_public_config: body.publicConfig }),
@@ -835,7 +831,7 @@ async function getPaymentCatalog(request: Request, env: Env): Promise<Response> 
   const products = await productsResult.json() as BillingProductRow[];
   const settings = await settingsResult.json() as Array<{ provider: 'google_play'; enabled: boolean }>;
   const enabled = settings[0]?.enabled === true;
-  const configured = googlePlayRuntimeConfigured(env);
+  const configured = googlePlayDeveloperApiConfigured(env);
   const operational = enabled && configured;
   return respond(request, env, 200, {
     products: products.map((product) => ({
@@ -892,7 +888,7 @@ async function postGooglePlayCheckout(request: Request, env: Env): Promise<Respo
     || request.headers.get('Idempotency-Key') !== idempotencyKey) {
     throw new HttpError(400, 'Paket atau idempotency key tidak valid.');
   }
-  if (!googlePlayRuntimeConfigured(env)) throw new HttpError(503, 'Google Play Developer API atau pengakuan readiness checkout belum siap.');
+  if (!googlePlayDeveloperApiConfigured(env)) throw new HttpError(503, 'Akses verifikasi Google Play di server belum siap.');
   if (!await googlePlayEnabled(env)) throw new HttpError(409, 'Checkout Google Play sedang dinonaktifkan.');
 
   const created = await supabaseAsUser(env, user.token, '/rest/v1/rpc/create_billing_order', {

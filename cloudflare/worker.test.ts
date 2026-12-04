@@ -40,7 +40,6 @@ function configuredGooglePlayEnvironment(): Env {
       type: 'service_account', client_email: 'bukutamu-publisher@example.iam.gserviceaccount.com',
       private_key_id: 'unit-test-key-id', private_key: googlePlayPrivateKeyPem,
     }),
-    GOOGLE_PLAY_CONFIG_VERIFIED: 'verified',
   };
 }
 
@@ -94,9 +93,8 @@ describe('authenticated Worker contracts', () => {
     } } });
   });
 
-  it('keeps Developer API verification available while withholding new checkout after the readiness marker is removed', async () => {
+  it('does not require a separate environment marker when the server credential and activation are ready', async () => {
     const env = configuredGooglePlayEnvironment();
-    delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = String(input);
       if (url.endsWith('/rest/v1/rpc/list_billing_products')) return json([]);
@@ -106,13 +104,13 @@ describe('authenticated Worker contracts', () => {
     const response = await worker.fetch(new Request('https://api.example.com/api/payments/catalog'), env, {} as ExecutionContext);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
-      providers: { googlePlay: { enabled: true, configured: false, verificationAvailable: true, operational: false } },
+      providers: { googlePlay: { enabled: true, configured: true, verificationAvailable: true, operational: true } },
     });
   });
 
-  it('blocks new Google Play orders after readiness is withdrawn before database order creation', async () => {
+  it('blocks new Google Play orders if server credentials are withdrawn before database order creation', async () => {
     const env = configuredGooglePlayEnvironment();
-    delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
+    delete env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON;
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = String(input);
       if (url.endsWith('/auth/v1/user')) return json({ id: userId });
@@ -519,7 +517,6 @@ describe('authenticated Worker contracts', () => {
 
   it.each(['reinstall', 'cross-device sign-in'])('recovers a token-only Play purchase after %s with no local order state', async () => {
     const env = configuredGooglePlayEnvironment();
-    delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
     const googlePlayAccountId = 'abcdef0123456789abcdef0123456789';
     const orderId = '42500000-0000-4000-8000-000000000004';
     const purchaseToken = 'purchase-token-for-token-only-recovery-001';
@@ -673,9 +670,10 @@ describe('authenticated Worker contracts', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('keeps the Google Play enablement gate with Developer API readiness', async () => {
+  it('requires server credentials for the audited Super Admin activation flow', async () => {
     const env = configuredGooglePlayEnvironment();
-    delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
+    const credential = env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON;
+    delete env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON;
     const calls: string[] = [];
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = String(input); calls.push(url);
@@ -693,15 +691,14 @@ describe('authenticated Worker contracts', () => {
     });
     const denied = await worker.fetch(makeRequest(), env, {} as ExecutionContext);
     expect(denied.status).toBe(409);
-    expect((await denied.json() as { error: string }).error).toContain('GOOGLE_PLAY_CONFIG_VERIFIED=verified');
+    expect((await denied.json() as { error: string }).error).toContain('Akses verifikasi Google Play di server belum siap');
     expect(calls.some((url) => url.endsWith('/rest/v1/rpc/set_google_play_provider_setting_by_worker'))).toBe(false);
 
-    env.GOOGLE_PLAY_CONFIG_VERIFIED = 'verified';
+    env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = credential;
     const enabled = await worker.fetch(makeRequest(), env, {} as ExecutionContext);
     expect(enabled.status).toBe(200);
     expect(await enabled.json()).toMatchObject({ providers: [{
-      provider: 'google_play', enabled: true, serverConfigured: true, verificationAvailable: true,
-      readinessAcknowledged: true, operational: true,
+      provider: 'google_play', enabled: true, serverConfigured: true, operational: true,
     }] });
     expect(calls.filter((url) => url.endsWith('/rest/v1/rpc/set_google_play_provider_setting_by_worker'))).toHaveLength(1);
   });

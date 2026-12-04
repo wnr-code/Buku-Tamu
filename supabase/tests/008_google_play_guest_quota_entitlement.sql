@@ -95,7 +95,7 @@ select throws_ok($$select public.set_payment_provider_setting('midtrans', true, 
 select throws_ok($$select public.set_google_play_provider_setting_by_worker(tests.get_supabase_uid('payment_quota_admin'), true, '{}'::jsonb)$$, '42501', 'permission denied for function set_google_play_provider_setting_by_worker', 'Browser JWT cannot call the service-role-only Google Play setting RPC');
 select set_config('role', 'service_role', true);
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
-select lives_ok($$select public.set_google_play_provider_setting_by_worker(tests.get_supabase_uid('payment_quota_admin'), true, '{}'::jsonb)$$, 'Worker service-role RPC can enable Google Play for an active Super Admin after runtime readiness checks');
+select lives_ok($$select public.set_google_play_provider_setting_by_worker(tests.get_supabase_uid('payment_quota_admin'), true, '{}'::jsonb)$$, 'Worker service-role RPC can enable Google Play for an active Super Admin after server readiness validation');
 select set_config('role', 'authenticated', true);
 select tests.authenticate_as('payment_quota_admin');
 select lives_ok($$select public.set_payment_provider_setting('google_play', false, '{}'::jsonb)$$, 'Authenticated Super Admin can disable Google Play');

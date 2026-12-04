@@ -9,8 +9,6 @@ interface GooglePlayProvider {
   public_config: Record<string, unknown>;
   updated_at: string;
   serverConfigured: boolean;
-  verificationAvailable: boolean;
-  readinessAcknowledged: boolean;
   checkoutImplemented: boolean;
   operational: boolean;
 }
@@ -18,9 +16,15 @@ interface GooglePlayProvider {
 interface PaymentResponse { providers: GooglePlayProvider[] }
 
 const googlePlayDocs = [
-  { label: 'Google Play Billing', url: 'https://developer.android.com/google/play/billing' },
-  { label: 'Subscriptions v2 API', url: 'https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.subscriptionsv2/get' },
+  { label: 'Panduan Google Play Billing', url: 'https://developer.android.com/google/play/billing' },
+  { label: 'Referensi verifikasi pembelian', url: 'https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.subscriptionsv2/get' },
 ];
+
+function readinessMessage(provider: GooglePlayProvider): string {
+  if (!provider.checkoutImplemented) return 'Fitur checkout belum tersedia pada Worker.';
+  if (!provider.serverConfigured) return 'Secret GOOGLE_PLAY_SERVICE_ACCOUNT_JSON tidak terbaca atau GOOGLE_PLAY_PACKAGE_NAME tidak cocok dengan package aplikasi.';
+  return '';
+}
 
 export default function PaymentSettings({ isDemo, onSaved }: { isDemo: boolean; onSaved: (message: string) => void }) {
   const [provider, setProvider] = useState<GooglePlayProvider | null>(null);
@@ -45,7 +49,7 @@ export default function PaymentSettings({ isDemo, onSaved }: { isDemo: boolean; 
   useEffect(() => { void load(); }, [isDemo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async (enabled: boolean) => {
-    if (!provider) return;
+    if (!provider || busy) return;
     setBusy(true);
     setError('');
     try {
@@ -53,46 +57,68 @@ export default function PaymentSettings({ isDemo, onSaved }: { isDemo: boolean; 
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ provider: 'google_play', enabled, publicConfig: provider.public_config || {} }),
       });
-      if (!response.ok) throw await workerApiError(response, 'Konfigurasi Google Play tidak disimpan.');
+      if (!response.ok) throw await workerApiError(response, 'Google Play tidak dapat diperbarui.');
       const data = await response.json() as PaymentResponse;
-      setProvider(data.providers?.find((item) => item.provider === 'google_play') || null);
-      onSaved(`Google Play ${enabled ? 'diaktifkan' : 'dinonaktifkan'} setelah validasi Worker dan database.`);
+      const updatedProvider = data.providers?.find((item) => item.provider === 'google_play');
+      if (!updatedProvider) throw new Error('Worker tidak mengembalikan status Google Play terbaru.');
+      setProvider(updatedProvider);
+      onSaved(`Google Play ${enabled ? 'diaktifkan' : 'dinonaktifkan'} melalui Worker.`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Konfigurasi Google Play tidak disimpan.');
-      await load();
+      // Keep the actionable error visible; reloading here used to clear it immediately.
+      setError(reason instanceof Error ? reason.message : 'Google Play tidak dapat diperbarui.');
     } finally { setBusy(false); }
   };
 
+  const canEnable = Boolean(provider?.serverConfigured && provider.checkoutImplemented);
+  const statusLabel = provider?.operational ? 'Aktif' : provider?.enabled ? 'Perlu pemeriksaan' : 'Nonaktif';
+  const statusTone = provider?.operational ? 'green' : provider?.enabled ? 'gold' : 'neutral';
+  const blockMessage = provider && (!provider.enabled || !provider.serverConfigured) ? readinessMessage(provider) : '';
+
   return <section className="payment-settings" aria-label="Google Play Billing">
     <div className="payment-settings__heading">
-      <div><h3>Pembayaran Google Play</h3><p>Google Play adalah satu-satunya provider. Credential tetap di server dan tidak dikirim ke browser atau APK.</p></div>
-      <Button variant="ghost" size="sm" icon={<RefreshCw size={16} />} onClick={() => void load()} disabled={loading || isDemo}>Muat ulang</Button>
+      <div>
+        <span className="payment-settings__eyebrow">PEMBAYARAN APLIKASI</span>
+        <h3>Google Play Billing</h3>
+        <p>Setelah akses Developer API, pembelian internal-test, dan kecocokan katalog Play Console diverifikasi, aktifkan checkout di sini untuk mencatat persetujuan Super Admin di audit.</p>
+      </div>
+      <Button type="button" variant="ghost" size="sm" icon={<RefreshCw size={16} />} onClick={() => void load()} disabled={loading || isDemo}>
+        Muat ulang status
+      </Button>
     </div>
-    {isDemo && <div className="admin-not-tested"><AlertTriangle size={20} /><div><strong>Pratinjau tidak menyimpan konfigurasi</strong><p>Masuk dengan Super Admin production untuk membaca status Worker yang sebenarnya.</p></div></div>}
+    {isDemo && <div className="payment-settings__notice payment-settings__notice--warning"><AlertTriangle size={18} /><div><strong>Mode pratinjau</strong><p>Pratinjau tidak membaca atau mengubah konfigurasi production. Gunakan sesi Super Admin production.</p></div></div>}
     {error && <p className="form-error" role="alert">{error}</p>}
-    {loading ? <p>Memeriksa konfigurasi server…</p> : !isDemo && !provider
-      ? <div className="admin-not-tested"><AlertTriangle size={20} /><div><strong>Konfigurasi Google Play tidak ditemukan</strong><p>Pastikan migration pembayaran Google Play telah diterapkan. Tidak ada provider lain yang dapat dikonfigurasi.</p></div></div>
+    {loading ? <p className="payment-settings__loading" role="status"><RefreshCw size={16} className="spin" />Memeriksa status server…</p> : !isDemo && !provider
+      ? <div className="payment-settings__notice payment-settings__notice--warning"><AlertTriangle size={18} /><div><strong>Status pembayaran belum tersedia</strong><p>Worker belum mengembalikan konfigurasi Google Play. Muat ulang; jika tetap gagal, periksa deployment Worker.</p></div></div>
       : !isDemo && provider && <article className="payment-provider">
-        <header>
-          <div><h4>Google Play Billing · prepaid</h4><p>Pembelian dan pemulihan diverifikasi server melalui Google Play Developer API.</p></div>
-          <Badge tone={provider.operational ? 'green' : 'neutral'}>{provider.operational ? 'Checkout aktif' : provider.enabled ? 'Tidak operasional' : 'Nonaktif'}</Badge>
+        <header className="payment-provider__header">
+          <div><h4>Provider tunggal · prepaid</h4><p>Pembelian dan pemulihan diverifikasi langsung oleh server ke Google Play Developer API.</p></div>
+          <Badge tone={statusTone}>{statusLabel}</Badge>
         </header>
-        <div className="payment-provider__server">
-          {provider.verificationAvailable ? <CheckCircle2 size={17} /> : <KeyRound size={17} />}
-          <span>Developer API + service account: <strong>{provider.verificationAvailable ? 'terkonfigurasi (akses nyata belum diuji di sini)' : 'belum lengkap'}</strong></span>
+
+        <div className="payment-provider__readiness" aria-label="Status kesiapan Google Play">
+          <div className="payment-provider__readiness-item">
+            {provider.serverConfigured ? <CheckCircle2 size={19} /> : <KeyRound size={19} />}
+            <div><span>Credential &amp; package</span><strong>{provider.serverConfigured ? 'Binding terdeteksi; package cocok' : 'Belum siap'}</strong></div>
+          </div>
+          <div className="payment-provider__readiness-item">
+            {provider.enabled ? <CheckCircle2 size={19} /> : <ShieldCheck size={19} />}
+            <div><span>Persetujuan Super Admin</span><strong>{provider.enabled ? 'Diaktifkan & tercatat di audit' : 'Dicatat saat diaktifkan'}</strong></div>
+          </div>
         </div>
-        <div className="payment-provider__server">
-          {provider.readinessAcknowledged ? <CheckCircle2 size={17} /> : <KeyRound size={17} />}
-          <span>Pengakuan readiness operator: <strong>{provider.readinessAcknowledged ? 'ada' : 'belum ada — checkout baru tertutup'}</strong></span>
+
+        <div className="payment-settings__notice">
+          <ShieldCheck size={18} />
+          <div><strong>Verifikasi langsung melalui Developer API</strong><p>RTDN/Pub/Sub tidak digunakan atau diperlukan. Pemeriksaan format credential di atas tidak membuktikan akses API atau transaksi internal-test: lakukan keduanya sebelum mengaktifkan. Tombol ini mencatat persetujuan Super Admin di audit; produk, base plan, dan harga Play Console tidak diubah.</p></div>
         </div>
-        <p className="payment-provider__secrets"><ShieldCheck size={15} />Cloudflare Worker Secret: <code>GOOGLE_PLAY_SERVICE_ACCOUNT_JSON</code>. Variable wajib: <code>GOOGLE_PLAY_PACKAGE_NAME=id.bukutamu.app</code> dan <code>GOOGLE_PLAY_CONFIG_VERIFIED</code>.</p>
-        <p className="payment-provider__secrets"><ShieldCheck size={15} />Isi <code>GOOGLE_PLAY_CONFIG_VERIFIED=verified</code> hanya setelah migration dan tes database lulus, akses Developer API serta pembelian internal-test diverifikasi, dan seluruh product/base plan/harga Play Console cocok dengan katalog. Pengaturan ini tidak mengubah produk atau base plan Play Console.</p>
-        <div className="payment-provider__links">{googlePlayDocs.map((doc) => <a key={doc.url} href={doc.url} target="_blank" rel="noreferrer">{doc.label}<ExternalLink size={13} /></a>)}</div>
-        <Button size="sm" variant={provider.enabled ? 'secondary' : 'primary'} icon={<Save size={15} />} loading={busy}
-          disabled={busy || (!provider.enabled && (!provider.serverConfigured || !provider.checkoutImplemented))}
+
+        <div className="payment-provider__links">{googlePlayDocs.map((doc) => <a key={doc.url} href={doc.url} target="_blank" rel="noreferrer">{doc.label}<ExternalLink size={14} /></a>)}</div>
+
+        <Button type="button" size="md" variant={provider.enabled ? 'secondary' : 'primary'} icon={<Save size={16} />} loading={busy}
+          disabled={busy || (!provider.enabled && !canEnable)}
           onClick={() => void save(!provider.enabled)}>
-          {provider.enabled ? 'Simpan & nonaktifkan' : 'Simpan & aktifkan Google Play'}
+          {provider.enabled ? 'Nonaktifkan Google Play' : 'Aktifkan Google Play'}
         </Button>
+        {blockMessage && <p className="payment-provider__blocked" role="status"><AlertTriangle size={15} />{blockMessage}</p>}
       </article>}
   </section>;
 }

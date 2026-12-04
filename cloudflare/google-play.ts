@@ -40,11 +40,6 @@ export function googlePlayDeveloperApiConfigured(env: Env): boolean {
   return Boolean(readGooglePlayServiceAccount(env));
 }
 
-/** New checkout requires verified Developer API credentials and explicit operator readiness. */
-export function googlePlayRuntimeConfigured(env: Env): boolean {
-  return googlePlayDeveloperApiConfigured(env) && env.GOOGLE_PLAY_CONFIG_VERIFIED === 'verified';
-}
-
 function base64UrlEncode(bytes: Uint8Array): string {
   let binary = '';
   for (let offset = 0; offset < bytes.length; offset += 0x8000) {
