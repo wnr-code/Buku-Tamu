@@ -6,6 +6,7 @@ interface WorkerConfig {
   main: string;
   build: { command: string };
   keep_vars: boolean;
+  vars: Record<string, string>;
   assets: {
     directory: string;
     not_found_handling: string;
@@ -35,6 +36,10 @@ describe('combined Web and API Worker deployment', () => {
 
   it('builds Web assets before Wrangler deploy and preview commands', () => {
     expect(config.build.command).toBe('npm run build');
+  });
+
+  it('binds the public Google Play package name at Worker runtime', () => {
+    expect(config.vars.GOOGLE_PLAY_PACKAGE_NAME).toBe('id.bukutamu.app');
   });
 
   it('retains the required KV, R2, and scheduled purge bindings', () => {

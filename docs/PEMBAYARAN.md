@@ -51,11 +51,11 @@ Harga pada UI Android diambil dari Play Store dan dibandingkan dengan katalog se
 
 ## Readiness dan credential server
 
-Konfigurasi runtime hanya di Cloudflare Worker:
+Konfigurasi dibaca oleh **runtime Worker**, bukan environment build:
 
-- **Secret** `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` — service account dengan akses yang diperlukan ke Google Play Developer API. Di Cloudflare, pilih tipe **Secret**, bukan Variable; jangan tempel atau simpan JSON credential sebagai variable biasa.
-- **Variable** `GOOGLE_PLAY_PACKAGE_NAME=id.bukutamu.app` — harus cocok persis dengan package name aplikasi.
-- Hapus marker lama `GOOGLE_PLAY_CONFIG_VERIFIED`; kode saat ini tidak menggunakannya. Setelah perubahan binding disimpan, muat ulang status dari `/platform`. Jika private key pernah tersimpan sebagai Variable atau terpapar, cabut key tersebut dan buat key baru tanpa membagikan nilainya. Aktivasi dari halaman `/platform` melalui Worker adalah persetujuan eksplisit Super Admin dan ditulis ke `audit_logs` dalam transaksi yang sama dengan perubahan provider (`platform.google_play_readiness_acknowledged`). Browser tidak dapat memanggil RPC aktivasi langsung.
+- `GOOGLE_PLAY_PACKAGE_NAME=id.bukutamu.app` adalah binding runtime non-secret yang dideklarasikan di `wrangler.jsonc`. Dengan begitu nama paket selalu ikut deployment Worker dan tidak bergantung pada Build Environment variable.
+- **Secret** `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` tetap berada di pengaturan **Worker Runtime > Variables and Secrets** dengan tipe **Secret**. Jangan menyimpannya sebagai Build variable, variable biasa, `VITE_*`, atau memasukkannya ke Git.
+- Hapus marker lama `GOOGLE_PLAY_CONFIG_VERIFIED`; kode saat ini tidak menggunakannya. Setelah Worker dideploy, muat ulang status dari `/platform`. Jika private key pernah tersimpan sebagai Variable atau terpapar, cabut key tersebut dan buat key baru tanpa membagikan nilainya. Aktivasi dari halaman `/platform` melalui Worker adalah persetujuan eksplisit Super Admin dan ditulis ke `audit_logs` dalam transaksi yang sama dengan perubahan provider (`platform.google_play_readiness_acknowledged`). Browser tidak dapat memanggil RPC aktivasi langsung.
 
 Pengecekan konfigurasi Worker memvalidasi bentuk credential dan kecocokan package; itu **bukan** bukti akses Developer API berhasil atau pembelian internal-test. Verifikasi akses API, lakukan pembelian internal-test, dan cocokkan product/base plan/harga Play Console sebelum Super Admin mengaktifkan provider. Aktivasi hanya tersedia jika credential/package check lolos. Tanpa credential Developer API, verifikasi/pemulihan tidak tersedia; saat provider nonaktif, checkout baru tertutup sementara verifikasi dan pemulihan transaksi lama tetap dapat berjalan. RTDN/Pub/Sub tidak digunakan atau diperlukan. Service-account key tidak boleh masuk APK, `VITE_*`, Git, database publik, log, atau chat. Alur ini tidak membutuhkan Cloud Billing. Provider production terakhir dibaca sebagai nonaktif; migration audit sudah diterapkan dan Cloudflare production build setelah merge berhasil. Aktivasi belum dilakukan.
 
