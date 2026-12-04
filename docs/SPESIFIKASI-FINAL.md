@@ -1,12 +1,12 @@
 # Matriks spesifikasi BukuTamu Digital
 
-Diperbarui untuk pekerjaan branch `arena/0fe48ef3-buku-tamu`, versi aplikasi `1.1.0`. Matriks ini membedakan kode yang berfungsi, hasil test lokal, dan pekerjaan yang belum ada. **Belum ada deklarasi siap rilis/Play Store.**
+Diperbarui untuk pekerjaan branch `arena/0fe48ef3-buku-tamu`, versi aplikasi Android `1.1.1`. Matriks ini membedakan kode yang berfungsi, hasil test lokal, dan pekerjaan yang belum ada. **Belum ada deklarasi siap rilis/Play Store.**
 
 ## Status implementasi
 
 | Kapabilitas | Status saat ini | Batas / langkah berikutnya |
 | --- | --- | --- |
-| Web/PWA + satu APK Android | ADA | Satu codebase React/Capacitor. APK `versionCode 3`, `1.1.0`; compile perangkat tetap melalui CI. |
+| Web/PWA + satu APK Android | ADA | Satu codebase React/Capacitor. APK uji berikutnya `versionCode 4`, `1.1.1`; compile perangkat tetap melalui CI. |
 | Offline guest outbox + idempotency | ADA | IndexedDB/Dexie, salinan SQLite native, UUID replay, scoped account cleanup. Reconnect production dan process death perangkat masih NOT TESTED. |
 | Pagination tamu >5.000 baris | ADA PADA PR #21 / PRODUCTION DATASET BESAR NOT TESTED | Keyset `id` ascending, 1.000 baris/halaman; error/pagination tidak stabil menggagalkan refresh sebelum rekonsiliasi. Tujuh unit test termasuk 5.001 baris PASS. Incremental/delta sync belum ada. |
 | Registrasi service worker fail-safe | ADA PADA PR #21 / PRODUCTION NOT TESTED | Tidak membaca `registration.waiting`; listener menangani update cepat, instalasi pertama tidak reload, update reload sekali, dan rejection dilaporkan. Enam unit test + browser CI PASS; dua laporan production lama `0.1.0` belum terbukti hilang. |
