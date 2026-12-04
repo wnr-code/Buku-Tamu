@@ -771,6 +771,6 @@ export function PaymentPlans() {
       {order.licenseExpiresAt && order.status === 'paid' && <small>Lisensi berlaku sampai {new Date(order.licenseExpiresAt).toLocaleDateString('id-ID')}.</small>}
     </div>}
     {!order && orderError && <div className="payment-notice payment-notice--error"><AlertTriangle size={17} /><span>{orderError}</span></div>}
-    <p className="payment-security-note"><Info size={14} />Status Google Play dari perangkat tidak memberikan lisensi. Perubahan kuota hanya berlaku setelah verifikasi backend.</p>
+    <p className="payment-security-note"><Info size={14} />Google Play di perangkat ini belum memberi lisensi. Kuota berubah setelah server memverifikasi pembelian.</p>
   </section>;
 }

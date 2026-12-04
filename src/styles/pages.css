@@ -226,7 +226,7 @@
 .settings-link-row:last-child { border: 0; }
 .settings-link-row > div { flex: 1; }
 .settings-link-row strong { font-size: 12px; color: #4b6152; }
-.settings-link-row p { font-size: 12px; color: #96a199; margin-top: 3px; }
+.settings-link-row p { font-size: 12px; color: #5d6f64; margin-top: 3px; }
 .danger-zone { display: flex; align-items: center; justify-content: space-between; }
 .danger-zone > header { border: 0; }
 .danger-zone > .button { margin-right: 22px; }
