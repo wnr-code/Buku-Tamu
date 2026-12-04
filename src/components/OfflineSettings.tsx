@@ -5,6 +5,7 @@ import { readBrowserStorageStatus, requestBrowserStoragePersistence, type Browse
 import { getNativePersistenceStatus } from '../lib/native-sqlite';
 import { createOutboxRecoveryFile, discardQuarantinedOutbox, listQuarantinedOutbox } from '../lib/offline-recovery';
 import type { OutboxItem } from '../types';
+import { LocalBackupSettings } from './LocalBackupSettings';
 import { Badge, Button, Field, Input, Modal } from './UI';
 
 const initialStorage: BrowserStorageStatus = {
@@ -95,6 +96,8 @@ export function OfflineSettings() {
       : storage.persistence === 'unsupported' ? 'Tidak didukung' : 'Belum diketahui';
 
   return <>
+    <LocalBackupSettings />
+
     <section className="panel settings-section">
       <header><div><h3>Status penyimpanan & sinkronisasi</h3><p>Data lokal tetap tersedia saat koneksi terputus.</p></div><Badge tone={isOnline ? 'green' : 'gold'} dot>{isOnline ? 'Perangkat online' : 'Perangkat offline'}</Badge></header>
       <div className={`connection-card ${isOnline ? '' : 'connection-card--offline'}`}>{isOnline ? <Cloud size={27} /> : <CloudOff size={27} />}<div><strong>{isDemo ? 'Mode pratinjau lokal' : isOnline ? 'Terhubung ke Supabase' : 'Bekerja dalam mode offline'}</strong><p>{isDemo ? 'Tidak ada data yang dikirim ke server. Sinkronisasi server berstatus NOT TESTED.' : isOnline ? 'Antrean akan dikirim menggunakan idempotency key.' : 'Perubahan baru disimpan di perangkat hingga koneksi kembali.'}</p></div><Button variant="secondary" size="sm" loading={syncing} icon={<RefreshCw size={15} />} onClick={() => void syncNow()}>{isDemo ? 'Perbarui lokal' : 'Sinkronkan'}</Button></div>

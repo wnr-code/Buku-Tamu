@@ -16,6 +16,7 @@ import './styles/dashboard.css';
 import './styles/pages.css';
 import './styles/public.css';
 import './styles/platform.css';
+import './styles/local-backup.css';
 import './styles/themes.css';
 import './styles/reporting.css';
 import './styles/payments.css';

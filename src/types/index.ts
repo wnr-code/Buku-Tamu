@@ -98,6 +98,8 @@ export interface OutboxItem {
   operation: 'guest.insert';
   payload: GuestEntry;
   status: SyncStatus;
+  /** Set only after a user explicitly restores a backup; permits cross-device retry. */
+  restoredFromBackup?: boolean;
   attempts: number;
   nextAttemptAt: string;
   lastError?: string;

@@ -15,7 +15,7 @@ export async function listQuarantinedOutbox(
 ): Promise<OutboxItem[]> {
   const accessible = new Set(accessibleEventIds);
   return db.outbox.where('[ownerId+status]').anyOf(unsentScopes(ownerId))
-    .and((item) => item.deviceId === deviceId && !accessible.has(item.eventId))
+    .and((item) => (item.deviceId === deviceId || item.restoredFromBackup === true) && !accessible.has(item.eventId))
     .sortBy('createdAt');
 }
 
@@ -55,7 +55,8 @@ export async function discardQuarantinedOutbox(
   const accessible = new Set(accessibleEventIds);
   return db.transaction('rw', db.outbox, async () => {
     const rows = await db.outbox.where('id').anyOf(uniqueIds).toArray();
-    const approved = rows.filter((item) => item.ownerId === ownerId && item.deviceId === deviceId
+    const approved = rows.filter((item) => item.ownerId === ownerId
+      && (item.deviceId === deviceId || item.restoredFromBackup === true)
       && item.status !== 'SYNCED' && !accessible.has(item.eventId));
     if (approved.length !== uniqueIds.length) {
       throw new Error('Antrean berubah sebelum penghapusan. Muat ulang daftar pemulihan; tidak ada data yang dihapus.');
@@ -76,7 +77,8 @@ export async function collectSyncedOutbox(
   const stale = await db.outbox.where('[ownerId+status]').equals([ownerId, 'SYNCED'])
     .and((item) => {
       const updatedAt = Date.parse(item.updatedAt);
-      return item.deviceId === deviceId && Number.isFinite(updatedAt) && updatedAt <= cutoff;
+      return (item.deviceId === deviceId || item.restoredFromBackup === true)
+        && Number.isFinite(updatedAt) && updatedAt <= cutoff;
     }).primaryKeys();
   if (stale.length) await db.outbox.bulkDelete(stale);
   return stale.length;

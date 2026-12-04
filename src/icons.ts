@@ -3,6 +3,7 @@ export { Pulse as Activity } from '@phosphor-icons/react/dist/csr/Pulse';
 export { WarningCircle as AlertCircle } from '@phosphor-icons/react/dist/csr/WarningCircle';
 export { Warning as AlertTriangle } from '@phosphor-icons/react/dist/csr/Warning';
 export { ArrowLineDown as ArrowDownToLine } from '@phosphor-icons/react/dist/csr/ArrowLineDown';
+export { ArrowLineUp as ArrowUpToLine } from '@phosphor-icons/react/dist/csr/ArrowLineUp';
 export { ArrowLeft } from '@phosphor-icons/react/dist/csr/ArrowLeft';
 export { ArrowRight } from '@phosphor-icons/react/dist/csr/ArrowRight';
 export { ChartBar as BarChart3 } from '@phosphor-icons/react/dist/csr/ChartBar';

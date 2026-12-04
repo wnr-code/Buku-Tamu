@@ -43,11 +43,12 @@ describe('quarantined outbox recovery', () => {
       item('accessible', 'active-event'),
       item('synced', 'revoked-event', 'SYNCED'),
       item('other-device', 'revoked-event', 'PENDING', { deviceId: 'device-b' }),
+      item('restored-other-device', 'revoked-event', 'PENDING', { deviceId: 'device-b', restoredFromBackup: true }),
       item('other-owner', 'revoked-event', 'PENDING', { ownerId: 'owner-b' }),
     ]);
 
     const rows = await listQuarantinedOutbox(ownerId, ['active-event']);
-    expect(rows.map((row) => row.id).sort()).toEqual(['failed', 'quarantined']);
+    expect(rows.map((row) => row.id).sort()).toEqual(['failed', 'quarantined', 'restored-other-device']);
   });
 
   it('creates an explicit JSON recovery file without changing the queue', async () => {
@@ -70,6 +71,13 @@ describe('quarantined outbox recovery', () => {
     await expect(discardQuarantinedOutbox(ownerId, ['two'], ['revoked-event'])).rejects.toThrow('tidak ada data yang dihapus');
     expect(await db.outbox.get('two')).toBeDefined();
   });
+
+  it('allows deletion of a user-restored quarantine row from its original device ID', async () => {
+    await db.outbox.put(item('restored', 'revoked-event', 'PENDING', { deviceId: 'device-b', restoredFromBackup: true }));
+    await expect(listQuarantinedOutbox(ownerId, [])).resolves.toHaveLength(1);
+    await expect(discardQuarantinedOutbox(ownerId, ['restored'], [])).resolves.toBe(1);
+    expect(await db.outbox.get('restored')).toBeUndefined();
+  });
 });
 
 describe('synchronized outbox retention', () => {
@@ -82,13 +90,14 @@ describe('synchronized outbox retention', () => {
       item('recent-synced', 'event-a', 'SYNCED', { updatedAt: recent }),
       item('old-pending', 'event-a', 'PENDING', { updatedAt: old }),
       item('other-device', 'event-a', 'SYNCED', { deviceId: 'device-b', updatedAt: old }),
+      item('restored-other-device', 'event-a', 'SYNCED', { deviceId: 'device-b', restoredFromBackup: true, updatedAt: old }),
       item('other-owner', 'event-a', 'SYNCED', { ownerId: 'owner-b', updatedAt: old }),
       item('invalid-date', 'event-a', 'SYNCED', { updatedAt: 'invalid' }),
     ];
     await db.outbox.bulkPut(rows);
     await db.guests.put(rows[0].payload);
 
-    await expect(collectSyncedOutbox(ownerId, now)).resolves.toBe(1);
+    await expect(collectSyncedOutbox(ownerId, now)).resolves.toBe(2);
     expect((await db.outbox.toArray()).map((row) => row.id).sort()).toEqual(['invalid-date', 'old-pending', 'other-device', 'other-owner', 'recent-synced']);
     expect(await db.guests.get('guest-old-synced')).toBeDefined();
   });

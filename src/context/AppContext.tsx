@@ -65,6 +65,7 @@ interface AppContextValue {
   revokeStaff: (id: string) => Promise<void>;
   syncNow: () => Promise<void>;
   refreshData: () => Promise<void>;
+  refreshLocalData: () => Promise<void>;
   notify: (title: string, description?: string, tone?: ToastMessage['tone']) => void;
   toasts: ToastMessage[];
   dismissToast: (id: number) => void;
@@ -388,6 +389,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (userRef.current) localStorage.setItem(`bukutamu.selected-event.${userRef.current.id}`, id);
   }, []);
 
+  const refreshLocalData = useCallback(async () => {
+    const currentUser = userRef.current;
+    if (currentUser) await loadLocal(currentUser.id);
+  }, [loadLocal]);
+
   const syncNow = useCallback(async () => {
     const currentUser = userRef.current;
     if (!currentUser || syncing) return;
@@ -705,7 +711,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value: AppContextValue = {
     user, loading, isDemo, isOnline, syncing, events, guests, staff, selectedEvent, selectedEventId, entitlement, features,
     setSelectedEventId, applyEventTheme, canCreateEvent, eventCreationBlockedReason, ownedEventCount, eventLimit, getEventPermissions, addGuest, updateGuest, deleteGuest, addEvent, updateEvent, changeEventPhoto, inviteStaff, revokeStaff,
-    syncNow, refreshData, notify, toasts, dismissToast, logout, loginDemo,
+    syncNow, refreshData, refreshLocalData, notify, toasts, dismissToast, logout, loginDemo,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

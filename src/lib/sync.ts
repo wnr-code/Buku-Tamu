@@ -121,7 +121,7 @@ export async function syncPending(
   const deviceId = getDeviceId();
   const now = Date.now();
   const due = all
-    .filter((item) => item.deviceId === deviceId
+    .filter((item) => (item.deviceId === deviceId || item.restoredFromBackup === true)
       && (force || new Date(item.nextAttemptAt).getTime() <= now)
       && (force || item.attempts < MAX_SYNC_ATTEMPTS))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
