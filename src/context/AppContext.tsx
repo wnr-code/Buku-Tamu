@@ -68,7 +68,7 @@ interface AppContextValue {
   notify: (title: string, description?: string, tone?: ToastMessage['tone']) => void;
   toasts: ToastMessage[];
   dismissToast: (id: number) => void;
-  logout: () => Promise<void>;
+  logout: (options?: { discardUnsynced?: boolean }) => Promise<void>;
   loginDemo: () => void;
 }
 
@@ -664,7 +664,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     notify('Akses petugas dicabut', 'Perubahan hak akses ditegakkan oleh RLS pada server.', 'info');
   }, [assertEventPermission, features.team_management, isDemo, loadLocal, notify]);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (options?: { discardUnsynced?: boolean }) => {
     if (isDemo) {
       sessionStorage.setItem('demo.logged-out', '1');
       setUser(null);
@@ -673,7 +673,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const currentUser = userRef.current;
     if (currentUser) {
       const pending = await db.outbox.where('ownerId').equals(currentUser.id).and((item) => item.status !== 'SYNCED').count();
-      if (pending > 0) throw new Error(`${pending} perubahan belum terkirim. Sinkronkan dahulu agar data lokal tidak hilang saat logout.`);
+      if (pending > 0 && !options?.discardUnsynced) {
+        const error = new Error(`${pending} perubahan belum terkirim. Sinkronkan dahulu agar data lokal tidak hilang saat logout.`) as Error & { code?: string; pending?: number };
+        error.code = 'PENDING_UNSYNCED';
+        error.pending = pending;
+        throw error;
+      }
     }
     if (supabase) await supabase.auth.signOut({ scope: 'local' });
     if (currentUser) await clearAccountLocalData(currentUser.id);

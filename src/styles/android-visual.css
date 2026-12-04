@@ -295,3 +295,31 @@ html[data-app-platform='android'] .payment-other-toggle {
   font-size: 13px;
   font-weight: 500;
 }
+
+/* Final guard: icon-only controls stay glyph-only in every state (rest, hover, focus, active). */
+html[data-app-platform='android'] .topbar-add,
+html[data-app-platform='android'] .topbar-add:hover,
+html[data-app-platform='android'] .topbar-add:focus,
+html[data-app-platform='android'] .topbar-add:active,
+html[data-app-platform='android'] .mobile-menu:hover,
+html[data-app-platform='android'] .mobile-menu:focus,
+html[data-app-platform='android'] .mobile-menu:active,
+html[data-app-platform='android'] .notification-button:hover,
+html[data-app-platform='android'] .notification-button:focus,
+html[data-app-platform='android'] .notification-button:active,
+html[data-app-platform='android'] .sidebar-close,
+html[data-app-platform='android'] .sidebar-close:hover,
+html[data-app-platform='android'] .sidebar-close:focus,
+html[data-app-platform='android'] .sidebar-close:active,
+html[data-app-platform='android'] .modal__header .icon-button:hover,
+html[data-app-platform='android'] .modal__header .icon-button:focus,
+html[data-app-platform='android'] .modal__header .icon-button:active,
+html[data-app-platform='android'] .icon-button:hover,
+html[data-app-platform='android'] .icon-button:focus,
+html[data-app-platform='android'] .icon-button:active {
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  outline: none;
+}
