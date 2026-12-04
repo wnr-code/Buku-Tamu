@@ -3,7 +3,7 @@ import { AlertTriangle, Check, Info, LoaderCircle, RefreshCw, ShieldCheck, Spark
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Button } from './UI';
 import { useApp } from '../context/AppContext';
-import { getGooglePlayPurchases, isAndroidBillingPlatform, loadGooglePlayPlanProducts, purchaseGooglePlayPlan, type GooglePlayAvailableProduct, getFreshGooglePlayPlan } from '../lib/google-play-billing';
+import { getGooglePlayPurchases, isAndroidBillingPlatform, isGooglePlayProductMissing, loadGooglePlayPlanProducts, purchaseGooglePlayPlan, type GooglePlayAvailableProduct, getFreshGooglePlayPlan } from '../lib/google-play-billing';
 import { workerApiFetch } from '../lib/supabase';
 import { runExclusively, TimeoutError, withTimeout } from '../lib/with-timeout';
 
@@ -46,7 +46,6 @@ interface GooglePlayVerificationResponse {
 }
 
 const ACTIVE_ORDER_KEY = (userId: string) => `bukutamu.pending-billing-order:${userId}`;
-const PLAY_PRODUCT_MISSING = /belum tersedia di Google Play|tidak ditemukan|not found|product.*unavailable|item.*unavailable/i;
 const PLAY_PRODUCT_HINT = 'Periksa: aplikasi dipasang dari Google Play (track internal testing) dengan akun tester yang terdaftar; produk dan base plan berstatus Active di Play Console; harga IDR sama dengan katalog. APK debug dari GitHub tidak dapat membeli.';
 const CHECKOUT_KEY = (userId: string, productCode: string) => `bukutamu.checkout-key:${userId}:${productCode}`;
 const ORDER_ID = /^[0-9a-f-]{36}$/i;
@@ -428,8 +427,8 @@ export function PaymentPlans() {
         setOrderError(`Worker merespons HTTP ${failure.status}${failure.code ? ` · ${failure.code}` : ''} sebelum checkout Google Play dimulai. ${message} Tidak ada entitlement yang diaktifkan.`);
       } else if (checkoutRequestStarted) {
         setOrderError(`Panggilan checkout tidak menerima respons HTTP dari Worker (timeout/koneksi terputus). Google Play belum dibuka oleh aplikasi dan status pesanan belum diketahui. ${message} Periksa koneksi lalu coba lagi dengan tombol yang sama.`);
-      } else if (PLAY_PRODUCT_MISSING.test(message)) {
-        setOrderError(`${message} ${PLAY_PRODUCT_HINT}`);
+      } else if (isGooglePlayProductMissing(message)) {
+        setOrderError(`Produk Premium belum ditemukan di Google Play untuk instalasi ini. ${PLAY_PRODUCT_HINT}`);
       } else {
         setOrderError(message);
       }
@@ -723,7 +722,9 @@ export function PaymentPlans() {
           <Info size={18} /><div><strong>Android: Google Play prepaid</strong><p>{catalog.providers.googlePlay.operational
             ? isAndroidApp
               ? googlePlayProductsLoading ? 'Memeriksa ketersediaan tiap product ID, base plan, dan harga melalui Play Store…'
-                : googlePlayProductsError ? `Google Play belum dapat diperiksa: ${googlePlayProductsError}`
+                : googlePlayProductsError ? (isGooglePlayProductMissing(googlePlayProductsError)
+                  ? `Produk Premium belum ditemukan di Google Play untuk instalasi ini. ${PLAY_PRODUCT_HINT}`
+                  : `Google Play belum dapat diperiksa: ${googlePlayProductsError}`)
                   : 'Checkout Google Play aktif. Produk, base plan, dan harga diperiksa Play Store; pembelian dan pemulihan tetap diverifikasi server.'
               : 'Integrasi server tersedia, tetapi pembelian hanya ditawarkan dari aplikasi Android setelah Play Store mengembalikan produk dan harga yang cocok.'
             : !catalog.providers.googlePlay.verificationAvailable
