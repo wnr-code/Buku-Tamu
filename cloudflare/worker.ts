@@ -4,7 +4,7 @@ import { emptyLegacySupabaseEventMedia, emptyR2Prefix, purgeDueAccounts } from '
 import {
   acknowledgeGooglePlaySubscription, getGooglePlaySubscription, googlePlayDeveloperApiConfigured,
   googlePlayDeveloperApiConfigurationIssue, googlePlayValidation,
-  type GooglePlayDeveloperApiConfigurationIssue,
+  GooglePlayDeveloperApiError, type GooglePlayDeveloperApiConfigurationIssue,
 } from './google-play';
 import { readBoundedRequestText, sha256 } from './payments';
 
@@ -1128,7 +1128,13 @@ async function postGooglePlayVerify(request: Request, env: Env): Promise<Respons
   }
   let subscription;
   try { subscription = await getGooglePlaySubscription(env, purchaseToken); }
-  catch { throw new HttpError(503, 'Verifikasi Google Play tertunda karena Developer API belum dapat memberi respons yang dapat diverifikasi. Lisensi yang sudah terverifikasi tidak diubah; coba kembali saat koneksi tersedia.', 'GOOGLE_PLAY_API_UNAVAILABLE'); }
+  catch (error) {
+    // Log only a stable, redacted diagnostic category. Never log the purchase token,
+    // service-account material, upstream response body, or exception message.
+    const diagnosticCode = error instanceof GooglePlayDeveloperApiError ? error.code : 'GOOGLE_PLAY_UNCLASSIFIED_ERROR';
+    console.error('Google Play Developer API verification failed', diagnosticCode);
+    throw new HttpError(503, 'Verifikasi Google Play tertunda karena Developer API belum dapat memberi respons yang dapat diverifikasi. Lisensi yang sudah terverifikasi tidak diubah; coba kembali saat koneksi tersedia.', 'GOOGLE_PLAY_API_UNAVAILABLE');
+  }
   if (!subscription) throw new HttpError(404, 'Google Play belum menemukan token pembelian ini. Lisensi yang sudah terverifikasi tidak diubah; coba pulihkan kembali.', 'GOOGLE_PLAY_PURCHASE_NOT_FOUND');
   if (!order) {
     const accountId = subscription.obfuscatedExternalAccountId;

@@ -302,12 +302,17 @@ describe('authenticated Worker contracts', () => {
       throw new Error(`Unexpected ${url}`);
     });
 
+    const diagnosticLog = vi.spyOn(console, 'error').mockImplementation(() => {});
     const response = await worker.fetch(new Request('https://api.example.com/api/payments/google-play/verify', {
       method: 'POST', headers: { Authorization: 'Bearer user-jwt', 'Content-Type': 'application/json' },
       body: JSON.stringify({ orderId, purchaseToken }),
     }), env, {} as ExecutionContext);
+    const logged = diagnosticLog.mock.calls;
+    diagnosticLog.mockRestore();
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ code: 'GOOGLE_PLAY_API_UNAVAILABLE' });
+    expect(logged).toEqual([['Google Play Developer API verification failed', 'GOOGLE_PLAY_OAUTH_HTTP_503']]);
+    expect(JSON.stringify(logged)).not.toContain(purchaseToken);
     expect(writes).toEqual([]);
   });
 
@@ -494,7 +499,12 @@ describe('authenticated Worker contracts', () => {
       body: JSON.stringify({ orderId, purchaseToken }),
     });
 
+    const diagnosticLog = vi.spyOn(console, 'error').mockImplementation(() => {});
     const pending = await worker.fetch(makeRequest(), env, {} as ExecutionContext);
+    const logged = diagnosticLog.mock.calls;
+    diagnosticLog.mockRestore();
+    expect(logged).toEqual([['Google Play Developer API verification failed', 'GOOGLE_PLAY_PUBLISHER_HTTP_503']]);
+    expect(JSON.stringify(logged)).not.toContain(purchaseToken);
     expect(pending.status).toBe(503);
     expect((await pending.json() as { error: string }).error).toContain('tertunda');
     expect(applied).toHaveLength(0);

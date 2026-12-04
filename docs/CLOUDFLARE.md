@@ -179,6 +179,12 @@ Passing CI, a dry-run, or a PR preview is not proof of deployment. Verify the su
 
 ## 9. Verifikasi setelah deploy
 
+### Diagnostik Google Play Developer API
+
+`GOOGLE_PLAY_API_UNAVAILABLE` tetap menjadi respons umum kepada aplikasi. Worker menyimpan hanya kategori diagnostik stabil seperti `GOOGLE_PLAY_OAUTH_HTTP_400_INVALID_GRANT`, `GOOGLE_PLAY_PUBLISHER_HTTP_403_PERMISSION_DENIED`, `..._TIMEOUT`, atau `..._NETWORK_ERROR`; body/token Google, purchase token, private key, dan pesan exception tidak dicatat. Invocation logs dan traces dimatikan; hanya log kategori eksplisit yang dipersist di Cloudflare Observability.
+
+Setelah deployment yang sudah disetujui, verifikasi ulang **pesanan tertunda yang sama** dan cari log `Google Play Developer API verification failed` pada Cloudflare Workers → Observability → Logs. `OAUTH_*` menunjuk kegagalan kredensial/pertukaran JWT; `PUBLISHER_HTTP_401/403` menunjuk autentikasi atau akses Android Publisher API; `429`/`RESOURCE_EXHAUSTED` menunjuk batas API; `TIMEOUT`/`NETWORK_ERROR` menunjuk transport. Jika tidak ada log, pastikan revision Worker yang melayani route tersebut memang SHA yang dideploy dan observability aktif. Jangan membuat pembelian pengganti. Saat lookup gagal, Worker tidak menulis ledger/entitlement; status pesanan tetap menunggu konfirmasi Google Play.
+
 - CORS origin sah/ditolak, binding health, R2 private object 401/403/404 yang tepat.
 - Upload signature palsu, ukuran berlebih, path tenant lain, dan profile acara lain ditolak.
 - Sinkronisasi owner/staff/viewer/suspended sesuai RLS; retry idempotency tidak menggandakan tamu.

@@ -180,7 +180,37 @@ describe('Google Play Developer API verification', () => {
       ? json({ access_token: 'google-access-token-for-tests', token_type: 'Bearer', expires_in: 3600 })
       : json({ error: 'unavailable' }, 503));
     await expect(getGooglePlaySubscription(env, 'purchase-token-for-google-play-unit-test-003'))
-      .rejects.toThrow('GOOGLE_PLAY_PURCHASE_LOOKUP_FAILED');
+      .rejects.toThrow('GOOGLE_PLAY_PUBLISHER_HTTP_503');
+  });
+
+  it('classifies safe OAuth and Android Publisher failure codes without retaining upstream descriptions', async () => {
+    const env = environment();
+    const privateDetail = 'do-not-log-this-service-account-or-purchase-token';
+    vi.mocked(fetch).mockImplementation(async (input) => String(input) === 'https://oauth2.googleapis.com/token'
+      ? json({ error: 'invalid_grant', error_description: privateDetail }, 400)
+      : json({}));
+    let authFailure: unknown;
+    try { await getGooglePlaySubscription(env, 'purchase-token-for-google-play-unit-test-005'); }
+    catch (error) { authFailure = error; }
+    expect(authFailure).toMatchObject({ code: 'GOOGLE_PLAY_OAUTH_HTTP_400_INVALID_GRANT' });
+    expect(String(authFailure)).not.toContain(privateDetail);
+
+    vi.mocked(fetch).mockImplementation(async (input) => String(input) === 'https://oauth2.googleapis.com/token'
+      ? json({ access_token: 'google-access-token-for-tests', token_type: 'Bearer', expires_in: 3600 })
+      : json({ error: { code: 403, status: 'PERMISSION_DENIED', message: privateDetail } }, 403));
+    let publisherFailure: unknown;
+    try { await getGooglePlaySubscription(env, 'purchase-token-for-google-play-unit-test-006'); }
+    catch (error) { publisherFailure = error; }
+    expect(publisherFailure).toMatchObject({ code: 'GOOGLE_PLAY_PUBLISHER_HTTP_403_PERMISSION_DENIED' });
+    expect(String(publisherFailure)).not.toContain(privateDetail);
+  });
+
+  it('classifies network failures without exposing exception messages', async () => {
+    const env = environment();
+    const networkError = Object.assign(new Error('do-not-log-secret-or-token'), { name: 'TimeoutError' });
+    vi.mocked(fetch).mockRejectedValue(networkError);
+    await expect(getGooglePlaySubscription(env, 'purchase-token-for-google-play-unit-test-007'))
+      .rejects.toThrow('GOOGLE_PLAY_OAUTH_TIMEOUT');
   });
 
   it('acknowledges only through the server-side subscription endpoint', async () => {
