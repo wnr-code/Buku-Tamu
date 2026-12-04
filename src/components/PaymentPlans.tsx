@@ -662,7 +662,7 @@ export function PaymentPlans() {
   const verifiedAtLabel = Number.isFinite(verifiedAt) && verifiedAt > 0
     ? new Date(verifiedAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : 'waktu tidak tersedia';
   const entitlementStatus = isDemo
-    ? 'Pratinjau lokal · server tidak dihubungi'
+    ? 'Mode coba · belum tersambung ke server'
     : entitlement.source === 'server'
       ? `${isOnline ? 'Online' : 'Offline'} · ${isOnline ? 'diverifikasi' : 'terakhir diverifikasi'} ${verifiedAtLabel}`
       : entitlement.source === 'cache'
@@ -670,10 +670,10 @@ export function PaymentPlans() {
         : 'Status verifikasi belum tersedia';
 
   return <section className="panel settings-section payment-section">
-    <header><div><h3>Paket kuota tamu</h3><p>Lisensi akun dibagikan ke semua acara. Kuota menghitung total orang pada catatan tamu; katalog pembelian dimuat terpisah melalui API.</p></div><div className="payment-entitlement-status"><Badge tone={entitlement.source === 'server' ? 'green' : 'neutral'} dot>{isDemo ? 'Data demo' : entitlement.source === 'server' ? 'Kuota server' : 'Kuota cache'}</Badge><small>{entitlementStatus}</small></div></header>
+    <header><div><h3>Paket kuota tamu</h3><p>Lisensi berlaku untuk semua acara Anda. Kuota menghitung seluruh tamu yang tercatat.</p></div><div className="payment-entitlement-status"><Badge tone={entitlement.source === 'server' ? 'green' : 'neutral'} dot>{isDemo ? 'Data demo' : entitlement.source === 'server' ? 'Kuota server' : 'Kuota cache'}</Badge><small>{entitlementStatus}</small></div></header>
     {canViewAccountQuota ? <div className="payment-current-quota"><span><Sparkles size={17} />{quotaSummary}</span>{entitlement.guestReserved > 0 && <small>{new Intl.NumberFormat('id-ID').format(entitlement.guestReserved)} tamu dialokasikan untuk sinkronisasi perangkat.</small>}{entitlement.guestQuotaExpiresAt && <small>Paket aktif hingga {new Date(entitlement.guestQuotaExpiresAt).toLocaleDateString('id-ID')}.</small>}</div> : <div className="payment-current-quota"><span><Info size={17} />Kuota tamu mengikuti pemilik akun masing-masing acara.</span><small>Hubungi pemilik acara jika sinkronisasi tertahan karena kuota.</small></div>}
 
-    {isDemo && <div className="payment-notice"><Info size={17} /><span>Mode pratinjau tidak membuat pesanan atau mengubah kuota production.</span></div>}
+    {isDemo && <div className="payment-notice"><Info size={17} /><span>Mode coba tidak membuat pesanan atau mengubah kuota.</span></div>}
     {!isDemo && !canBuy && <div className="payment-notice"><Info size={17} /><span>Pembelian tersedia untuk pemilik akun. Petugas dapat terus mencatat tamu sesuai akses acara.</span></div>}
     {canBuy && <>
       <div className="payment-catalog-heading"><div><h4>Katalog paket</h4><p>Daftar produk dan ketersediaan checkout berasal dari Worker API.</p></div></div>

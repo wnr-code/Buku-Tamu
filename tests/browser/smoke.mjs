@@ -56,10 +56,10 @@ try {
   await page.evaluate(() => Array.from(document.querySelectorAll('.settings-tabs button')).find((button) => button.textContent.includes('Paket & data'))?.click());
   await page.waitForSelector('.current-plan-card');
   const planText = await page.$eval('.current-plan-card', (card) => card.innerText);
-  assert(planText.includes('Akses acara: Free') && planText.includes('Modern Green · tema Free universal') && planText.includes('kuota production tidak diterapkan') && planText.includes('Kuota Free berisi 50 tamu') && !planText.includes('/2 acara'), 'Plan settings show the Free theme and guest allowance without a package event cap', planText);
+  assert(planText.includes('Akses acara: Free') && planText.includes('Modern Green · tema Free universal') && planText.includes('acara contoh · tidak dibatasi paket') && planText.includes('Tanpa lisensi aktif, kuota Free 50 tamu') && !planText.includes('/2 acara'), 'Plan settings show the Free theme and guest allowance without a package event cap', planText);
   await page.waitForSelector('.payment-entitlement-status');
   const quotaStatus = await page.$eval('.payment-entitlement-status', (status) => status.innerText);
-  assert(quotaStatus.includes('Data demo') && quotaStatus.includes('server tidak dihubungi'), 'Quota status does not claim server verification in demo mode', quotaStatus);
+  assert(quotaStatus.includes('Data demo') && quotaStatus.includes('belum tersambung ke server'), 'Quota status does not claim server verification in demo mode', quotaStatus);
   await page.evaluate(() => Array.from(document.querySelectorAll('.settings-tabs button')).find((button) => button.textContent.includes('Profil saya'))?.click());
   await page.waitForSelector('button[aria-label="Peringatan sinkronisasi otomatis"]');
   await page.click('button[aria-label="Peringatan sinkronisasi otomatis"]');
