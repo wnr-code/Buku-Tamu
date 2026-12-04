@@ -9,6 +9,53 @@ const PLAY_TOKEN = /^[A-Za-z0-9._~+/=-]{20,4096}$/;
 const PLAY_PRODUCT_ID = /^[A-Za-z0-9._-]{1,100}$/;
 const PLAY_BASE_PLAN_ID = /^[A-Za-z0-9._-]{1,100}$/;
 const GOOGLE_EMAIL = /^[A-Za-z0-9._%+-]{1,200}@[A-Za-z0-9.-]{1,200}$/;
+const OAUTH_ERROR_CODES = new Set(['invalid_grant', 'invalid_client', 'unauthorized_client', 'invalid_scope', 'unsupported_grant_type', 'access_denied']);
+const PUBLISHER_ERROR_STATUSES = new Set([
+  'PERMISSION_DENIED', 'UNAUTHENTICATED', 'RESOURCE_EXHAUSTED', 'INVALID_ARGUMENT',
+  'FAILED_PRECONDITION', 'INTERNAL', 'UNAVAILABLE', 'NOT_FOUND', 'DEADLINE_EXCEEDED',
+]);
+const PUBLISHER_ERROR_REASONS = new Set([
+  'accessNotConfigured', 'forbidden', 'authError', 'rateLimitExceeded',
+  'userRateLimitExceeded', 'dailyLimitExceeded', 'insufficientPermissions',
+]);
+
+type GooglePlayApiStage = 'OAUTH' | 'PUBLISHER';
+
+export class GooglePlayDeveloperApiError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = 'GooglePlayDeveloperApiError';
+  }
+}
+
+function safeGoogleErrorDetail(stage: GooglePlayApiStage, raw: string): string | null {
+  let payload: unknown;
+  try { payload = JSON.parse(raw); } catch { return null; }
+  if (!isRecord(payload)) return null;
+  if (stage === 'OAUTH') {
+    return typeof payload.error === 'string' && OAUTH_ERROR_CODES.has(payload.error)
+      ? payload.error.toUpperCase() : null;
+  }
+  if (!isRecord(payload.error)) return null;
+  if (typeof payload.error.status === 'string' && PUBLISHER_ERROR_STATUSES.has(payload.error.status)) {
+    return payload.error.status;
+  }
+  const errors = Array.isArray(payload.error.errors) ? payload.error.errors : [];
+  const reason = errors.find((item) => isRecord(item) && typeof item.reason === 'string'
+    && PUBLISHER_ERROR_REASONS.has(item.reason));
+  if (!isRecord(reason) || typeof reason.reason !== 'string') return null;
+  return reason.reason.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
+}
+
+function googlePlayHttpError(stage: GooglePlayApiStage, status: number, raw: string): GooglePlayDeveloperApiError {
+  const detail = safeGoogleErrorDetail(stage, raw);
+  return new GooglePlayDeveloperApiError(`GOOGLE_PLAY_${stage}_HTTP_${status}${detail ? `_${detail}` : ''}`);
+}
+
+function googlePlayTransportError(stage: GooglePlayApiStage, error: unknown): GooglePlayDeveloperApiError {
+  const name = error instanceof Error ? error.name : '';
+  return new GooglePlayDeveloperApiError(`GOOGLE_PLAY_${stage}_${name === 'TimeoutError' || name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR'}`);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -111,10 +158,10 @@ async function readResponseText(response: Response, maximumBytes: number): Promi
 
 async function googlePlayAccessToken(env: Env): Promise<string> {
   const account = readGooglePlayServiceAccount(env);
-  if (!account) throw new Error('GOOGLE_PLAY_NOT_CONFIGURED');
+  if (!account) throw new GooglePlayDeveloperApiError('GOOGLE_PLAY_CREDENTIAL_NOT_CONFIGURED');
   const keyMatch = account.privateKey.match(/^-----BEGIN PRIVATE KEY-----\s*([A-Za-z0-9+/=\s]+)-----END PRIVATE KEY-----\s*$/);
   const der = keyMatch ? base64Decode(keyMatch[1].replace(/\s/g, '')) : null;
-  if (!der || der.byteLength < 256) throw new Error('GOOGLE_PLAY_INVALID_SERVICE_ACCOUNT');
+  if (!der || der.byteLength < 256) throw new GooglePlayDeveloperApiError('GOOGLE_PLAY_PRIVATE_KEY_INVALID');
   let privateKey: CryptoKey;
   try {
     privateKey = await crypto.subtle.importKey(
@@ -123,7 +170,7 @@ async function googlePlayAccessToken(env: Env): Promise<string> {
       false,
       ['sign'],
     );
-  } catch { throw new Error('GOOGLE_PLAY_INVALID_SERVICE_ACCOUNT'); }
+  } catch { throw new GooglePlayDeveloperApiError('GOOGLE_PLAY_PRIVATE_KEY_INVALID'); }
 
   const issuedAt = Math.floor(Date.now() / 1000);
   const header = base64UrlEncode(new TextEncoder().encode(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: account.privateKeyId })));
@@ -135,26 +182,36 @@ async function googlePlayAccessToken(env: Env): Promise<string> {
     exp: issuedAt + 3600,
   })));
   const signingInput = `${header}.${claims}`;
-  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privateKey, new TextEncoder().encode(signingInput));
+  let signature: ArrayBuffer;
+  try { signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privateKey, new TextEncoder().encode(signingInput)); }
+  catch { throw new GooglePlayDeveloperApiError('GOOGLE_PLAY_JWT_SIGNING_FAILED'); }
   const assertion = `${signingInput}.${base64UrlEncode(new Uint8Array(signature))}`;
   const body = new URLSearchParams({
     grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
     assertion,
   });
-  const response = await fetch(OAUTH_TOKEN_URL, {
-    method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
-    body,
-    signal: AbortSignal.timeout(8_000),
-  });
-  const raw = await readResponseText(response, 8_192);
-  if (!response.ok) throw new Error('GOOGLE_PLAY_AUTH_FAILED');
+  let response: Response;
+  try {
+    response = await fetch(OAUTH_TOKEN_URL, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+      signal: AbortSignal.timeout(8_000),
+    });
+  } catch (error) { throw googlePlayTransportError('OAUTH', error); }
+  let raw: string;
+  try { raw = await readResponseText(response, 8_192); }
+  catch (error) {
+    if (error instanceof RangeError) throw new GooglePlayDeveloperApiError('GOOGLE_PLAY_OAUTH_RESPONSE_TOO_LARGE');
+    throw googlePlayTransportError('OAUTH', error);
+  }
+  if (!response.ok) throw googlePlayHttpError('OAUTH', response.status, raw);
   let result: unknown;
-  try { result = JSON.parse(raw); } catch { throw new Error('GOOGLE_PLAY_INVALID_AUTH_RESPONSE'); }
+  try { result = JSON.parse(raw); } catch { throw new GooglePlayDeveloperApiError('GOOGLE_PLAY_OAUTH_INVALID_RESPONSE'); }
   if (!isRecord(result) || typeof result.access_token !== 'string'
     || result.access_token.length < 16 || result.access_token.length > 8192
     || result.token_type !== 'Bearer' || typeof result.expires_in !== 'number' || result.expires_in < 30) {
-    throw new Error('GOOGLE_PLAY_INVALID_AUTH_RESPONSE');
+    throw new GooglePlayDeveloperApiError('GOOGLE_PLAY_OAUTH_INVALID_RESPONSE');
   }
   return result.access_token;
 }
@@ -232,18 +289,26 @@ export async function getGooglePlaySubscription(env: Env, purchaseToken: string)
   const accessToken = await googlePlayAccessToken(env);
   const url = `${ANDROID_PUBLISHER_ORIGIN}/androidpublisher/v3/applications/${encodeURIComponent(PLAY_PACKAGE_NAME)}`
     + `/purchases/subscriptionsv2/tokens/${encodeURIComponent(purchaseToken)}`;
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
-    signal: AbortSignal.timeout(8_000),
-  });
-  const raw = await readResponseText(response, 32_768);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'GET',
+      headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(8_000),
+    });
+  } catch (error) { throw googlePlayTransportError('PUBLISHER', error); }
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error('GOOGLE_PLAY_PURCHASE_LOOKUP_FAILED');
+  let raw: string;
+  try { raw = await readResponseText(response, 32_768); }
+  catch (error) {
+    if (error instanceof RangeError) throw new GooglePlayDeveloperApiError('GOOGLE_PLAY_PUBLISHER_RESPONSE_TOO_LARGE');
+    throw googlePlayTransportError('PUBLISHER', error);
+  }
+  if (!response.ok) throw googlePlayHttpError('PUBLISHER', response.status, raw);
   let result: unknown;
-  try { result = JSON.parse(raw); } catch { throw new Error('GOOGLE_PLAY_INVALID_PURCHASE_RESPONSE'); }
+  try { result = JSON.parse(raw); } catch { throw new GooglePlayDeveloperApiError('GOOGLE_PLAY_PUBLISHER_INVALID_RESPONSE'); }
   const subscription = parseGooglePlaySubscription(result);
-  if (!subscription) throw new Error('GOOGLE_PLAY_INVALID_PURCHASE_RESPONSE');
+  if (!subscription) throw new GooglePlayDeveloperApiError('GOOGLE_PLAY_PUBLISHER_INVALID_RESPONSE');
   return subscription;
 }
 
