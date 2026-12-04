@@ -31,7 +31,9 @@ export async function registerAppServiceWorker({
       reloading = true;
       reload();
     });
-    const registration = await container.register(scriptUrl, { scope: '/' });
+    // Always revalidate the unversioned worker script; browsers/CDNs must not keep
+    // controlling an outdated admin bundle after a production deployment.
+    const registration = await container.register(scriptUrl, { scope: '/', updateViaCache: 'none' });
     if (!registration) throw new Error('Browser tidak mengembalikan registrasi service worker yang valid.');
     return registration;
   } catch (error) {

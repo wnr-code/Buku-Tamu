@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from './env';
 import {
   acknowledgeGooglePlaySubscription, getGooglePlaySubscription, googlePlayDeveloperApiConfigured,
-  googlePlayRuntimeConfigured, parseGooglePlaySubscription,
+  parseGooglePlaySubscription,
 } from './google-play';
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers });
@@ -37,7 +37,6 @@ function environment(): Env {
       private_key_id: 'unit-test-key-id',
       private_key: privateKeyPem,
     }),
-    GOOGLE_PLAY_CONFIG_VERIFIED: 'verified',
     RATE_LIMIT: {} as KVNamespace,
     APP_CONFIG: {} as KVNamespace,
     BukuTamu: {} as R2Bucket,
@@ -55,17 +54,14 @@ beforeAll(async () => {
 beforeEach(() => vi.stubGlobal('fetch', vi.fn()));
 
 describe('Google Play Developer API verification', () => {
-  it('requires only the package-matched service account and explicit checkout readiness', () => {
+  it('requires a structurally valid service account and matching application package', () => {
     const env = environment();
     expect(googlePlayDeveloperApiConfigured(env)).toBe(true);
-    expect(googlePlayRuntimeConfigured(env)).toBe(true);
-    delete env.GOOGLE_PLAY_CONFIG_VERIFIED;
-    expect(googlePlayDeveloperApiConfigured(env)).toBe(true);
-    expect(googlePlayRuntimeConfigured(env)).toBe(false);
-    env.GOOGLE_PLAY_CONFIG_VERIFIED = 'verified';
     env.GOOGLE_PLAY_PACKAGE_NAME = 'id.other.app';
     expect(googlePlayDeveloperApiConfigured(env)).toBe(false);
-    expect(googlePlayRuntimeConfigured(env)).toBe(false);
+    env.GOOGLE_PLAY_PACKAGE_NAME = 'id.bukutamu.app';
+    delete env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON;
+    expect(googlePlayDeveloperApiConfigured(env)).toBe(false);
   });
 
   it('extracts only the verified prepaid plan, account, expiry, and acknowledgement facts', () => {

@@ -168,7 +168,8 @@ jobs:
             supabase/tests/006_event_limits_and_payment_configuration.sql \
             supabase/tests/008_google_play_guest_quota_entitlement.sql \
             supabase/tests/009_google_play_prepaid_billing.sql \
-            supabase/tests/010_google_play_only_payments.sql; do
+            supabase/tests/010_google_play_only_payments.sql \
+            supabase/tests/011_google_play_activation_audit.sql; do
             if output=$(supabase --debug db test "$test_file" 2>&1); then
               printf '%s\n' "$output"
               echo "::notice::Isolated payment pgTAP passed: $test_file"

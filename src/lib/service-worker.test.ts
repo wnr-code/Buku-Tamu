@@ -26,7 +26,7 @@ describe('service worker registration', () => {
     Object.defineProperty(registration, 'waiting', { configurable: true, get: waiting });
 
     await expect(registerAppServiceWorker({ container })).resolves.toBe(registration);
-    expect(container.register).toHaveBeenCalledWith('/sw.js', { scope: '/' });
+    expect(container.register).toHaveBeenCalledWith('/sw.js', { scope: '/', updateViaCache: 'none' });
     expect(waiting).not.toHaveBeenCalled();
   });
 
