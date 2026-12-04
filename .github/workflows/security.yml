@@ -27,6 +27,6 @@ jobs:
         with:
           fetch-depth: 0
       # trufflesecurity/trufflehog@main, pinned on 2026-12-01.
-      - uses: trufflesecurity/trufflehog@2a1648e2d96364db6120a2d4728175bfe5135089
+      - uses: trufflesecurity/trufflehog@e32e7455a7cade3bf7e5d8497476e8598553ebea
         with:
           extra_args: --only-verified
