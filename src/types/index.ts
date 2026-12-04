@@ -98,6 +98,8 @@ export interface OutboxItem {
   operation: 'guest.insert';
   payload: GuestEntry;
   status: SyncStatus;
+  /** Set only after a user explicitly restores a backup; permits cross-device retry. */
+  restoredFromBackup?: boolean;
   attempts: number;
   nextAttemptAt: string;
   lastError?: string;
@@ -123,7 +125,7 @@ export interface AppUser {
   name: string;
   email: string;
   initials: string;
-  role: 'owner' | 'staff' | 'platform_admin';
+  role: 'owner' | 'staff';
   accountStatus?: 'active' | 'suspended';
   deletionRequestedAt?: string;
   purgeAfter?: string;

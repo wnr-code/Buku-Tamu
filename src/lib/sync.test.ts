@@ -76,6 +76,20 @@ describe('offline outbox', () => {
     expect((await db.outbox.toArray())[0].status).toBe('SYNCED');
   });
 
+  it('retries a user-restored outbox row from another device without rewriting its quota device ID', async () => {
+    const entry = await queueGuest(draft(), user);
+    const original = (await db.outbox.toArray())[0];
+    await db.outbox.update(original.id, { deviceId: '80000000-0000-4000-8000-000000000008', restoredFromBackup: true });
+    const pushed: OutboxItem[] = [];
+
+    const result = await syncPending(user.id, async (item) => { pushed.push(item); });
+    expect(result.synced).toBe(1);
+    expect(pushed).toHaveLength(1);
+    expect(pushed[0].deviceId).toBe('80000000-0000-4000-8000-000000000008');
+    expect((await db.outbox.get(original.id))?.status).toBe('SYNCED');
+    expect((await db.guests.get(entry.id))?.syncStatus).toBe('SYNCED');
+  });
+
   it('retains local data, records failure and backs off after rejection', async () => {
     const entry = await queueGuest(draft(), user);
     const result = await syncPending(user.id, async () => { throw new Error('Server unavailable'); });

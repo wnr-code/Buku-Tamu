@@ -11,6 +11,7 @@ import { validateGuestDraft } from '../lib/validation';
 import { resolveEventTheme, themeVariables } from '../lib/themes';
 import type { EventItem, EventType, GuestEntry } from '../types';
 import { Avatar, Badge, Button, Field, Input, Modal, Select, Toggle } from './UI';
+import { publicGuestPageUrl } from '../lib/public-links';
 
 export function GuestFormModal({ open, onClose, entry }: { open: boolean; onClose: () => void; entry?: GuestEntry | null }) {
   const { selectedEvent, events, addGuest, updateGuest, notify, isDemo, getEventPermissions } = useApp();
@@ -113,7 +114,7 @@ export function GuestFormModal({ open, onClose, entry }: { open: boolean; onClos
 export function QrModal({ event, open, onClose }: { event: EventItem | null; open: boolean; onClose: () => void }) {
   const { notify } = useApp();
   if (!event) return null;
-  const url = `${window.location.origin}/e/${event.publicSlug}#formulir`;
+  const url = publicGuestPageUrl(event.publicSlug, '#formulir');
   const copy = async () => {
     await navigator.clipboard.writeText(url);
     notify('Tautan disalin', 'Tautan halaman tamu siap dibagikan.');
@@ -134,7 +135,7 @@ export function QrModal({ event, open, onClose }: { event: EventItem | null; ope
       <div className="qr-code" data-qr-value={url}><QRCodeCanvas value={url} size={210} level="H" marginSize={2} bgColor="#ffffff" fgColor="#173f35" role="img" aria-label={`Kode QR halaman tamu ${event.name}: ${url}`} /></div>
       <div className="qr-modal__link"><Link2 size={16} /><span>{url.replace(/^https?:\/\//, '')}</span><button onClick={copy} aria-label="Salin tautan"><Copy size={16} /></button></div>
       <p>Pindai kode ini menggunakan kamera ponsel. Pastikan status acara aktif dan input mandiri diizinkan.</p>
-      <div className="qr-modal__actions"><Button variant="secondary" icon={<Download size={17} />} onClick={download}>Unduh QR</Button><Link to={`/e/${event.publicSlug}`} target="_blank" className="button button--primary button--md"><ExternalLink size={17} />Buka halaman</Link></div>
+      <div className="qr-modal__actions"><Button variant="secondary" icon={<Download size={17} />} onClick={download}>Unduh QR</Button><a href={url} target="_blank" rel="noreferrer" className="button button--primary button--md"><ExternalLink size={17} />Buka halaman</a></div>
     </div>
   </Modal>;
 }

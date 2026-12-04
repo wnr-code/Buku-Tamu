@@ -469,18 +469,6 @@ button { transition: background-color .18s ease, border-color .18s ease, color .
 .not-found { background: radial-gradient(ellipse at top, #edf5ee, #f6f8f5 60%); }
 .not-found h1 { color: #243d30; font-weight: 760; letter-spacing: -.8px; }
 
-/* Super-admin workspace keeps its own midnight/indigo identity. */
-.platform-shell { background: #f1f3f9; }
-.platform-sidebar { background: #101827; border-right-color: #273247; }
-.platform-sidebar nav > button { height: 46px; border-radius: 11px; }
-.platform-sidebar nav > button.active { background: rgba(124, 58, 237, .2); box-shadow: inset 3px 0 #a78bfa; }
-.platform-main { background: #f1f3f9; }
-.platform-topbar { backdrop-filter: blur(16px); }
-.admin-context-banner { border-radius: 16px; }
-.admin-kpis > article, .admin-panel { border-radius: 17px; }
-.admin-panel { box-shadow: 0 5px 18px rgba(30, 41, 59, .045); }
-.platform-access__card { border-radius: 24px; }
-
 /* Tablet and handset web layouts */
 @media (max-width: 1250px) {
   .sidebar { width: 244px; }

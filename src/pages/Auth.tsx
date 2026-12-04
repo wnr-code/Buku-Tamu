@@ -57,7 +57,7 @@ export default function Auth({ mode }: { mode: 'login' | 'register' | 'forgot' }
       if (isDemo) {
         if (mode === 'forgot') { setSent(true); return; }
         loginDemo();
-        notify(mode === 'register' ? 'Akun pratinjau siap' : 'Selamat datang kembali', 'Anda masuk ke mode pratinjau lokal dengan data contoh.', 'info');
+        notify(mode === 'register' ? 'Akun pratinjau siap' : 'Selamat datang kembali', 'Anda masuk ke mode coba dengan data contoh.', 'info');
         navigate(destination);
         return;
       }
@@ -86,7 +86,7 @@ export default function Auth({ mode }: { mode: 'login' | 'register' | 'forgot' }
     <main className="auth-main"><div className="auth-mobile-logo"><Logo to="/" /></div><div className="auth-card">
       {sent ? <div className="auth-sent"><span><Mail size={28} /></span><h1>{mode === 'register' ? 'Periksa email Anda' : 'Tautan pemulihan disiapkan'}</h1><p>{isDemo ? 'Ini adalah pratinjau. Tidak ada email yang benar-benar dikirim.' : mode === 'register' ? 'Jika pendaftaran berhasil, buka tautan konfirmasi yang kami kirim untuk mengaktifkan akun Anda.' : 'Jika akun dengan email tersebut terdaftar, Anda akan menerima petunjuk untuk mengatur ulang kata sandi.'}</p><Button variant="secondary" onClick={() => { setSent(false); if (mode === 'register') navigate('/login'); }}>Kembali ke halaman masuk</Button></div> : <>
         <div className="auth-heading"><span className="auth-heading__icon">{mode === 'forgot' ? <LockKeyhole size={22} /> : mode === 'register' ? <Sparkles size={22} /> : <BookOpenCheck size={22} />}</span><h1>{mode === 'forgot' ? 'Pulihkan kata sandi' : mode === 'register' ? 'Mulai catat momen Anda' : 'Selamat datang kembali'}</h1><p>{mode === 'forgot' ? 'Masukkan email akun Anda untuk menerima petunjuk pemulihan.' : mode === 'register' ? 'Satu akun untuk semua acara dan sambutan berharga.' : 'Masuk untuk mengelola acara dan buku tamu Anda.'}</p></div>
-        {isDemo && <div className="auth-demo-notice"><Sparkles size={17} /><div><strong>Mode pratinjau lokal</strong><p>Gunakan kredensial demo yang sudah terisi. Tidak ada autentikasi server atau email nyata.</p></div></div>}
+        {isDemo && <div className="auth-demo-notice"><Sparkles size={17} /><div><strong>Mode coba</strong><p>Gunakan kredensial demo yang sudah terisi. Tidak ada autentikasi server atau email nyata.</p></div></div>}
         {isAndroidApp && googleLoginEnabled && mode !== 'forgot' && !isDemo && <div className="auth-google-actions">
           <Button type="button" variant="secondary" size="lg" className="auth-google-button" loading={googleSubmitting} disabled={!supabase} onClick={() => void submitGoogle()}>
             <span className="auth-google-mark" aria-hidden="true">G</span>

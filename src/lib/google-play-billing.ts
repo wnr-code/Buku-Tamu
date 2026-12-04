@@ -13,6 +13,13 @@ export interface GooglePlayAvailableProduct {
   storeProduct: Product;
 }
 
+/** Play Billing reports an empty product query as "Product not found" (native plugin wording). */
+const GOOGLE_PLAY_PRODUCT_MISSING = /belum tersedia di Google Play|tidak ditemukan|not found|product.*unavailable|item.*unavailable/i;
+
+export function isGooglePlayProductMissing(message: string): boolean {
+  return GOOGLE_PLAY_PRODUCT_MISSING.test(message);
+}
+
 export function isAndroidBillingPlatform(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 }

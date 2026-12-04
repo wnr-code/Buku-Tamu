@@ -7,7 +7,7 @@
 ## Konfigurasi aplikasi
 
 - Application ID: `id.bukutamu.app`
-- Versi uji internal berikutnya: `versionCode 5`, `versionName 1.1.1` (`versionCode 4` sudah dipakai sebelumnya; artifact berikutnya wajib menggunakan code yang lebih tinggi).
+- Versi upload berikutnya: `versionCode 6`, `versionName 1.2.0` (`versionCode 4` dan `5` sudah dipakai sebelumnya; artifact berikutnya wajib menggunakan code yang lebih tinggi).
 - Android compile/target SDK: 36
 - Android Gradle Plugin: 8.9.1; Gradle wrapper: 8.11.1
 - Capacitor native plugin mensyaratkan JDK 21 pada konfigurasi kompilasi saat ini.

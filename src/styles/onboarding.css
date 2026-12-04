@@ -1,0 +1,53 @@
+/* Android first-launch introduction. Scoped to .onboarding; no external assets. */
+.onboarding {
+  position: fixed; inset: 0; z-index: 200;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto auto; gap: 16px;
+  padding: max(16px, env(safe-area-inset-top)) 22px max(22px, env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, #f5f9fc 0%, #e6f0f7 100%);
+  color: #17365c; overflow: hidden;
+}
+.onboarding__top { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
+.onboarding__brand { font-size: 17px; font-weight: 800; color: #102b54; letter-spacing: -.2px; }
+.onboarding__skip { border: 0; background: transparent; color: #4c6a86; font-size: 14px; font-weight: 700; padding: 8px 4px; }
+.onboarding__art { display: grid; place-items: center; min-height: 0; animation: ob-fade .5s ease both; }
+.onboarding__art svg { width: min(78vw, 310px); max-height: 100%; height: auto; }
+.onboarding__copy { text-align: left; }
+.onboarding__copy h1 { margin: 0 0 10px; font-size: 26px; line-height: 1.2; letter-spacing: -.4px; color: #102b54; animation: ob-rise .45s ease both; }
+.onboarding__copy p { margin: 0; font-size: 15px; line-height: 1.55; color: #3e5a74; animation: ob-rise .45s .06s ease both; }
+.onboarding__dots { display: flex; justify-content: center; gap: 8px; }
+.onboarding__dots button { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 99px; background: #b9cad8; transition: width .25s ease, background-color .25s ease; }
+.onboarding__dots button.active { width: 24px; background: #0b9a9c; }
+.onboarding__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.onboarding__actions .button { min-height: 50px; width: 100%; justify-content: center; }
+
+/* Illustration parts */
+.ob-row { opacity: 0; animation: ob-rise .5s ease forwards; }
+.ob-pop { opacity: 0; transform-box: fill-box; transform-origin: center; animation: ob-pop .45s cubic-bezier(.2, .9, .3, 1.2) forwards; }
+.ob-pulse { transform-box: fill-box; transform-origin: center; animation: ob-pulse 1.4s ease-in-out infinite; }
+.ob-flow { stroke-dashoffset: 0; animation: ob-flow 1.2s linear infinite; }
+.ob-scan { animation: ob-scan 2.4s ease-in-out infinite; }
+.ob-fade-in { opacity: 0; animation: ob-fade-in .4s ease forwards; }
+.ob-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: ob-draw .9s ease forwards; }
+.ob-draw--late { animation-delay: .7s; }
+.ob-drop { opacity: 0; animation: ob-drop .6s .2s ease forwards; }
+
+@keyframes ob-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ob-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ob-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes ob-pop { 0% { opacity: 0; transform: scale(.4); } 70% { opacity: 1; transform: scale(1.12); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes ob-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.5); opacity: .35; } }
+@keyframes ob-flow { to { stroke-dashoffset: -32; } }
+@keyframes ob-scan { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(136px); } }
+@keyframes ob-draw { to { stroke-dashoffset: 0; } }
+@keyframes ob-drop { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .onboarding *, .onboarding *::before, .onboarding *::after { animation: none !important; transition: none !important; }
+  .onboarding .ob-row, .onboarding .ob-pop, .onboarding .ob-drop, .onboarding .ob-fade-in { opacity: 1; }
+  .onboarding .ob-draw { stroke-dashoffset: 0; }
+}
+@media (max-height: 640px) {
+  .onboarding__copy h1 { font-size: 22px; }
+  .onboarding__copy p { font-size: 14px; }
+  .onboarding__art svg { width: min(60vw, 230px); }
+}

@@ -7,7 +7,6 @@ import { collectSyncedOutbox } from '../lib/offline-recovery';
 import { fetchAllGuestRows } from '../lib/guest-pagination';
 import { canCreateEvents, deriveEventPermissions, type EventPermissions } from '../lib/permissions';
 import { getSyncFailureNotificationsEnabled } from '../lib/preferences';
-import { stopPlatformPreview } from '../lib/platform-access';
 import { DEFAULT_FEATURE_FLAGS, FREE_ENTITLEMENT, normalizeEntitlement, normalizeFeatureFlags, parseCachedEntitlement, type Entitlement, type FeatureFlags } from '../lib/entitlement';
 import { canApplyTheme, getDefaultTheme, getTheme, resolveEventTheme } from '../lib/themes';
 import { isSupabaseConfigured, mapGuestRow, pushOutboxItem, supabase } from '../lib/supabase';
@@ -65,10 +64,11 @@ interface AppContextValue {
   revokeStaff: (id: string) => Promise<void>;
   syncNow: () => Promise<void>;
   refreshData: () => Promise<void>;
+  refreshLocalData: () => Promise<void>;
   notify: (title: string, description?: string, tone?: ToastMessage['tone']) => void;
   toasts: ToastMessage[];
   dismissToast: (id: number) => void;
-  logout: () => Promise<void>;
+  logout: (options?: { discardUnsynced?: boolean }) => Promise<void>;
   loginDemo: () => void;
 }
 
@@ -266,15 +266,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         role: row.role, status: row.status, canManageGuests: row.can_manage_guests,
         canExport: row.can_export, invitedAt: row.invited_at,
       }));
-      if (currentUser.role !== 'platform_admin') {
-        const ownsEvent = (eventRows || []).some((row) => row.owner_id === currentUser.id);
-        const onlyStaff = !ownsEvent && remoteStaff.some((member) => member.userId === currentUser.id && member.status === 'active');
-        const nextRole: AppUser['role'] = onlyStaff ? 'staff' : 'owner';
-        if (currentUser.role !== nextRole) {
-          const updatedUser = { ...currentUser, role: nextRole };
-          userRef.current = updatedUser;
-          setUser(updatedUser);
-        }
+      const ownsEvent = (eventRows || []).some((row) => row.owner_id === currentUser.id);
+      const onlyStaff = !ownsEvent && remoteStaff.some((member) => member.userId === currentUser.id && member.status === 'active');
+      const nextRole: AppUser['role'] = onlyStaff ? 'staff' : 'owner';
+      if (currentUser.role !== nextRole) {
+        const updatedUser = { ...currentUser, role: nextRole };
+        userRef.current = updatedUser;
+        setUser(updatedUser);
       }
       const reconciliation = await reconcileRemoteCache(
         currentUser.id,
@@ -318,7 +316,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           name: profile?.full_name || authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Pengguna',
           email: authUser.email || '',
           initials: (profile?.full_name || authUser.email || 'P').split(' ').map((word: string) => word[0]).slice(0, 2).join('').toUpperCase(),
-          role: profile?.is_platform_admin ? 'platform_admin' : 'owner',
+          role: 'owner',
           accountStatus: profile?.account_status || 'suspended',
           deletionRequestedAt: deletion?.requested_at,
           purgeAfter: deletion?.purge_after,
@@ -337,12 +335,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await db.meta.put({ key: 'active-account-id', value: appUser.id });
         if (mounted) setUser(appUser);
         userRef.current = appUser;
-        if (appUser.role === 'platform_admin') {
-          // The platform portal is not a tenant workspace; never bulk-load tenant rows here.
-          await reconcileRemoteCache(appUser.id, [], [], [], true);
-          if (mounted) setLoading(false);
-          return;
-        }
         await loadEntitlement(appUser.id);
         if (appUser.accountStatus !== 'suspended') await supabase.rpc('accept_pending_invitations');
         await loadLocal(appUser.id);
@@ -387,6 +379,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSelectedEventIdState(id);
     if (userRef.current) localStorage.setItem(`bukutamu.selected-event.${userRef.current.id}`, id);
   }, []);
+
+  const refreshLocalData = useCallback(async () => {
+    const currentUser = userRef.current;
+    if (currentUser) await loadLocal(currentUser.id);
+  }, [loadLocal]);
 
   const syncNow = useCallback(async () => {
     const currentUser = userRef.current;
@@ -494,7 +491,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const eventCreationBlockedReason = useMemo(() => {
     if (!user) return 'Masuk ke akun untuk membuat buku tamu.';
     if (!canCreateEvents(user, isDemo) || (!isDemo && features.event_creation === false)) return 'Pembuatan acara tidak tersedia untuk akun atau konfigurasi saat ini.';
-    if (eventLimit !== null && ownedEventCount >= eventLimit) return `Batas khusus ${eventLimit} acara pada akun ini telah tercapai. Hubungi Super Admin untuk meninjau pengaturan; acara lama tetap aman.`;
+    if (eventLimit !== null && ownedEventCount >= eventLimit) return `Batas acara khusus untuk akun ini (${eventLimit}) telah tercapai. Hubungi dukungan BukuTamu untuk meninjau batas; acara lama tetap aman.`;
     return null;
   }, [eventLimit, features.event_creation, isDemo, ownedEventCount, user]);
   const canCreateEvent = eventCreationBlockedReason === null;
@@ -522,7 +519,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         p_public_slug: event.publicSlug, p_self_service_enabled: event.selfServiceEnabled, p_theme_id: event.requestedThemeId,
       });
       if (error?.message.includes('ACCOUNT_EVENT_LIMIT_REACHED')) {
-        throw new Error('Batas khusus jumlah acara pada akun ini telah tercapai. Hubungi Super Admin untuk meninjau pengaturan; acara lama tetap aman.');
+        throw new Error('Batas acara khusus untuk akun ini telah tercapai. Hubungi dukungan BukuTamu untuk meninjau batas; acara lama tetap aman.');
       }
       if (error?.message.includes('FREE_EVENT_LIMIT_REACHED')) {
         throw new Error('Server yang terhubung masih menolak acara berdasarkan batas Free lama. Jumlah acara bukan batas paket yang disepakati; backend perlu diselaraskan. Acara yang sudah ada tetap aman.');
@@ -635,7 +632,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const currentUser = userRef.current;
     if (!currentUser) return;
     assertEventPermission(eventId, 'manageStaff');
-    if (!isDemo && features.team_management === false) throw new Error('Pengelolaan tim sedang dinonaktifkan oleh Super Admin.');
+    if (!isDemo && features.team_management === false) throw new Error('Pengelolaan tim sedang dinonaktifkan untuk akun ini.');
     if (!isDemo && supabase) {
       if (!navigator.onLine) throw new Error('Undangan petugas memerlukan koneksi.');
       const { data, error } = await supabase.rpc('invite_event_staff', {
@@ -657,7 +654,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const membership = await db.staff.get(id);
     if (!membership) throw new Error('Petugas tidak ditemukan pada akun ini.');
     assertEventPermission(membership.eventId, 'manageStaff');
-    if (!isDemo && features.team_management === false) throw new Error('Pengelolaan tim sedang dinonaktifkan oleh Super Admin.');
+    if (!isDemo && features.team_management === false) throw new Error('Pengelolaan tim sedang dinonaktifkan untuk akun ini.');
     if (!isDemo && supabase) {
       const { error } = await supabase.from('event_staff').update({ status: 'revoked' }).eq('id', id);
       if (error) throw new Error(error.message);
@@ -667,9 +664,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     notify('Akses petugas dicabut', 'Perubahan hak akses ditegakkan oleh RLS pada server.', 'info');
   }, [assertEventPermission, features.team_management, isDemo, loadLocal, notify]);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (options?: { discardUnsynced?: boolean }) => {
     if (isDemo) {
-      stopPlatformPreview();
       sessionStorage.setItem('demo.logged-out', '1');
       setUser(null);
       return;
@@ -677,7 +673,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const currentUser = userRef.current;
     if (currentUser) {
       const pending = await db.outbox.where('ownerId').equals(currentUser.id).and((item) => item.status !== 'SYNCED').count();
-      if (pending > 0) throw new Error(`${pending} perubahan belum terkirim. Sinkronkan dahulu agar data lokal tidak hilang saat logout.`);
+      if (pending > 0 && !options?.discardUnsynced) {
+        const error = new Error(`${pending} perubahan belum terkirim. Sinkronkan dahulu agar data lokal tidak hilang saat logout.`) as Error & { code?: string; pending?: number };
+        error.code = 'PENDING_UNSYNCED';
+        error.pending = pending;
+        throw error;
+      }
     }
     if (supabase) await supabase.auth.signOut({ scope: 'local' });
     if (currentUser) await clearAccountLocalData(currentUser.id);
@@ -687,7 +688,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [isDemo]);
 
   const loginDemo = useCallback(() => {
-    stopPlatformPreview();
     sessionStorage.removeItem('demo.logged-out');
     userRef.current = DEMO_USER;
     setUser(DEMO_USER);
@@ -705,7 +705,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value: AppContextValue = {
     user, loading, isDemo, isOnline, syncing, events, guests, staff, selectedEvent, selectedEventId, entitlement, features,
     setSelectedEventId, applyEventTheme, canCreateEvent, eventCreationBlockedReason, ownedEventCount, eventLimit, getEventPermissions, addGuest, updateGuest, deleteGuest, addEvent, updateEvent, changeEventPhoto, inviteStaff, revokeStaff,
-    syncNow, refreshData, notify, toasts, dismissToast, logout, loginDemo,
+    syncNow, refreshData, refreshLocalData, notify, toasts, dismissToast, logout, loginDemo,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

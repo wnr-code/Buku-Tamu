@@ -1,11 +1,13 @@
-import { lazy, Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { AndroidOnboarding } from './components/AndroidOnboarding';
 import { AppLayout } from './components/AppLayout';
 import { LoadingScreen } from './components/LoadingScreen';
 import { SuspendedAccount } from './components/SuspendedAccount';
 import { Toasts } from './components/UI';
 import { useApp } from './context/AppContext';
-import { canAccessPlatform, isPlatformPreviewActive } from './lib/platform-access';
+import { hasSeenOnboarding, markOnboardingSeen, shouldShowOnboarding } from './lib/onboarding';
 
 const Auth = lazy(() => import('./pages/Auth'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -13,8 +15,6 @@ const Events = lazy(() => import('./pages/Events'));
 const Guests = lazy(() => import('./pages/Guests'));
 const Legal = lazy(() => import('./pages/Legal'));
 const NotFound = lazy(() => import('./pages/NotFound'));
-const PlatformAdmin = lazy(() => import('./pages/PlatformAdmin'));
-const PlatformAccess = lazy(() => import('./pages/PlatformAccess'));
 const PublicEvent = lazy(() => import('./pages/PublicEvent'));
 const Reports = lazy(() => import('./pages/Reports'));
 const Settings = lazy(() => import('./pages/Settings'));
@@ -24,35 +24,30 @@ const ThemeGallery = lazy(() => import('./pages/ThemeGallery'));
 function RequireAuth({ children }: { children?: ReactNode }) {
   const { user, loading, isDemo } = useApp();
   const location = useLocation();
-  const previewActive = isDemo && isPlatformPreviewActive();
   if (loading) return <LoadingScreen />;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   if (!isDemo && user.accountStatus === 'suspended') return <SuspendedAccount />;
-  if (user.role === 'platform_admin' || previewActive) return <Navigate to="/platform" replace />;
   return children ? <>{children}</> : <AppLayout />;
 }
 
-function RequirePlatformAdmin({ children }: { children: ReactNode }) {
-  const { user, loading, isDemo } = useApp();
-  const previewActive = isDemo && isPlatformPreviewActive();
-  if (loading) return <LoadingScreen />;
-  if (!user) return <Navigate to={isDemo ? '/platform/access' : '/login'} replace state={{ from: '/platform' }} />;
-  if (!isDemo && user.accountStatus === 'suspended') return <SuspendedAccount />;
-  if (!canAccessPlatform(user.role, isDemo, previewActive)) return <Navigate to={isDemo ? '/platform/access' : '/app'} replace />;
-  return children;
-}
-
 function Home() {
-  const { user, loading, isDemo } = useApp();
-  const previewActive = isDemo && isPlatformPreviewActive();
+  const { user, loading } = useApp();
   if (loading) return <LoadingScreen />;
-  return <Navigate to={user && canAccessPlatform(user.role, isDemo, previewActive) ? '/platform' : user ? '/app' : '/login'} replace />;
+  return <Navigate to={user ? '/app' : '/login'} replace />;
 }
 
 export default function App() {
+  const location = useLocation();
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+  const native = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  const showOnboarding = !onboardingDismissed && shouldShowOnboarding({ native, pathname: location.pathname, seen: hasSeenOnboarding() });
+  const finishOnboarding = () => {
+    markOnboardingSeen();
+    setOnboardingDismissed(true);
+  };
   return <>
     <Suspense fallback={<LoadingScreen />}>
-    <Routes>
+    {showOnboarding ? <AndroidOnboarding onFinish={finishOnboarding} /> : <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/login" element={<Auth mode="login" />} />
       <Route path="/register" element={<Auth mode="register" />} />
@@ -70,10 +65,8 @@ export default function App() {
         <Route path="themes" element={<ThemeGallery />} />
         <Route path="settings" element={<Settings />} />
       </Route>
-      <Route path="/platform/access" element={<PlatformAccess />} />
-      <Route path="/platform" element={<RequirePlatformAdmin><PlatformAdmin /></RequirePlatformAdmin>} />
       <Route path="*" element={<NotFound />} />
-    </Routes>
+    </Routes>}
     </Suspense>
     <Toasts />
   </>;

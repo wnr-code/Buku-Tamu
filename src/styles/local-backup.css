@@ -1,0 +1,8 @@
+.local-backup-settings > .notice-warning { margin: 16px 22px 0; max-width: none; }
+.local-backup-settings > .local-backup-fields { padding-top: 18px; padding-bottom: 18px; }
+.local-backup-actions { justify-content: flex-start !important; flex-wrap: wrap; gap: 10px; }
+.local-backup-actions > .button { min-height: 44px; }
+@media (max-width: 640px) {
+  .local-backup-actions { flex-direction: column; align-items: stretch; }
+  .local-backup-actions > .button { width: 100%; }
+}

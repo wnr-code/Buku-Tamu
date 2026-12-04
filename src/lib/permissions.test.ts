@@ -4,7 +4,6 @@ import type { AppUser, EventItem, StaffMember } from '../types';
 
 const owner: AppUser = { id: 'owner-a', name: 'Owner', email: 'owner@example.com', initials: 'OW', role: 'owner' };
 const staffUser: AppUser = { id: 'staff-a', name: 'Staff', email: 'staff@example.com', initials: 'ST', role: 'staff' };
-const admin: AppUser = { id: 'admin-a', name: 'Admin', email: 'admin@example.com', initials: 'AD', role: 'platform_admin' };
 const event = (isOwnEvent?: boolean): EventItem => ({
   id: 'event-a', ownerId: 'local-account', isOwnEvent, name: 'Acara', type: 'Lainnya', organizer: '',
   startsAt: '2026-12-01T10:00:00.000Z', location: '', description: '', publicSlug: 'acara-a', status: 'active',
@@ -50,10 +49,4 @@ describe('event permission derivation', () => {
     expect(canCreateEvents({ ...owner, accountStatus: 'suspended' }, false)).toBe(false);
   });
 
-  it('keeps platform administration out of tenant workspace permissions', () => {
-    expect(deriveEventPermissions(event(true), admin, [], false)).toEqual(NO_EVENT_PERMISSIONS);
-    expect(canCreateEvents(admin, false)).toBe(false);
-    expect(canCreateEvents(staffUser, false)).toBe(false);
-    expect(canCreateEvents(owner, false)).toBe(true);
-  });
 });

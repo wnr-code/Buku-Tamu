@@ -1,0 +1,325 @@
+/*
+ * Android-only visual system. Scoped to html[data-app-platform='android'] so Web is untouched.
+ * Principles: flat surfaces, no decorative shapes behind icons, a full-width square bottom bar,
+ * neutral ink colours and the system UI font (Roboto on Android) instead of web display fonts.
+ */
+html[data-app-platform='android'] {
+  color-scheme: light;
+  --android-font: Roboto, 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --android-paper: #f5f5f3;
+  --android-card: #ffffff;
+  --android-ink: #1a1d21;
+  --android-ink-soft: #3c4248;
+  --android-muted: #6b7280;
+  --android-line: #e3e5e8;
+  --android-line-strong: #cdd1d6;
+  --android-accent: #1a1d21;
+  --android-accent-soft: #6b7280;
+  --android-radius: 14px;
+  --android-radius-sm: 10px;
+
+  /* Re-map shared tokens so components that inherit them follow the neutral palette. */
+  --green-950: #1a1d21;
+  --green-900: #1a1d21;
+  --green-800: #2b3036;
+  --green-700: #1a1d21;
+  --green-600: #2b3036;
+  --green-100: #ececee;
+  --green-50: #f5f5f3;
+  --gold: #8a6d2b;
+  --gold-light: #f3eee1;
+  --ink: var(--android-ink);
+  --muted: var(--android-muted);
+  --line: var(--android-line);
+  --surface: var(--android-card);
+  --page: var(--android-paper);
+  --shadow-sm: none;
+  --shadow-lg: 0 12px 32px rgba(26, 29, 33, .16);
+}
+
+/* Font: one system family everywhere except code-like text. */
+html[data-app-platform='android'] body,
+html[data-app-platform='android'] body *:not(.mono):not(code):not(kbd):not(pre) {
+  font-family: var(--android-font) !important;
+  letter-spacing: 0;
+}
+html[data-app-platform='android'] h1,
+html[data-app-platform='android'] h2,
+html[data-app-platform='android'] h3,
+html[data-app-platform='android'] h4,
+html[data-app-platform='android'] .page-content h1,
+html[data-app-platform='android'] .page-content h2 {
+  font-weight: 600 !important;
+  letter-spacing: -.01em;
+  color: var(--android-ink);
+}
+
+html[data-app-platform='android'] body,
+html[data-app-platform='android'] .app-shell,
+html[data-app-platform='android'] .main-shell,
+html[data-app-platform='android'] .page-content {
+  background: var(--android-paper);
+  color: var(--android-ink);
+}
+
+html[data-app-platform='android'] :focus-visible { outline: 2px solid var(--android-accent); outline-offset: 2px; }
+
+/* Top bar: flat paper with a hairline. */
+html[data-app-platform='android'] .topbar {
+  color: var(--android-ink);
+  background: var(--android-paper);
+  border-bottom: 1px solid var(--android-line);
+  box-shadow: none;
+}
+html[data-app-platform='android'] .topbar__title > div > span {
+  color: var(--android-muted);
+  font-weight: 600;
+  letter-spacing: .08em;
+}
+html[data-app-platform='android'] .topbar__title h1 {
+  color: var(--android-ink);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+/* Icon-only controls: no background, border, radius or shadow. Only the glyph is visible. */
+html[data-app-platform='android'] .icon-button,
+html[data-app-platform='android'] .notification-button,
+html[data-app-platform='android'] .mobile-menu,
+html[data-app-platform='android'] .sidebar-close,
+html[data-app-platform='android'] .topbar-add,
+html[data-app-platform='android'] .topbar .sync-pill,
+html[data-app-platform='android'] .topbar__actions .sync-pill,
+html[data-app-platform='android'] .filter-icon-button,
+html[data-app-platform='android'] .modal__header .icon-button,
+html[data-app-platform='android'] .toast button,
+html[data-app-platform='android'] .toasts button {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--android-ink) !important;
+}
+html[data-app-platform='android'] .topbar-add,
+html[data-app-platform='android'] .topbar .mobile-menu,
+html[data-app-platform='android'] .topbar .notification-button,
+html[data-app-platform='android'] .topbar .sync-pill {
+  width: auto;
+  min-width: 0;
+  padding: 4px;
+}
+html[data-app-platform='android'] .topbar-add { color: var(--android-accent) !important; }
+html[data-app-platform='android'] .icon-button:active,
+html[data-app-platform='android'] .mobile-menu:active,
+html[data-app-platform='android'] .topbar-add:active { opacity: .55; }
+
+/* Surfaces: flat cards with a hairline. */
+html[data-app-platform='android'] .panel,
+html[data-app-platform='android'] .stat-card,
+html[data-app-platform='android'] .dashboard-shortcut,
+html[data-app-platform='android'] .plan-card,
+html[data-app-platform='android'] .card,
+html[data-app-platform='android'] .event-card,
+html[data-app-platform='android'] .dashboard-quota,
+html[data-app-platform='android'] .table-wrap,
+html[data-app-platform='android'] .modal,
+html[data-app-platform='android'] .welcome-row {
+  background: var(--android-card);
+  border: 1px solid var(--android-line);
+  border-radius: var(--android-radius);
+  box-shadow: none;
+}
+html[data-app-platform='android'] .welcome-row::after { display: none; }
+html[data-app-platform='android'] .welcome-kicker { color: var(--android-muted); font-weight: 600; }
+html[data-app-platform='android'] .welcome-row h2 { color: var(--android-ink); font-weight: 600; }
+html[data-app-platform='android'] .welcome-row > div:first-child > p:last-child { color: var(--android-muted); }
+html[data-app-platform='android'] .welcome-row > div:first-child > p:last-child strong { color: var(--android-ink); }
+html[data-app-platform='android'] .stat-card__value,
+html[data-app-platform='android'] .attendee-count { font-weight: 600; color: var(--android-ink); }
+html[data-app-platform='android'] .dashboard-shortcut:active { border-color: var(--android-line-strong); }
+
+/* Buttons: neutral ink primary, outlined secondary. */
+html[data-app-platform='android'] .button--primary {
+  background: var(--android-accent);
+  border-radius: var(--android-radius-sm);
+  box-shadow: none;
+}
+html[data-app-platform='android'] .button--primary:hover:not(:disabled) {
+  background: #32373d;
+  box-shadow: none;
+  transform: none;
+}
+html[data-app-platform='android'] .button--secondary {
+  background: var(--android-card);
+  border: 1px solid var(--android-line-strong);
+  border-radius: var(--android-radius-sm);
+  color: var(--android-ink);
+}
+
+/* Inputs: plain field with a hairline. */
+html[data-app-platform='android'] input:not([type='checkbox']):not([type='radio']),
+html[data-app-platform='android'] select,
+html[data-app-platform='android'] textarea {
+  background: var(--android-card);
+  border-color: var(--android-line-strong);
+  border-radius: var(--android-radius-sm);
+}
+html[data-app-platform='android'] input:focus-visible,
+html[data-app-platform='android'] select:focus-visible,
+html[data-app-platform='android'] textarea:focus-visible { outline: 2px solid var(--android-accent); outline-offset: 1px; }
+
+/* Bottom navigation: full-width, square, flush with the screen edge. No float, no radius, no shadow. */
+html[data-app-platform='android'] .mobile-bottom-nav {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  top: auto !important;
+  width: 100% !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  background: var(--android-card) !important;
+  border: 0 !important;
+  border-top: 1px solid var(--android-line) !important;
+  height: calc(64px + env(safe-area-inset-bottom)) !important;
+  padding: 6px 0 calc(6px + env(safe-area-inset-bottom)) !important;
+  justify-content: space-around;
+  align-items: stretch;
+}
+html[data-app-platform='android'] .mobile-bottom-nav > a {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 2px;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--android-muted) !important;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.1;
+}
+html[data-app-platform='android'] .mobile-bottom-nav > a > svg {
+  box-sizing: content-box;
+  width: 22px;
+  height: 22px;
+  padding: 0 !important;
+  background: transparent !important;
+  border-radius: 0 !important;
+  color: inherit;
+}
+html[data-app-platform='android'] .mobile-bottom-nav > a.active {
+  color: var(--android-ink) !important;
+  font-weight: 700;
+}
+html[data-app-platform='android'] .mobile-bottom-nav > a.active > svg {
+  background: transparent !important;
+  color: var(--android-ink) !important;
+}
+html[data-app-platform='android'] .mobile-bottom-nav .mobile-add { display: none !important; }
+
+/* Notices: neutral tint with a hairline, no decorative shape. */
+html[data-app-platform='android'] .preview-notice,
+html[data-app-platform='android'] .offline-banner {
+  background: #f3f0e6;
+  border: 1px solid #e3dcc6;
+  border-radius: var(--android-radius-sm);
+  color: #4d4220;
+}
+
+/* Icon-only controls never show a focus box; the glyph itself is the affordance. */
+html[data-app-platform='android'] .icon-button:focus-visible,
+html[data-app-platform='android'] .mobile-menu:focus-visible,
+html[data-app-platform='android'] .sidebar-close:focus-visible,
+html[data-app-platform='android'] .topbar-add:focus-visible,
+html[data-app-platform='android'] .topbar .sync-pill:focus-visible,
+html[data-app-platform='android'] .filter-icon-button:focus-visible,
+html[data-app-platform='android'] .toast button:focus-visible { outline: none; }
+
+/* Primary buttons use one colour for fill and edge. */
+html[data-app-platform='android'] .button--primary,
+html[data-app-platform='android'] .button--primary:hover:not(:disabled) { border-color: var(--android-accent); }
+
+/* Pull-to-refresh indicator, drawn just under the top bar. */
+html[data-app-platform='android'] .pull-refresh {
+  position: fixed;
+  top: calc(64px + env(safe-area-inset-top));
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  overflow: hidden;
+  background: var(--android-paper);
+  color: var(--android-muted);
+  font-size: 12px;
+  font-weight: 500;
+  transition: height .12s ease;
+}
+
+/* Plan cards: description and secondary groups are hidden until asked for. */
+html[data-app-platform='android'] .payment-plan__toggle {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--android-muted);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+html[data-app-platform='android'] .payment-plan__description {
+  margin: 0;
+  color: var(--android-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+html[data-app-platform='android'] .payment-other-toggle {
+  width: 100%;
+  margin-top: 10px;
+  padding: 11px 12px;
+  border: 1px dashed var(--android-line-strong);
+  border-radius: var(--android-radius-sm);
+  background: transparent;
+  color: var(--android-ink-soft);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Final guard: icon-only controls stay glyph-only in every state (rest, hover, focus, active). */
+html[data-app-platform='android'] .topbar-add,
+html[data-app-platform='android'] .topbar-add:hover,
+html[data-app-platform='android'] .topbar-add:focus,
+html[data-app-platform='android'] .topbar-add:active,
+html[data-app-platform='android'] .mobile-menu:hover,
+html[data-app-platform='android'] .mobile-menu:focus,
+html[data-app-platform='android'] .mobile-menu:active,
+html[data-app-platform='android'] .notification-button:hover,
+html[data-app-platform='android'] .notification-button:focus,
+html[data-app-platform='android'] .notification-button:active,
+html[data-app-platform='android'] .sidebar-close,
+html[data-app-platform='android'] .sidebar-close:hover,
+html[data-app-platform='android'] .sidebar-close:focus,
+html[data-app-platform='android'] .sidebar-close:active,
+html[data-app-platform='android'] .modal__header .icon-button:hover,
+html[data-app-platform='android'] .modal__header .icon-button:focus,
+html[data-app-platform='android'] .modal__header .icon-button:active,
+html[data-app-platform='android'] .icon-button:hover,
+html[data-app-platform='android'] .icon-button:focus,
+html[data-app-platform='android'] .icon-button:active {
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  outline: none;
+}

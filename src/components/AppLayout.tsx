@@ -1,10 +1,10 @@
-import { BarChart3, Bell, BookOpenCheck, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, CloudOff, Command, ExternalLink, LayoutDashboard, LogOut, Menu, Palette, Plus, RefreshCw, Search, Settings, Sparkles, UsersRound, Wifi, X } from '../icons';
-import { useCallback, useEffect, useState } from 'react';
+import { BarChart3, Bell, BookOpenCheck, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, CloudOff, Command, ExternalLink, LayoutDashboard, LoaderCircle, LogOut, Menu, Palette, Plus, RefreshCw, Search, Settings, Sparkles, UsersRound, Wifi, X } from '../icons';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { GuestFormModal } from './EventModals';
 import { Logo } from './Logo';
-import { Avatar, Badge, Button } from './UI';
+import { Avatar, Badge, Button, Modal } from './UI';
 
 const mainNav = [
   { to: '/app', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -38,7 +38,11 @@ const titles: Record<string, { title: string; eyebrow: string }> = {
 };
 
 export function AppLayout() {
-  const { user, events, selectedEvent, setSelectedEventId, guests, isDemo, isOnline, syncing, syncNow, logout, notify, getEventPermissions, entitlement, ownedEventCount, eventLimit } = useApp();
+  const { user, events, selectedEvent, setSelectedEventId, guests, isDemo, isOnline, syncing, syncNow, refreshData, logout, notify, getEventPermissions, entitlement, ownedEventCount, eventLimit } = useApp();
+  const [pullDistance, setPullDistance] = useState(0);
+  const [pullRefreshing, setPullRefreshing] = useState(false);
+  const [unsyncedLogoutCount, setUnsyncedLogoutCount] = useState<number | null>(null);
+  const pullBusyRef = useRef(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [eventMenu, setEventMenu] = useState(false);
   const [userMenu, setUserMenu] = useState(false);
@@ -74,16 +78,84 @@ export function AppLayout() {
     return () => window.removeEventListener('keydown', handleKey);
   }, [navigate]);
 
-  const doLogout = async () => {
-    try { await logout(); navigate('/login'); }
-    catch (error) { setUserMenu(false); notify('Logout ditunda', error instanceof Error ? error.message : 'Sinkronkan perubahan dahulu.', 'error'); }
+  // Android pull-to-refresh: drag down from the top of the page to reload local data and sync when online.
+  useEffect(() => {
+    if (!isNativeAndroid) return;
+    const el = document.querySelector<HTMLElement>('.page-content');
+    if (!el) return;
+    const threshold = 64;
+    let startY = 0;
+    let tracking = false;
+    let distance = 0;
+    const onStart = (event: TouchEvent) => {
+      tracking = el.scrollTop <= 0 && !pullBusyRef.current;
+      startY = event.touches[0]?.clientY ?? 0;
+    };
+    const onMove = (event: TouchEvent) => {
+      if (!tracking) return;
+      const dy = (event.touches[0]?.clientY ?? 0) - startY;
+      distance = dy > 0 ? Math.min(96, dy * 0.5) : 0;
+      setPullDistance(distance);
+    };
+    const onEnd = async () => {
+      if (!tracking) return;
+      tracking = false;
+      const ready = distance >= threshold;
+      distance = 0;
+      if (!ready) { setPullDistance(0); return; }
+      pullBusyRef.current = true;
+      setPullRefreshing(true);
+      setPullDistance(threshold);
+      try {
+        await refreshData();
+        if (!isDemo && navigator.onLine) await syncNow();
+      } catch (error) {
+        notify('Pembaruan belum selesai', error instanceof Error ? error.message : 'Coba lagi saat koneksi stabil.', 'error');
+      } finally {
+        pullBusyRef.current = false;
+        setPullRefreshing(false);
+        setPullDistance(0);
+      }
+    };
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: true });
+    el.addEventListener('touchend', onEnd);
+    el.addEventListener('touchcancel', onEnd);
+    return () => {
+      el.removeEventListener('touchstart', onStart);
+      el.removeEventListener('touchmove', onMove);
+      el.removeEventListener('touchend', onEnd);
+      el.removeEventListener('touchcancel', onEnd);
+    };
+  }, [isNativeAndroid, isDemo, refreshData, syncNow, notify]);
+
+  const doLogout = async (options?: { discardUnsynced?: boolean }) => {
+    try { await logout(options); setUnsyncedLogoutCount(null); navigate('/login'); }
+    catch (error) {
+      setUserMenu(false);
+      const coded = error as Error & { code?: string; pending?: number };
+      if (coded.code === 'PENDING_UNSYNCED') { setUnsyncedLogoutCount(coded.pending ?? 0); return; }
+      notify('Logout ditunda', error instanceof Error ? error.message : 'Sinkronkan perubahan dahulu.', 'error');
+    }
+  };
+  const retryLogoutAfterSync = async () => {
+    await syncNow();
+    await doLogout();
   };
 
   return <div className="app-shell">
+    <Modal open={unsyncedLogoutCount !== null} onClose={() => setUnsyncedLogoutCount(null)} title="Ada perubahan belum terkirim" description={`${unsyncedLogoutCount ?? 0} perubahan belum sampai ke server.`} size="sm">
+      <p className="modal-explanation">Jika keluar sekarang, perubahan ini dihapus dari perangkat dan tidak dapat dipulihkan dari akun ini. Kirim ulang dahulu, atau buat cadangan lewat Pengaturan &gt; Offline &amp; sinkronisasi.</p>
+      <div className="modal__footer">
+        <Button variant="ghost" onClick={() => setUnsyncedLogoutCount(null)}>Batal</Button>
+        <Button variant="secondary" disabled={!isOnline} onClick={() => void retryLogoutAfterSync()}>Kirim ulang lalu keluar</Button>
+        <Button variant="danger" onClick={() => void doLogout({ discardUnsynced: true })}>Keluar & hapus</Button>
+      </div>
+    </Modal>
     {sidebarOpen && <button className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} aria-label="Tutup navigasi" />}
     <aside className={`sidebar ${sidebarOpen ? 'sidebar--open' : ''}`}>
       <div className="sidebar__top"><Logo /><button className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu"><X size={20} /></button></div>
-      {isDemo && <div className="demo-label"><Sparkles size={13} />Mode pratinjau lokal</div>}
+      {isDemo && <div className="demo-label"><Sparkles size={13} />Mode coba</div>}
       <div className="event-switcher-wrap">
         <button className="event-switcher" onClick={() => setEventMenu((open) => !open)} aria-expanded={eventMenu}>
           <Avatar name={selectedEvent?.name || 'Acara'} src={selectedEvent?.photoUrl} square />
@@ -98,7 +170,7 @@ export function AppLayout() {
         {managementNav.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} className={({ isActive }) => isActive ? 'active' : ''}><Icon size={19} /><span>{label}</span></NavLink>)}
       </nav>
       <div className="sidebar__bottom">
-        <div className="plan-card"><div><span><Sparkles size={15} />Paket {entitlement.planName}</span><Badge tone={entitlement.source === 'server' ? 'green' : 'gold'}>{isDemo ? 'Demo' : entitlement.source === 'cache' ? 'Cache' : entitlement.status === 'trialing' ? 'Uji coba' : entitlement.status === 'active' ? 'Aktif' : entitlement.status}</Badge></div><p>{isDemo ? 'Data contoh; kuota production tidak diterapkan.' : eventLimit === null ? `${ownedEventCount} acara; jumlah acara paket tidak dibatasi.` : `${ownedEventCount}/${eventLimit} acara · batas khusus akun.`}</p><Link to="/app/settings">Lihat informasi paket<ChevronRight size={14} /></Link></div>
+        <div className="plan-card"><div><span><Sparkles size={15} />Paket {entitlement.planName}</span><Badge tone={entitlement.source === 'server' ? 'green' : 'gold'}>{isDemo ? 'Coba' : entitlement.source === 'cache' ? 'Cache' : entitlement.status === 'trialing' ? 'Uji coba' : entitlement.status === 'active' ? 'Aktif' : entitlement.status}</Badge></div><p>{isDemo ? 'Data contoh; kuota tidak diterapkan.' : eventLimit === null ? `${ownedEventCount} acara; jumlah acara paket tidak dibatasi.` : `${ownedEventCount}/${eventLimit} acara · batas khusus akun.`}</p><Link to="/app/settings">Lihat informasi paket<ChevronRight size={14} /></Link></div>
         <div className="sidebar-user-wrap">
           <button className="sidebar-user" onClick={() => setUserMenu((open) => !open)}><Avatar name={user?.name || 'Pengguna'} /><span><strong>{user?.name}</strong><small>{user?.email}</small></span><ChevronDown size={15} /></button>
           {userMenu && <div className="user-menu"><div><strong>{user?.name}</strong><span>{isDemo ? 'Akun demonstrasi' : user?.email}</span></div><Link to="/app/settings"><Settings size={16} />Pengaturan akun</Link><button onClick={() => void doLogout()}><LogOut size={16} />Keluar</button></div>}
@@ -122,6 +194,10 @@ export function AppLayout() {
           <Button className="topbar-add" icon={<Plus size={18} />} onClick={openGuestModal} disabled={!canManageGuests} title={!canManageGuests ? 'Peran Anda hanya dapat melihat data pada acara ini' : undefined}>Catat tamu</Button>
         </div>
       </header>
+      {isNativeAndroid && (pullDistance > 0 || pullRefreshing) && <div className="pull-refresh" role="status" aria-live="polite" style={{ height: pullRefreshing ? 44 : pullDistance }}>
+        <LoaderCircle className={pullRefreshing ? 'spin' : undefined} size={18} />
+        <span>{pullRefreshing ? 'Memperbarui…' : pullDistance >= 64 ? 'Lepaskan untuk memperbarui' : 'Tarik untuk memperbarui'}</span>
+      </div>}
       <div className="page-content"><Outlet context={{ openGuestModal } satisfies AppOutletContext} /></div>
     </main>
     <nav className="mobile-bottom-nav" aria-label="Navigasi seluler">{isNativeAndroid ? androidBottomNav.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => isActive ? 'active' : ''}>{({ isActive }) => <><Icon size={21} weight={isActive ? 'fill' : 'regular'} /><span>{label}</span></>}</NavLink>) : <>{mainNav.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => isActive ? 'active' : ''}>{({ isActive }) => <><Icon size={22} weight={isActive ? 'fill' : 'regular'} /><span>{label === 'Acara saya' ? 'Acara' : label === 'Buku tamu' ? 'Tamu' : label}</span></>}</NavLink>)}<button onClick={openGuestModal} className="mobile-add" aria-label="Catat tamu" disabled={!canManageGuests}><Plus size={22} weight="bold" /><span className="mobile-add__label">Catat</span></button></>}</nav>

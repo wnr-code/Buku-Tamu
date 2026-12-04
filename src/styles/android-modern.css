@@ -395,6 +395,7 @@ html[data-app-platform='android'] .current-plan-card {
   box-shadow: 0 9px 24px rgba(14, 42, 78, .16);
 }
 html[data-app-platform='android'] .current-plan-card:after { color: rgba(255, 210, 117, .08); }
+html[data-app-platform='android'] .current-plan-card h3 { color: #f5f8f5 !important; }
 html[data-app-platform='android'] .current-plan-card li { border-color: rgba(214, 229, 245, .13); background: rgba(255, 255, 255, .055); }
 html[data-app-platform='android'] .current-plan-card li > svg { color: #f3c463; }
 html[data-app-platform='android'] .payment-section { border-color: #dfe8f1; }

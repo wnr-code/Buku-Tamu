@@ -1,0 +1,6 @@
+/* Warning notice used by Settings, offline sync, and local backup. */
+.notice-warning { display: flex; gap: 10px; padding: 16px; background: #faf2e1; color: #a08148; border-radius: 9px; max-width: 750px; margin-top: 16px; }
+.notice-warning strong { font-size: 12px; }
+.notice-warning p { font-size: 12px; line-height: 1.6; margin-top: 4px; }
+.notice-warning strong { font-size: 13px; }
+.notice-warning p { font-size: 12px; }

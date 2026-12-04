@@ -21,7 +21,7 @@ export function deriveEventPermissions(
   memberships: StaffMember[],
   isDemo: boolean,
 ): EventPermissions {
-  if (!event || !user || user.role === 'platform_admin' || (!isDemo && user.accountStatus === 'suspended')) return NO_EVENT_PERMISSIONS;
+  if (!event || !user || (!isDemo && user.accountStatus === 'suspended')) return NO_EVENT_PERMISSIONS;
   // Undefined supports demo records and caches created before ownership metadata existed.
   const ownsEvent = isDemo || event.isOwnEvent === true || (event.isOwnEvent === undefined && user.role === 'owner');
   if (ownsEvent) return { manageEvent: true, manageGuests: true, exportGuests: true, manageStaff: true };

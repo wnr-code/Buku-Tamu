@@ -85,7 +85,7 @@ export default function ThemeGallery() {
 
   const restorePurchases = async () => {
     if (isDemo) {
-      notify('Pemulihan pembelian tidak tersedia', 'Mode demo tidak terhubung ke akun atau transaksi production.', 'info');
+      notify('Pemulihan pembelian tidak tersedia', 'Mode coba tidak terhubung ke akun atau transaksi.', 'info');
       return;
     }
     if (!isOnline) {
@@ -115,7 +115,7 @@ export default function ThemeGallery() {
     </section>
 
     {storedThemeId && storedThemeId !== activeTheme.id && <div className="theme-fallback-notice"><ShieldCheck size={18} /><div><strong>Fallback Free sedang digunakan</strong><p>Tema tersimpan memerlukan entitlement aktif atau tidak lagi tersedia. Pilihan tersimpan tidak dihapus.</p></div></div>}
-    {!galleryEnabled && <div className="theme-fallback-notice"><LockKeyhole size={18} /><div><strong>Galeri dinonaktifkan Super Admin</strong><p>Tema aktif tetap berjalan, tetapi perubahan tema sedang tidak tersedia.</p></div></div>}
+    {!galleryEnabled && <div className="theme-fallback-notice"><LockKeyhole size={18} /><div><strong>Galeri sedang dinonaktifkan</strong><p>Tema aktif tetap berjalan, tetapi perubahan tema sedang tidak tersedia.</p></div></div>}
 
     <section className="theme-filter-bar" aria-label="Filter tema">
       <div className="theme-filter-label"><Filter size={17} /><span>Filter koleksi</span></div>

@@ -3,10 +3,7 @@ import { AlertTriangle, Check, Info, LoaderCircle, RefreshCw, ShieldCheck, Spark
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Button } from './UI';
 import { useApp } from '../context/AppContext';
-import {
-  getGooglePlayPurchases, isAndroidBillingPlatform,
-  loadGooglePlayPlanProducts, purchaseGooglePlayPlan, type GooglePlayAvailableProduct,
-} from '../lib/google-play-billing';
+import { getGooglePlayPurchases, isAndroidBillingPlatform, isGooglePlayProductMissing, loadGooglePlayPlanProducts, purchaseGooglePlayPlan, type GooglePlayAvailableProduct, getFreshGooglePlayPlan } from '../lib/google-play-billing';
 import { workerApiFetch } from '../lib/supabase';
 import { runExclusively, TimeoutError, withTimeout } from '../lib/with-timeout';
 
@@ -49,6 +46,7 @@ interface GooglePlayVerificationResponse {
 }
 
 const ACTIVE_ORDER_KEY = (userId: string) => `bukutamu.pending-billing-order:${userId}`;
+const PLAY_PRODUCT_HINT = 'Periksa: aplikasi dipasang dari Google Play (track internal testing) dengan akun tester yang terdaftar; produk dan base plan berstatus Active di Play Console; harga IDR sama dengan katalog. APK debug dari GitHub tidak dapat membeli.';
 const CHECKOUT_KEY = (userId: string, productCode: string) => `bukutamu.checkout-key:${userId}:${productCode}`;
 const ORDER_ID = /^[0-9a-f-]{36}$/i;
 const GOOGLE_PLAY_RESTORE_TIMEOUT_MS = 20_000;
@@ -101,6 +99,9 @@ export function PaymentPlans() {
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState('');
   const [catalogEndpointMissing, setCatalogEndpointMissing] = useState(false);
+  const [openPlanDetail, setOpenPlanDetail] = useState<string | null>(null);
+  const [showOtherPlans, setShowOtherPlans] = useState(false);
+  const [showRecoveryGuide, setShowRecoveryGuide] = useState(false);
   const [googlePlayProducts, setGooglePlayProducts] = useState<Record<string, GooglePlayAvailableProduct | null>>({});
   const [googlePlayProductsLoading, setGooglePlayProductsLoading] = useState(false);
   const [googlePlayProductsError, setGooglePlayProductsError] = useState('');
@@ -290,6 +291,8 @@ export function PaymentPlans() {
         idempotencyKey = crypto.randomUUID();
         safeSet(keyName, idempotencyKey);
       }
+      // Confirm the Play product first: a missing product must not leave a server order behind.
+      await getFreshGooglePlayPlan(product);
       checkoutRequestStarted = true;
       const response = await withTimeout((signal: AbortSignal) => workerApiFetch('/payments/google-play/checkout', {
         method: 'POST', signal,
@@ -424,6 +427,8 @@ export function PaymentPlans() {
         setOrderError(`Worker merespons HTTP ${failure.status}${failure.code ? ` · ${failure.code}` : ''} sebelum checkout Google Play dimulai. ${message} Tidak ada entitlement yang diaktifkan.`);
       } else if (checkoutRequestStarted) {
         setOrderError(`Panggilan checkout tidak menerima respons HTTP dari Worker (timeout/koneksi terputus). Google Play belum dibuka oleh aplikasi dan status pesanan belum diketahui. ${message} Periksa koneksi lalu coba lagi dengan tombol yang sama.`);
+      } else if (isGooglePlayProductMissing(message)) {
+        setOrderError(`Produk Premium belum ditemukan di Google Play untuk instalasi ini. ${PLAY_PRODUCT_HINT}`);
       } else {
         setOrderError(message);
       }
@@ -656,7 +661,7 @@ export function PaymentPlans() {
   const verifiedAtLabel = Number.isFinite(verifiedAt) && verifiedAt > 0
     ? new Date(verifiedAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : 'waktu tidak tersedia';
   const entitlementStatus = isDemo
-    ? 'Pratinjau lokal · server tidak dihubungi'
+    ? 'Mode coba · belum tersambung ke server'
     : entitlement.source === 'server'
       ? `${isOnline ? 'Online' : 'Offline'} · ${isOnline ? 'diverifikasi' : 'terakhir diverifikasi'} ${verifiedAtLabel}`
       : entitlement.source === 'cache'
@@ -664,10 +669,10 @@ export function PaymentPlans() {
         : 'Status verifikasi belum tersedia';
 
   return <section className="panel settings-section payment-section">
-    <header><div><h3>Paket kuota tamu</h3><p>Lisensi akun dibagikan ke semua acara. Kuota menghitung total orang pada catatan tamu; katalog pembelian dimuat terpisah melalui API.</p></div><div className="payment-entitlement-status"><Badge tone={entitlement.source === 'server' ? 'green' : 'neutral'} dot>{isDemo ? 'Data demo' : entitlement.source === 'server' ? 'Kuota server' : 'Kuota cache'}</Badge><small>{entitlementStatus}</small></div></header>
+    <header><div><h3>Paket kuota tamu</h3><p>Lisensi berlaku untuk semua acara Anda. Kuota menghitung seluruh tamu yang tercatat.</p></div><div className="payment-entitlement-status"><Badge tone={entitlement.source === 'server' ? 'green' : 'neutral'} dot>{isDemo ? 'Data demo' : entitlement.source === 'server' ? 'Kuota server' : 'Kuota cache'}</Badge><small>{entitlementStatus}</small></div></header>
     {canViewAccountQuota ? <div className="payment-current-quota"><span><Sparkles size={17} />{quotaSummary}</span>{entitlement.guestReserved > 0 && <small>{new Intl.NumberFormat('id-ID').format(entitlement.guestReserved)} tamu dialokasikan untuk sinkronisasi perangkat.</small>}{entitlement.guestQuotaExpiresAt && <small>Paket aktif hingga {new Date(entitlement.guestQuotaExpiresAt).toLocaleDateString('id-ID')}.</small>}</div> : <div className="payment-current-quota"><span><Info size={17} />Kuota tamu mengikuti pemilik akun masing-masing acara.</span><small>Hubungi pemilik acara jika sinkronisasi tertahan karena kuota.</small></div>}
 
-    {isDemo && <div className="payment-notice"><Info size={17} /><span>Mode pratinjau tidak membuat pesanan atau mengubah kuota production.</span></div>}
+    {isDemo && <div className="payment-notice"><Info size={17} /><span>Mode coba tidak membuat pesanan atau mengubah kuota.</span></div>}
     {!isDemo && !canBuy && <div className="payment-notice"><Info size={17} /><span>Pembelian tersedia untuk pemilik akun. Petugas dapat terus mencatat tamu sesuai akses acara.</span></div>}
     {canBuy && <>
       <div className="payment-catalog-heading"><div><h4>Katalog paket</h4><p>Daftar produk dan ketersediaan checkout berasal dari Worker API.</p></div></div>
@@ -680,8 +685,10 @@ export function PaymentPlans() {
             ? 'Pembelian hanya dapat dimulai di aplikasi Android setelah produk, base plan, dan harga cocok dengan Play Store.'
             : 'Untuk membeli paket, buka aplikasi Android. Web/PWA tidak menyediakan checkout pembayaran.'}</p></div>
         </div>
-        <div className="payment-plan-grid">
-          {products.map((product) => {
+        {(() => {
+          const readyPlans = products.filter((product) => !isAndroidApp || Boolean(googlePlayProducts[product.productCode]?.storeProduct));
+          const otherPlans = products.filter((product) => !readyPlans.includes(product));
+          const renderPlan = (product: BillingProduct) => {
             const storeProduct = googlePlayProducts[product.productCode]?.storeProduct;
             const canStartPlayCheckout = isAndroidApp && canBuy && isOnline && product.androidAvailable
               && Boolean(storeProduct) && !googlePlayProductsLoading;
@@ -690,25 +697,39 @@ export function PaymentPlans() {
               : !product.androidAvailable ? 'Google Play belum diaktifkan'
                 : googlePlayProductsLoading ? 'Memeriksa Google Play…'
                   : storeProduct ? 'Beli via Google Play' : 'Produk belum tersedia di Play';
+            const detailOpen = openPlanDetail === product.productCode;
             return <article className="payment-plan payment-plan--premium" data-product-code={product.productCode} key={product.productCode}>
               <div className="payment-plan__heading"><div><Badge tone={product.productCode === 'unlimited' ? 'gold' : 'green'}>{product.name}</Badge><p>{product.durationMonths ? `${product.durationMonths} bulan` : 'Durasi paket belum tersedia'}</p></div><strong>{amountLabel}</strong></div>
               <div className="payment-plan__quota"><Check size={15} />{formatGuests(product.guestLimit)}</div>
+              <button type="button" className="payment-plan__toggle" aria-expanded={detailOpen} onClick={() => setOpenPlanDetail(detailOpen ? null : product.productCode)}>{detailOpen ? 'Tutup detail' : 'Lihat detail'}</button>
+              {detailOpen && <p className="payment-plan__description">{product.durationMonths ? `Berlaku ${product.durationMonths} bulan` : 'Masa berlaku belum tersedia'} · {formatGuests(product.guestLimit)}. Pembayaran prepaid melalui Google Play; kuota aktif setelah server memverifikasi transaksi.</p>}
               <Button size="sm" variant="secondary" disabled={!canStartPlayCheckout || checkoutCode !== null || restoringGooglePlay} loading={checkoutCode === product.productCode} onClick={() => void startGooglePlayCheckout(product)}>
                 {checkoutLabel}
               </Button>
             </article>;
-          })}
-        </div>
+          };
+          return <>
+            <div className="payment-plan-grid">{readyPlans.map(renderPlan)}</div>
+            {otherPlans.length > 0 && <>
+              <button type="button" className="payment-other-toggle" aria-expanded={showOtherPlans} onClick={() => setShowOtherPlans((value) => !value)}>
+                {showOtherPlans ? 'Sembunyikan' : `Paket lain (${otherPlans.length}) · belum tersedia`}
+              </button>
+              {showOtherPlans && <div className="payment-plan-grid">{otherPlans.map(renderPlan)}</div>}
+            </>}
+          </>;
+        })()}
         <div className="payment-provider-note payment-provider-note--muted">
           <Info size={18} /><div><strong>Android: Google Play prepaid</strong><p>{catalog.providers.googlePlay.operational
             ? isAndroidApp
               ? googlePlayProductsLoading ? 'Memeriksa ketersediaan tiap product ID, base plan, dan harga melalui Play Store…'
-                : googlePlayProductsError ? `Google Play belum dapat diperiksa: ${googlePlayProductsError}`
-                  : 'Checkout Google Play diaktifkan Super Admin. Produk, base plan, dan harga diperiksa Play Store; pembelian dan pemulihan tetap diverifikasi backend.'
+                : googlePlayProductsError ? (isGooglePlayProductMissing(googlePlayProductsError)
+                  ? `Produk Premium belum ditemukan di Google Play untuk instalasi ini. ${PLAY_PRODUCT_HINT}`
+                  : `Google Play belum dapat diperiksa: ${googlePlayProductsError}`)
+                  : 'Checkout Google Play aktif. Produk, base plan, dan harga diperiksa Play Store; pembelian dan pemulihan tetap diverifikasi server.'
               : 'Integrasi server tersedia, tetapi pembelian hanya ditawarkan dari aplikasi Android setelah Play Store mengembalikan produk dan harga yang cocok.'
             : !catalog.providers.googlePlay.verificationAvailable
               ? 'Service account Google Play Developer API atau nama paket belum lengkap; checkout, verifikasi, dan pemulihan tidak tersedia. Produk/base plan Play Console tetap dikelola operator.'
-              : 'Checkout baru dijeda karena provider Google Play belum diaktifkan Super Admin. Persetujuan aktivasi dicatat di audit; verifikasi dan pemulihan transaksi yang sudah ada tetap tersedia.'}</p>
+              : 'Checkout baru dijeda karena provider Google Play belum diaktifkan. Verifikasi dan pemulihan transaksi yang sudah ada tetap tersedia.'}</p>
             {isAndroidApp && canBuy && catalog.providers.googlePlay.verificationAvailable && <div className="payment-order__actions">
               <Button size="sm" variant="secondary" icon={<RefreshCw size={15} />} loading={restoringGooglePlay}
                 disabled={!isOnline || checkoutCode !== null || restoringGooglePlay || checking} onClick={() => void restoreGooglePlayPurchases()}>
@@ -721,7 +742,8 @@ export function PaymentPlans() {
       </>}
     </>}
 
-    {showGooglePlayRecoveryGuide && <section className="payment-recovery" aria-labelledby="payment-recovery-title">
+    {showGooglePlayRecoveryGuide && !showRecoveryGuide && <Button size="sm" variant="secondary" onClick={() => setShowRecoveryGuide(true)}>Lihat langkah pemulihan</Button>}
+    {showGooglePlayRecoveryGuide && showRecoveryGuide && <section className="payment-recovery" aria-labelledby="payment-recovery-title">
       <h4 id="payment-recovery-title">Jika paket belum aktif atau status belum pasti</h4>
       <ol>
         <li>Pastikan koneksi internet aktif dan Play Store menggunakan akun Google yang sama saat membeli. Di Play Store, buka <strong>Profil → Pembayaran &amp; langganan → Anggaran &amp; histori</strong> (nama menu dapat berbeda) dan pastikan transaksi tercatat. Jika masih diproses, tunggu; jangan membayar dua kali.</li>
@@ -750,6 +772,6 @@ export function PaymentPlans() {
       {order.licenseExpiresAt && order.status === 'paid' && <small>Lisensi berlaku sampai {new Date(order.licenseExpiresAt).toLocaleDateString('id-ID')}.</small>}
     </div>}
     {!order && orderError && <div className="payment-notice payment-notice--error"><AlertTriangle size={17} /><span>{orderError}</span></div>}
-    <p className="payment-security-note"><Info size={14} />Status Google Play dari perangkat tidak memberikan lisensi. Perubahan kuota hanya berlaku setelah verifikasi backend.</p>
+    <p className="payment-security-note"><Info size={14} />Google Play di perangkat ini belum memberi lisensi. Kuota berubah setelah server memverifikasi pembelian.</p>
   </section>;
 }

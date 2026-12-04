@@ -208,7 +208,7 @@
 .current-plan-card__header { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 20px; }
 .current-plan-card__identity { min-width: 0; }
 .current-plan-card__identity .badge { max-width: 100%; white-space: normal; line-height: 1.45; }
-.current-plan-card h3 { font-size: 22px; margin-top: 12px; line-height: 1.25; }
+.current-plan-card h3 { font-size: 22px; margin-top: 12px; line-height: 1.25; color: #f5f8f5; }
 .current-plan-card__identity > p { max-width: 640px; font-size: 13px; color: #bed0c4; margin-top: 8px; line-height: 1.6; }
 .plan-price { position: static; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin-top: 8px; text-align: right; }
 .plan-price strong { display: block; font-size: 26px; line-height: 1.2; }
@@ -226,7 +226,7 @@
 .settings-link-row:last-child { border: 0; }
 .settings-link-row > div { flex: 1; }
 .settings-link-row strong { font-size: 12px; color: #4b6152; }
-.settings-link-row p { font-size: 12px; color: #96a199; margin-top: 3px; }
+.settings-link-row p { font-size: 12px; color: #5d6f64; margin-top: 3px; }
 .danger-zone { display: flex; align-items: center; justify-content: space-between; }
 .danger-zone > header { border: 0; }
 .danger-zone > .button { margin-right: 22px; }
@@ -396,8 +396,8 @@
   .current-plan-card__header { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .plan-price { flex-direction: row; align-items: baseline; justify-content: flex-start; gap: 9px; margin-top: 0; text-align: left; }
   .plan-price strong { font-size: 24px; }
-  .current-plan-card ul { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 15px 0; margin-top: 14px; }
-  .current-plan-card li { padding: 10px 11px; }
+  .current-plan-card ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px 0; margin-top: 12px; }
+  .current-plan-card li { padding: 9px 10px; }
   .danger-zone { flex-direction: column; align-items: stretch; }
   .danger-zone > .button { margin: 0 22px 20px; }
   .legal-page > header { padding: 0 17px; }

@@ -63,7 +63,7 @@ export function normalizeEntitlement(value: unknown, source: Entitlement['source
   const premium = plan === 'premium' && row.premium === true && isSubscriptionEffective(status, currentPeriodEndsAt, now);
   const paid = (plan === 'pro' || plan === 'premium') && isSubscriptionEffective(status, currentPeriodEndsAt, now);
   // Older API versions reported Free=2 via `eventLimit`; that package cap was never approved.
-  // Only a specifically named Super Admin override may limit event creation.
+  // Only an explicit server-side override may limit event creation.
   const requestedOverride = typeof row.eventLimitOverride === 'number'
     && Number.isInteger(row.eventLimitOverride) && row.eventLimitOverride > 0
     ? Math.min(row.eventLimitOverride, 10000) : null;

@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         installCrashCapture();
         registerPlugin(NativeErrorReporterPlugin.class);
+        registerPlugin(LocalBackupPlugin.class);
         super.onCreate(savedInstanceState);
         configureSecureReadableWebView();
     }

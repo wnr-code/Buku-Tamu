@@ -20,7 +20,7 @@ const documents = {
     intro: 'Dengan menggunakan BukuTamu, Anda setuju untuk memakai platform secara sah dan menghormati privasi orang lain. Versi ini adalah draf produk yang perlu ditinjau sebelum peluncuran publik.',
     sections: [
       ['Akun dan tanggung jawab', 'Pemilik akun bertanggung jawab menjaga kredensial, mengelola akses petugas, dan memastikan bahwa pengumpulan data tamu dilakukan dengan dasar yang sah serta pemberitahuan yang memadai.'],
-      ['Penggunaan yang dilarang', 'Dilarang mengirim spam, malware, konten melanggar hukum, mencoba mengakses tenant lain, menguji beban tanpa izin, menghindari rate limit, atau memperoleh hak Super Admin melalui manipulasi klien.'],
+      ['Penggunaan yang dilarang', 'Dilarang mengirim spam, malware, konten melanggar hukum, mencoba mengakses tenant lain, menguji beban tanpa izin, menghindari rate limit, atau memperoleh hak akses administrator platform melalui manipulasi klien.'],
       ['Ketersediaan dan offline', 'Fitur offline bergantung pada app shell dan data yang telah dimuat pada perangkat. Koneksi diperlukan untuk sinkronisasi lintas perangkat. Jangan menganggap catatan lokal telah diterima penyelenggara sebelum konfirmasi server.'],
       ['Data dan ekspor', 'Pemilik dapat mengekspor data yang berhak diaksesnya. Pengguna wajib menjaga file ekspor karena berada di luar kontrol platform setelah diunduh.'],
       ['Perubahan layanan', 'Fitur, paket, dan batas layanan dapat dikembangkan. Batas paket hanya diberlakukan setelah aturan produk jelas dan ditegakkan di backend.'],

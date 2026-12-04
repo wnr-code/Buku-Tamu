@@ -29,7 +29,7 @@ export default function Dashboard() {
     ? `${formatNumber(entitlement.guestUsage)} tamu digunakan`
     : `${formatNumber(entitlement.guestUsage)} / ${formatNumber(entitlement.guestLimit ?? 50)} tamu`;
   const guestQuotaCaption = isDemo
-    ? 'Pratinjau demo · kuota production tidak diterapkan'
+    ? 'Mode coba · kuota tidak diterapkan'
     : entitlement.source === 'server'
       ? 'Kuota akun diverifikasi server'
       : entitlement.source === 'cache'
