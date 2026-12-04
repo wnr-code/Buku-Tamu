@@ -85,7 +85,7 @@ export default function ThemeGallery() {
 
   const restorePurchases = async () => {
     if (isDemo) {
-      notify('Pemulihan pembelian tidak tersedia', 'Mode demo tidak terhubung ke akun atau transaksi production.', 'info');
+      notify('Pemulihan pembelian tidak tersedia', 'Mode coba tidak terhubung ke akun atau transaksi.', 'info');
       return;
     }
     if (!isOnline) {

@@ -49,7 +49,7 @@ try {
   }));
   assert(webWelcomeActions.labels.includes('Halaman tamu') && webWelcomeActions.labels.includes('Bagikan QR') && Boolean(webWelcomeActions.publicLink), 'Web dashboard keeps its public guest-page and QR actions', JSON.stringify(webWelcomeActions));
   const sidebarPlan = await page.$eval('.plan-card', (card) => card.innerText);
-  assert(sidebarPlan.includes('Paket Free') && sidebarPlan.includes('Demo') && sidebarPlan.includes('kuota production tidak diterapkan'), 'Sidebar plan uses entitlement and labels demo quota honestly', sidebarPlan);
+  assert(sidebarPlan.includes('Paket Free') && sidebarPlan.includes('Coba') && sidebarPlan.includes('kuota tidak diterapkan'), 'Sidebar plan uses entitlement and labels demo quota honestly', sidebarPlan);
   await page.screenshot({ path: '.cache/browser-check/dashboard.png', fullPage: true });
   await page.goto(`${base}/app/settings`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.settings-page', { timeout: 20000 });

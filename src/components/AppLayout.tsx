@@ -137,7 +137,7 @@ export function AppLayout() {
     {sidebarOpen && <button className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} aria-label="Tutup navigasi" />}
     <aside className={`sidebar ${sidebarOpen ? 'sidebar--open' : ''}`}>
       <div className="sidebar__top"><Logo /><button className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Tutup menu"><X size={20} /></button></div>
-      {isDemo && <div className="demo-label"><Sparkles size={13} />Mode pratinjau lokal</div>}
+      {isDemo && <div className="demo-label"><Sparkles size={13} />Mode coba</div>}
       <div className="event-switcher-wrap">
         <button className="event-switcher" onClick={() => setEventMenu((open) => !open)} aria-expanded={eventMenu}>
           <Avatar name={selectedEvent?.name || 'Acara'} src={selectedEvent?.photoUrl} square />
@@ -152,7 +152,7 @@ export function AppLayout() {
         {managementNav.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} className={({ isActive }) => isActive ? 'active' : ''}><Icon size={19} /><span>{label}</span></NavLink>)}
       </nav>
       <div className="sidebar__bottom">
-        <div className="plan-card"><div><span><Sparkles size={15} />Paket {entitlement.planName}</span><Badge tone={entitlement.source === 'server' ? 'green' : 'gold'}>{isDemo ? 'Demo' : entitlement.source === 'cache' ? 'Cache' : entitlement.status === 'trialing' ? 'Uji coba' : entitlement.status === 'active' ? 'Aktif' : entitlement.status}</Badge></div><p>{isDemo ? 'Data contoh; kuota production tidak diterapkan.' : eventLimit === null ? `${ownedEventCount} acara; jumlah acara paket tidak dibatasi.` : `${ownedEventCount}/${eventLimit} acara · batas khusus akun.`}</p><Link to="/app/settings">Lihat informasi paket<ChevronRight size={14} /></Link></div>
+        <div className="plan-card"><div><span><Sparkles size={15} />Paket {entitlement.planName}</span><Badge tone={entitlement.source === 'server' ? 'green' : 'gold'}>{isDemo ? 'Coba' : entitlement.source === 'cache' ? 'Cache' : entitlement.status === 'trialing' ? 'Uji coba' : entitlement.status === 'active' ? 'Aktif' : entitlement.status}</Badge></div><p>{isDemo ? 'Data contoh; kuota tidak diterapkan.' : eventLimit === null ? `${ownedEventCount} acara; jumlah acara paket tidak dibatasi.` : `${ownedEventCount}/${eventLimit} acara · batas khusus akun.`}</p><Link to="/app/settings">Lihat informasi paket<ChevronRight size={14} /></Link></div>
         <div className="sidebar-user-wrap">
           <button className="sidebar-user" onClick={() => setUserMenu((open) => !open)}><Avatar name={user?.name || 'Pengguna'} /><span><strong>{user?.name}</strong><small>{user?.email}</small></span><ChevronDown size={15} /></button>
           {userMenu && <div className="user-menu"><div><strong>{user?.name}</strong><span>{isDemo ? 'Akun demonstrasi' : user?.email}</span></div><Link to="/app/settings"><Settings size={16} />Pengaturan akun</Link><button onClick={() => void doLogout()}><LogOut size={16} />Keluar</button></div>}
