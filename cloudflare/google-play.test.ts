@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from './env';
 import {
   acknowledgeGooglePlaySubscription, getGooglePlaySubscription, googlePlayDeveloperApiConfigured,
-  parseGooglePlaySubscription,
+  googlePlayDeveloperApiConfigurationIssue, parseGooglePlaySubscription,
 } from './google-play';
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers });
@@ -57,11 +57,29 @@ describe('Google Play Developer API verification', () => {
   it('requires a structurally valid service account and matching application package', () => {
     const env = environment();
     expect(googlePlayDeveloperApiConfigured(env)).toBe(true);
+    expect(googlePlayDeveloperApiConfigurationIssue(env)).toBeNull();
     env.GOOGLE_PLAY_PACKAGE_NAME = 'id.other.app';
     expect(googlePlayDeveloperApiConfigured(env)).toBe(false);
+    expect(googlePlayDeveloperApiConfigurationIssue(env)).toBe('package_name_missing_or_mismatched');
     env.GOOGLE_PLAY_PACKAGE_NAME = 'id.bukutamu.app';
     delete env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON;
     expect(googlePlayDeveloperApiConfigured(env)).toBe(false);
+    expect(googlePlayDeveloperApiConfigurationIssue(env)).toBe('service_account_secret_missing');
+  });
+
+  it('returns a redacted reason for unreadable service-account bindings', () => {
+    const env = environment();
+    env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = '{';
+    expect(googlePlayDeveloperApiConfigurationIssue(env)).toBe('service_account_json_invalid');
+    env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = JSON.stringify({ type: 'service_account' });
+    expect(googlePlayDeveloperApiConfigurationIssue(env)).toBe('service_account_fields_invalid');
+    env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = JSON.stringify({
+      type: 'service_account', client_email: 'bukutamu-publisher@example.iam.gserviceaccount.com',
+      private_key_id: 'unit-test-key-id', private_key: 'not-a-private-key',
+    });
+    const issue = googlePlayDeveloperApiConfigurationIssue(env);
+    expect(issue).toBe('private_key_format_invalid');
+    expect(issue).not.toContain('not-a-private-key');
   });
 
   it('extracts only the verified prepaid plan, account, expiry, and acknowledgement facts', () => {

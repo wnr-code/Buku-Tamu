@@ -3,7 +3,8 @@ import { createMediaKey, eventMediaPrefix, MAX_MEDIA_BYTES, mediaExtension, pars
 import { emptyLegacySupabaseEventMedia, emptyR2Prefix, purgeDueAccounts } from './purge';
 import {
   acknowledgeGooglePlaySubscription, getGooglePlaySubscription, googlePlayDeveloperApiConfigured,
-  googlePlayValidation,
+  googlePlayDeveloperApiConfigurationIssue, googlePlayValidation,
+  type GooglePlayDeveloperApiConfigurationIssue,
 } from './google-play';
 import { readBoundedRequestText, sha256 } from './payments';
 
@@ -725,17 +726,30 @@ interface PaymentProviderRow {
   updated_at: string;
 }
 
+function googlePlayConfigurationIssueMessage(issue: GooglePlayDeveloperApiConfigurationIssue): string {
+  switch (issue) {
+    case 'package_name_missing_or_mismatched': return 'Runtime Worker tidak membaca package name aplikasi yang diharapkan.';
+    case 'service_account_secret_missing': return 'Runtime Worker tidak menerima binding service-account secret.';
+    case 'service_account_secret_too_large': return 'Binding service-account melebihi ukuran yang didukung Worker.';
+    case 'service_account_json_invalid': return 'Runtime Worker menerima binding, tetapi isinya bukan JSON valid.';
+    case 'service_account_fields_invalid': return 'JSON terbaca, tetapi struktur atau field service account tidak valid.';
+    case 'private_key_format_invalid': return 'Field private_key tidak cocok dengan format PEM PKCS#8 yang didukung.';
+  }
+}
+
 async function getPaymentProviders(request: Request, env: Env): Promise<Response> {
   await requirePlatformAdmin(request, env);
   const settingsResult = await supabaseRest(env,
     '/payment_provider_settings?provider=eq.google_play&select=provider,enabled,public_config,updated_at&limit=1');
   if (!settingsResult.ok) throw new HttpError(502, 'Konfigurasi Google Play belum dapat dimuat.');
   const settings = await settingsResult.json() as PaymentProviderRow[];
-  const configured = googlePlayDeveloperApiConfigured(env);
+  const configurationIssue = googlePlayDeveloperApiConfigurationIssue(env);
+  const configured = configurationIssue === null;
   return respond(request, env, 200, {
     providers: settings.map((setting) => ({
       ...setting,
       serverConfigured: configured,
+      serverConfigurationIssue: configurationIssue,
       checkoutImplemented: true,
       operational: setting.enabled && configured,
     })),
@@ -757,8 +771,11 @@ async function setPaymentProvider(request: Request, env: Env): Promise<Response>
     || Object.values(body.publicConfig).some((value) => typeof value !== 'string' || value.length > 1000)) {
     throw new HttpError(400, 'Konfigurasi publik tidak valid. Secret hanya boleh disimpan di Cloudflare.');
   }
-  if (body.enabled && !googlePlayDeveloperApiConfigured(env)) throw new HttpError(409,
-    'Akses verifikasi Google Play di server belum siap. Provider tetap nonaktif.');
+  if (body.enabled) {
+    const configurationIssue = googlePlayDeveloperApiConfigurationIssue(env);
+    if (configurationIssue) throw new HttpError(409,
+      `Akses verifikasi Google Play di server belum siap. ${googlePlayConfigurationIssueMessage(configurationIssue)} Provider tetap nonaktif.`);
+  }
   const result = await supabaseRest(env, '/rpc/set_google_play_provider_setting_by_worker', {
     method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ p_updated_by: admin.id, p_enabled: body.enabled, p_public_config: body.publicConfig }),
