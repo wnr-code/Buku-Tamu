@@ -1,0 +1,222 @@
+/*
+ * Android-only visual system ("buku catatan"): warm paper surfaces, deep green ink,
+ * saffron accent, serif display headings, flat hairline cards and a dark floating
+ * bottom navigation. Loaded last and scoped to native Android; Web styles are untouched.
+ */
+html[data-app-platform='android'] {
+  color-scheme: light;
+  --android-paper: #f6f2e9;
+  --android-paper-deep: #efe8d9;
+  --android-card: #fffdf8;
+  --android-ink: #1c2b25;
+  --android-ink-soft: #3d4f47;
+  --android-muted: #6b776f;
+  --android-line: #e3dccb;
+  --android-line-strong: #cfc4ab;
+  --android-green: #1f5c4a;
+  --android-green-deep: #15402f;
+  --android-green-tint: #e5eee8;
+  --android-saffron: #d99a2b;
+  --android-saffron-tint: #fbefd6;
+  --android-danger: #a63d2f;
+  --android-radius: 16px;
+  --android-radius-sm: 12px;
+
+  /* Re-map the existing tokens so untouched components inherit the new palette. */
+  --green-950: #15402f;
+  --green-900: #1f5c4a;
+  --green-800: #2a6e59;
+  --green-700: #1f5c4a;
+  --green-600: #2a6e59;
+  --green-100: #e5eee8;
+  --green-50: #f0f5f1;
+  --gold: #b97d1c;
+  --gold-light: #fbefd6;
+  --ink: var(--android-ink);
+  --muted: var(--android-muted);
+  --line: var(--android-line);
+  --surface: var(--android-card);
+  --page: var(--android-paper);
+  --shadow-sm: none;
+  --shadow-lg: 0 18px 40px rgba(28, 43, 37, .16);
+}
+
+html[data-app-platform='android'] body,
+html[data-app-platform='android'] .app-shell,
+html[data-app-platform='android'] .main-shell,
+html[data-app-platform='android'] .page-content {
+  background: var(--android-paper);
+  color: var(--android-ink);
+}
+
+html[data-app-platform='android'] h1,
+html[data-app-platform='android'] .dashboard-page h2,
+html[data-app-platform='android'] .page-title,
+html[data-app-platform='android'] .page-header h1 {
+  font-family: 'DM Serif Display', Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -.01em;
+  color: var(--android-ink);
+}
+
+/* Top bar: light paper instead of a navy band, with a hairline underneath. */
+html[data-app-platform='android'] .topbar {
+  color: var(--android-ink);
+  background: var(--android-paper);
+  border-bottom: 1px solid var(--android-line);
+  box-shadow: none;
+}
+html[data-app-platform='android'] .topbar__title > div > span {
+  color: var(--android-saffron);
+  font-weight: 700;
+  letter-spacing: .14em;
+}
+html[data-app-platform='android'] .topbar__title h1,
+html[data-app-platform='android'] .topbar .mobile-menu {
+  color: var(--android-ink);
+  font-family: 'DM Serif Display', Georgia, serif;
+  font-weight: 400;
+  font-size: 19px;
+}
+html[data-app-platform='android'] .topbar .mobile-menu,
+html[data-app-platform='android'] .topbar .icon-button {
+  background: var(--android-card);
+  border: 1px solid var(--android-line);
+  color: var(--android-ink);
+  border-radius: 12px;
+  box-shadow: none;
+}
+html[data-app-platform='android'] .topbar-add,
+html[data-app-platform='android'] .topbar .mobile-add {
+  background: var(--android-green);
+  color: #fff;
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+/* Surfaces: flat cards with hairline borders and generous radius. */
+html[data-app-platform='android'] .panel,
+html[data-app-platform='android'] .stat-card,
+html[data-app-platform='android'] .dashboard-shortcut,
+html[data-app-platform='android'] .plan-card,
+html[data-app-platform='android'] .card,
+html[data-app-platform='android'] .event-card,
+html[data-app-platform='android'] .dashboard-quota,
+html[data-app-platform='android'] .table-wrap,
+html[data-app-platform='android'] .modal {
+  background: var(--android-card);
+  border: 1px solid var(--android-line);
+  border-radius: var(--android-radius);
+  box-shadow: none;
+}
+html[data-app-platform='android'] .stat-card__value,
+html[data-app-platform='android'] .attendee-count {
+  font-family: 'DM Serif Display', Georgia, serif;
+  font-weight: 400;
+  color: var(--android-green-deep);
+}
+html[data-app-platform='android'] .dashboard-shortcut {
+  transition: transform .15s ease, border-color .15s ease;
+}
+html[data-app-platform='android'] .dashboard-shortcut:active { transform: scale(.98); border-color: var(--android-line-strong); }
+
+/* Buttons: solid green primary, outlined secondary, saffron only as a highlight. */
+html[data-app-platform='android'] .button--primary {
+  background: var(--android-green);
+  border-radius: var(--android-radius-sm);
+  box-shadow: none;
+}
+html[data-app-platform='android'] .button--primary:hover:not(:disabled) {
+  background: var(--android-green-deep);
+  box-shadow: none;
+  transform: none;
+}
+html[data-app-platform='android'] .button--secondary {
+  background: var(--android-card);
+  border: 1px solid var(--android-line-strong);
+  border-radius: var(--android-radius-sm);
+  color: var(--android-ink);
+}
+
+/* Inputs: paper field with a clear focus ring. */
+html[data-app-platform='android'] input:not([type='checkbox']):not([type='radio']),
+html[data-app-platform='android'] select,
+html[data-app-platform='android'] textarea {
+  background: var(--android-card);
+  border-color: var(--android-line-strong);
+  border-radius: var(--android-radius-sm);
+}
+html[data-app-platform='android'] input:focus-visible,
+html[data-app-platform='android'] select:focus-visible,
+html[data-app-platform='android'] textarea:focus-visible {
+  outline: 2px solid var(--android-saffron);
+  outline-offset: 1px;
+}
+
+/* Bottom navigation: dark floating bar with a saffron active marker. */
+html[data-app-platform='android'] .mobile-bottom-nav {
+  background: var(--android-green-deep);
+  border-top: none;
+  box-shadow: 0 -8px 24px rgba(21, 64, 47, .18);
+}
+html[data-app-platform='android'] .mobile-bottom-nav > a {
+  color: rgba(255, 255, 255, .62);
+}
+html[data-app-platform='android'] .mobile-bottom-nav > a.active {
+  color: #fff;
+}
+html[data-app-platform='android'] .mobile-bottom-nav > a.active > svg {
+  background: var(--android-saffron);
+  color: var(--android-green-deep);
+  border-radius: 999px;
+}
+
+/* Hero/eyebrow labels: saffron accent instead of muted grey. */
+html[data-app-platform='android'] .eyebrow,
+html[data-app-platform='android'] .page-eyebrow {
+  color: var(--android-saffron);
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+
+/* Notices: warm tint with saffron edge. */
+html[data-app-platform='android'] .preview-notice,
+html[data-app-platform='android'] .offline-banner {
+  background: var(--android-saffron-tint);
+  border: 1px solid #efd9a6;
+  border-radius: var(--android-radius-sm);
+  color: #6b4a10;
+}
+
+/* Dashboard hero: paper card with a saffron kicker and green ink, not the blue wash. */
+html[data-app-platform='android'] .welcome-row {
+  background: var(--android-card);
+  border: 1px solid var(--android-line);
+  border-radius: var(--android-radius);
+  box-shadow: none;
+}
+html[data-app-platform='android'] .welcome-row::after { display: none; }
+html[data-app-platform='android'] .welcome-kicker { color: var(--android-saffron); font-weight: 700; letter-spacing: .02em; }
+html[data-app-platform='android'] .welcome-row h2 { color: var(--android-green-deep); font-family: 'DM Serif Display', Georgia, serif; font-weight: 400; }
+html[data-app-platform='android'] .welcome-row > div:first-child > p:last-child { color: var(--android-muted); }
+html[data-app-platform='android'] .welcome-row > div:first-child > p:last-child strong { color: var(--android-green); }
+
+/* Icon buttons in the top bar: ink glyphs on paper cards so the sync control is visible. */
+html[data-app-platform='android'] .topbar .sync-pill,
+html[data-app-platform='android'] .topbar__actions .sync-pill {
+  background: var(--android-card);
+  border: 1px solid var(--android-line);
+  color: var(--android-ink);
+  box-shadow: none;
+}
+html[data-app-platform='android'] .topbar__actions .sync-pill svg { color: var(--android-green); }
+
+/* Page titles on list screens (for example "Buku tamu") in ink, not blue. */
+html[data-app-platform='android'] .page-content > h1,
+html[data-app-platform='android'] .page-content > div > h1,
+html[data-app-platform='android'] .page-content h1,
+html[data-app-platform='android'] .page-content h2 { color: var(--android-green-deep); }
+
+/* Shortcut icons: one tone family instead of four unrelated hues. */
+html[data-app-platform='android'] .dashboard-shortcut svg { color: var(--android-green); }
+html[data-app-platform='android'] .dashboard-shortcut--gold svg { color: var(--android-saffron); }

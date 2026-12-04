@@ -24,6 +24,7 @@ import './styles/accessibility.css';
 import './styles/native.css';
 import './styles/redesign.css';
 import './styles/android-modern.css';
+import './styles/android-visual.css';
 
 document.documentElement.dataset.appPlatform = Capacitor.isNativePlatform() ? Capacitor.getPlatform() : 'web';
 initializeErrorReporting();
