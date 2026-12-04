@@ -245,3 +245,53 @@ html[data-app-platform='android'] .toast button:focus-visible { outline: none; }
 /* Primary buttons use one colour for fill and edge. */
 html[data-app-platform='android'] .button--primary,
 html[data-app-platform='android'] .button--primary:hover:not(:disabled) { border-color: var(--android-accent); }
+
+/* Pull-to-refresh indicator, drawn just under the top bar. */
+html[data-app-platform='android'] .pull-refresh {
+  position: fixed;
+  top: calc(64px + env(safe-area-inset-top));
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  overflow: hidden;
+  background: var(--android-paper);
+  color: var(--android-muted);
+  font-size: 12px;
+  font-weight: 500;
+  transition: height .12s ease;
+}
+
+/* Plan cards: description and secondary groups are hidden until asked for. */
+html[data-app-platform='android'] .payment-plan__toggle {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--android-muted);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+html[data-app-platform='android'] .payment-plan__description {
+  margin: 0;
+  color: var(--android-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+html[data-app-platform='android'] .payment-other-toggle {
+  width: 100%;
+  margin-top: 10px;
+  padding: 11px 12px;
+  border: 1px dashed var(--android-line-strong);
+  border-radius: var(--android-radius-sm);
+  background: transparent;
+  color: var(--android-ink-soft);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+}

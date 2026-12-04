@@ -1,5 +1,5 @@
-import { BarChart3, Bell, BookOpenCheck, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, CloudOff, Command, ExternalLink, LayoutDashboard, LogOut, Menu, Palette, Plus, RefreshCw, Search, Settings, Sparkles, UsersRound, Wifi, X } from '../icons';
-import { useCallback, useEffect, useState } from 'react';
+import { BarChart3, Bell, BookOpenCheck, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, CloudOff, Command, ExternalLink, LayoutDashboard, LoaderCircle, LogOut, Menu, Palette, Plus, RefreshCw, Search, Settings, Sparkles, UsersRound, Wifi, X } from '../icons';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { GuestFormModal } from './EventModals';
@@ -38,7 +38,10 @@ const titles: Record<string, { title: string; eyebrow: string }> = {
 };
 
 export function AppLayout() {
-  const { user, events, selectedEvent, setSelectedEventId, guests, isDemo, isOnline, syncing, syncNow, logout, notify, getEventPermissions, entitlement, ownedEventCount, eventLimit } = useApp();
+  const { user, events, selectedEvent, setSelectedEventId, guests, isDemo, isOnline, syncing, syncNow, refreshData, logout, notify, getEventPermissions, entitlement, ownedEventCount, eventLimit } = useApp();
+  const [pullDistance, setPullDistance] = useState(0);
+  const [pullRefreshing, setPullRefreshing] = useState(false);
+  const pullBusyRef = useRef(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [eventMenu, setEventMenu] = useState(false);
   const [userMenu, setUserMenu] = useState(false);
@@ -73,6 +76,57 @@ export function AppLayout() {
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [navigate]);
+
+  // Android pull-to-refresh: drag down from the top of the page to reload local data and sync when online.
+  useEffect(() => {
+    if (!isNativeAndroid) return;
+    const el = document.querySelector<HTMLElement>('.page-content');
+    if (!el) return;
+    const threshold = 64;
+    let startY = 0;
+    let tracking = false;
+    let distance = 0;
+    const onStart = (event: TouchEvent) => {
+      tracking = el.scrollTop <= 0 && !pullBusyRef.current;
+      startY = event.touches[0]?.clientY ?? 0;
+    };
+    const onMove = (event: TouchEvent) => {
+      if (!tracking) return;
+      const dy = (event.touches[0]?.clientY ?? 0) - startY;
+      distance = dy > 0 ? Math.min(96, dy * 0.5) : 0;
+      setPullDistance(distance);
+    };
+    const onEnd = async () => {
+      if (!tracking) return;
+      tracking = false;
+      const ready = distance >= threshold;
+      distance = 0;
+      if (!ready) { setPullDistance(0); return; }
+      pullBusyRef.current = true;
+      setPullRefreshing(true);
+      setPullDistance(threshold);
+      try {
+        await refreshData();
+        if (!isDemo && navigator.onLine) await syncNow();
+      } catch (error) {
+        notify('Pembaruan belum selesai', error instanceof Error ? error.message : 'Coba lagi saat koneksi stabil.', 'error');
+      } finally {
+        pullBusyRef.current = false;
+        setPullRefreshing(false);
+        setPullDistance(0);
+      }
+    };
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: true });
+    el.addEventListener('touchend', onEnd);
+    el.addEventListener('touchcancel', onEnd);
+    return () => {
+      el.removeEventListener('touchstart', onStart);
+      el.removeEventListener('touchmove', onMove);
+      el.removeEventListener('touchend', onEnd);
+      el.removeEventListener('touchcancel', onEnd);
+    };
+  }, [isNativeAndroid, isDemo, refreshData, syncNow, notify]);
 
   const doLogout = async () => {
     try { await logout(); navigate('/login'); }
@@ -122,6 +176,10 @@ export function AppLayout() {
           <Button className="topbar-add" icon={<Plus size={18} />} onClick={openGuestModal} disabled={!canManageGuests} title={!canManageGuests ? 'Peran Anda hanya dapat melihat data pada acara ini' : undefined}>Catat tamu</Button>
         </div>
       </header>
+      {isNativeAndroid && (pullDistance > 0 || pullRefreshing) && <div className="pull-refresh" role="status" aria-live="polite" style={{ height: pullRefreshing ? 44 : pullDistance }}>
+        <LoaderCircle className={pullRefreshing ? 'spin' : undefined} size={18} />
+        <span>{pullRefreshing ? 'Memperbarui…' : pullDistance >= 64 ? 'Lepaskan untuk memperbarui' : 'Tarik untuk memperbarui'}</span>
+      </div>}
       <div className="page-content"><Outlet context={{ openGuestModal } satisfies AppOutletContext} /></div>
     </main>
     <nav className="mobile-bottom-nav" aria-label="Navigasi seluler">{isNativeAndroid ? androidBottomNav.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => isActive ? 'active' : ''}>{({ isActive }) => <><Icon size={21} weight={isActive ? 'fill' : 'regular'} /><span>{label}</span></>}</NavLink>) : <>{mainNav.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => isActive ? 'active' : ''}>{({ isActive }) => <><Icon size={22} weight={isActive ? 'fill' : 'regular'} /><span>{label === 'Acara saya' ? 'Acara' : label === 'Buku tamu' ? 'Tamu' : label}</span></>}</NavLink>)}<button onClick={openGuestModal} className="mobile-add" aria-label="Catat tamu" disabled={!canManageGuests}><Plus size={22} weight="bold" /><span className="mobile-add__label">Catat</span></button></>}</nav>
