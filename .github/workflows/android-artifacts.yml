@@ -34,7 +34,7 @@ jobs:
       VITE_GOOGLE_ANDROID_LOGIN_ENABLED: ${{ inputs.google_android_login_enabled && 'true' || vars.GOOGLE_ANDROID_LOGIN_ENABLED }}
     steps:
       - name: Checkout current branch
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
         uses: actions/setup-node@v7.2.0
