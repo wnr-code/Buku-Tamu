@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Product, Transaction } from '@capgo/native-purchases';
-import { findGooglePlayPlanProduct, isVerifiableGooglePlayPurchase, type GooglePlayCatalogProduct } from './google-play-billing';
+import { findGooglePlayPlanProduct, isGooglePlayProductMissing, isVerifiableGooglePlayPurchase, type GooglePlayCatalogProduct } from './google-play-billing';
 
 const starter: GooglePlayCatalogProduct = {
   productCode: 'starter', amountIdr: 19000, androidAvailable: true,
@@ -48,5 +48,17 @@ describe('Google Play product gate', () => {
     expect(isVerifiableGooglePlayPurchase({ ...purchase, appAccountToken: 'different-local-id' })).toBe(true);
     expect(isVerifiableGooglePlayPurchase({ ...purchase, purchaseState: '2' })).toBe(false);
     expect(isVerifiableGooglePlayPurchase({ ...purchase, purchaseToken: 'short' })).toBe(false);
+  });
+});
+
+describe('isGooglePlayProductMissing', () => {
+  it('recognises the plugin empty-product wording and the Indonesian equivalent', () => {
+    expect(isGooglePlayProductMissing('Product not found')).toBe(true);
+    expect(isGooglePlayProductMissing('Produk prepaid belum tersedia di Google Play.')).toBe(true);
+  });
+
+  it('does not treat unrelated billing failures as a missing product', () => {
+    expect(isGooglePlayProductMissing('Google Play Billing tidak didukung pada perangkat ini.')).toBe(false);
+    expect(isGooglePlayProductMissing('Network error')).toBe(false);
   });
 });
