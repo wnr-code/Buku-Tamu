@@ -175,6 +175,7 @@ export interface GooglePlaySubscription {
   startTime: string | null;
   latestOrderId: string | null;
   obfuscatedExternalAccountId: string | null;
+  testPurchase: boolean;
   lineItems: GooglePlaySubscriptionLineItem[];
 }
 
@@ -220,6 +221,8 @@ export function parseGooglePlaySubscription(value: unknown): GooglePlaySubscript
     startTime: typeof value.startTime === 'string' && Number.isFinite(Date.parse(value.startTime)) ? value.startTime : null,
     latestOrderId: typeof value.latestOrderId === 'string' && GOOGLE_ORDER_ID.test(value.latestOrderId) ? value.latestOrderId : null,
     obfuscatedExternalAccountId,
+    // Retain only the presence of Google's test-purchase marker for diagnosis; it never bypasses validation.
+    testPurchase: isRecord(value.testPurchase),
     lineItems,
   };
 }
