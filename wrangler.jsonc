@@ -35,7 +35,8 @@
   },
   "vars": {
     "GITHUB_ISSUE_OWNER": "wnr-code",
-    "GITHUB_ISSUE_REPO": "Buku-Tamu"
+    "GITHUB_ISSUE_REPO": "Buku-Tamu",
+    "GOOGLE_PLAY_PACKAGE_NAME": "id.bukutamu.app"
   },
   "previews": {},
   "observability": {
