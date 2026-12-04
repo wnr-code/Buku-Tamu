@@ -1,6 +1,6 @@
 # Cloudflare Worker, R2, dan KV
 
-The primary deployment configuration is **`wrangler.jsonc` at the repository root**. A single **`buku-tamu`** Worker serves the Web/PWA from `dist` and the API from `cloudflare/worker.ts`. Production deployment is automated through the existing **Cloudflare Workers Builds GitHub integration**; Cloudflare manages its authorization, so GitHub Actions does not need a `CLOUDFLARE_API_TOKEN` secret. Repository GitHub Actions run CI and a manually triggered, read-only smoke test only. The namespace, domain, and deployment commands below are reference instructions and require approval before use.
+The primary deployment configuration is **`wrangler.jsonc` at the repository root**. A single **`buku-tamu`** Worker serves the Web/PWA from `dist` and the API from `cloudflare/worker.ts`. The repository now includes an explicitly confirmed, manual GitHub Actions production deployment workflow (`.github/workflows/deploy-production.yml`). It runs only from `main`, validates and dry-runs the exact revision, and requires the `CLOUDFLARE_API_TOKEN` GitHub Actions secret. Configure the `production` environment with required reviewers if an additional approval gate is desired. Before using Actions as the production deploy path, disable the Cloudflare Workers Builds production trigger for `main` to avoid competing deploys; PR previews may remain enabled. Keep application secrets such as Supabase service-role and Google Play service-account credentials in Cloudflare, never in GitHub Actions.
 
 ## 1. Arsitektur API
 
@@ -154,25 +154,28 @@ VITE_APP_MODE=production npm run worker:deploy
 # wrangler.jsonc menjalankan npm run build melalui build.command sebelum deploy
 ```
 
-## 8. Cloudflare Workers Builds connected to GitHub
+## 8. Production deployment through GitHub Actions
 
-Production deployment is handled by the Cloudflare–GitHub integration. When a commit reaches the production branch, `main`, Cloudflare Workers Builds builds and deploys the Worker. Cloudflare manages the integration's authorization; this path does not require a `CLOUDFLARE_API_TOKEN` GitHub Actions secret.
+Use the **Deploy production Worker** workflow (`.github/workflows/deploy-production.yml`) to deploy. It is manual-only, accepts only the `main` branch, requires the explicit `confirm_production_deploy=true` input, runs lint/tests/Worker type-check/build/dry-run, then deploys that exact SHA with `npx wrangler deploy --config wrangler.jsonc`. The run log exposes the failing Wrangler step if deployment fails, and the job summary records the deployed commit.
 
-Use these production settings for the `buku-tamu` service:
+Before the first use:
 
-1. Production branch: `main`.
-2. Root directory: `/`.
-3. Cloudflare Build command: leave empty; `wrangler.jsonc` runs `npm run build` through its `build.command` before both Preview and deploy. If a dashboard build command is set, it will duplicate this build.
-4. Production deploy command: `npx wrangler deploy --config wrangler.jsonc`.
-5. Scope `VITE_APP_MODE=production` to production builds only. Leave it unset or set it to `demo` for PR Previews.
+1. Add a least-privilege Cloudflare API token as the GitHub Actions secret `CLOUDFLARE_API_TOKEN`, either at repository level or on the `production` environment. Do not paste it into chat, commit it, or print it in logs. The account ID and bindings are read from `wrangler.jsonc`.
+2. Configure the GitHub `production` environment with required reviewers if an extra approval gate is wanted. The workflow still requires a manual dispatch and confirmation input.
+3. Disable the Cloudflare Workers Builds production trigger for `main` before relying on this workflow, so only one system deploys production. PR preview builds may remain enabled. Do not run two production deployers concurrently.
+4. Keep `SUPABASE_SERVICE_ROLE_KEY`, `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`, and other application secrets in Cloudflare Worker secrets. They are not needed by the GitHub deployment job; `keep_vars=true` preserves dashboard variables, and the deploy must not change the Google Play provider setting.
 
-The Worker configuration points its static assets at `dist/`. The latest PR build log showed that Cloudflare ran `npx wrangler preview` without first running a build, so Wrangler could not find that directory. The root `build.command` now runs `npm run build` as part of Wrangler Preview/deploy, even when the Cloudflare dashboard Build command is empty. The PR log also showed that `wrangler preview` requires a `previews` block; the root config intentionally sets `"previews": {}` so Preview does not inherit production KV, R2, or vars/secrets. The preview can serve the Web assets, but API routes that require those bindings are not a production-like test and may fail closed. Do not copy production resource IDs or secrets into the Preview block. If full API preview testing is needed, first provision dedicated non-production KV/R2 resources and explicitly configure only those under `previews`.
+The workflow sets `VITE_APP_MODE=production` only for the production build. `npm run worker:dry-run` is a local validation step, not a deployment. The actual deploy step runs only after the explicit confirmation and only from `main`.
 
-`npx wrangler preview` is not a production deployment command. For the production branch, use the `npx wrangler deploy --config wrangler.jsonc` deploy command above. Do not treat a preview build as proof of a production deployment. Preserve the existing Worker secrets and bindings.
+### PR previews
 
-After Cloudflare reports a successful production build for the `main` commit, manually run the **Production read-only smoke** workflow. It uses the live production API and blocks requests other than GET/HEAD. Do not run it against preview or mock data.
+The Cloudflare PR preview path is separate from production deployment. The root `build.command` runs `npm run build` before Wrangler Preview/deploy. The root config intentionally sets `"previews": {}` so Preview does not inherit production KV, R2, or vars/secrets. A preview may serve Web assets, but API routes requiring bindings can fail closed; it is not a production-like payment or API test. Do not copy production resource IDs or secrets into the Preview block. If full API preview testing is needed, first provision dedicated non-production KV/R2 resources and explicitly configure only those under `previews`.
 
-GitHub CI and dry-runs help validate code and configuration, but they do not prove deployment. Verify the Cloudflare production build for the exact SHA, then confirm the read-only smoke also succeeds.
+`npx wrangler preview` is not a production deployment command. Preserve the existing Worker secrets and bindings.
+
+After the GitHub Actions deploy reports success for the exact `main` SHA, manually run **Production read-only smoke**. It uses the live production API and blocks requests other than GET/HEAD; it does not test an authenticated `/platform` session or a Google Play transaction. Do not run it against preview or mock data.
+
+Passing CI, a dry-run, or a PR preview is not proof of deployment. Verify the successful Actions deployment for the exact SHA, then run the read-only smoke and separately verify the authenticated production dashboard on mobile.
 
 ## 9. Verifikasi setelah deploy
 

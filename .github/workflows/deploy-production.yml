@@ -1,0 +1,72 @@
+name: Deploy production Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production_deploy:
+        description: Deploy the exact main-branch commit to the production Worker
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_production_deploy }}
+    name: Validate and deploy production Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Check out the requested main revision
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm test
+      - run: npm run worker:check
+
+      - name: Build the production Web/PWA assets
+        run: npm run build
+        env:
+          VITE_APP_MODE: production
+
+      - name: Validate the Worker bundle without deploying
+        run: npm run worker:dry-run
+        env:
+          VITE_APP_MODE: production
+
+      - name: Deploy the confirmed main revision
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          VITE_APP_MODE: production
+        shell: bash
+        run: |
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
+            echo "::error title=Missing Cloudflare credential::Set CLOUDFLARE_API_TOKEN as a GitHub Actions repository or production-environment secret. Do not add the token to the repository."
+            exit 1
+          fi
+          npm run worker:deploy
+
+      - name: Record deployment provenance
+        shell: bash
+        run: |
+          {
+            echo '### Production Worker deployment'
+            echo
+            echo "Commit: \`$GITHUB_SHA\`"
+            echo "Triggered by: \`$GITHUB_ACTOR\`"
+          } >> "$GITHUB_STEP_SUMMARY"
