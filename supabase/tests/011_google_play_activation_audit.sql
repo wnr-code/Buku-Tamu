@@ -1,5 +1,5 @@
 -- Local-only assertions for explicit, audited Super Admin Google Play activation.
--- Requires migrations through 202612030019; never run against production.
+-- Requires migrations through 20261204005041; never run against production.
 begin;
 select plan(6);
 
