@@ -30,7 +30,7 @@ const SLUG = /^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$/;
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
 
 class HttpError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public code?: string) { super(message); }
 }
 
 function allowedOrigin(request: Request, env: Env): string | null {
@@ -967,11 +967,16 @@ async function flagGooglePlayOrderReview(
   return await result.json() as Record<string, unknown>;
 }
 
+type GooglePlayReviewReason =
+  | 'ACCOUNT_MISMATCH' | 'PRODUCT_MISMATCH' | 'BASE_PLAN_MISMATCH' | 'OFFER_NOT_SUPPORTED'
+  | 'NOT_PREPAID' | 'EXPIRY_MISMATCH';
+
 interface GooglePlayApplyResult {
   status: string;
   entitlementGranted: boolean;
   licenseExpiresAt?: string | null;
   reviewRequired?: boolean;
+  reviewReason?: GooglePlayReviewReason;
 }
 
 async function applyVerifiedGooglePlayPurchase(
@@ -1016,7 +1021,7 @@ async function applyVerifiedGooglePlayPurchase(
     || (order.createdAt && startEpoch < Date.parse(order.createdAt) - 5 * 60 * 1000)
     || startEpoch > now + 5 * 60 * 1000)) {
     await flagGooglePlayOrderReview(env, order, 'EXPIRY_MISMATCH', tokenHash);
-    return { status: 'review_required', entitlementGranted: false, reviewRequired: true };
+    return { status: 'review_required', entitlementGranted: false, reviewRequired: true, reviewReason: 'EXPIRY_MISMATCH' };
   }
   if (active && expiryEpoch <= now) {
     // Google remains authoritative about the purchase token; an elapsed expiry never grants access.
@@ -1061,8 +1066,22 @@ async function applyVerifiedGooglePlayPurchase(
   });
   if (!applied.ok) {
     const message = await supabaseErrorMessage(applied);
-    if (message.includes('GOOGLE_PLAY_TOKEN_REUSED')) throw new HttpError(409, 'Token Google Play ini sudah terkait dengan pesanan lain; tidak ada entitlement kedua yang diberikan.');
-    throw new HttpError(503, 'Status Google Play belum dapat dicatat. Verifikasi dapat dicoba kembali.');
+    if (message.includes('GOOGLE_PLAY_TOKEN_REUSED')) {
+      throw new HttpError(409, 'Token Google Play ini sudah terkait dengan pesanan lain; tidak ada entitlement kedua yang diberikan.', 'GOOGLE_PLAY_TOKEN_REUSED');
+    }
+    const validationCodes = [
+      'GOOGLE_PLAY_EXPIRY_MISMATCH', 'GOOGLE_PLAY_PURCHASE_TIME_MISMATCH', 'GOOGLE_PLAY_ORDER_MISMATCH',
+      'INVALID_GOOGLE_PLAY_ENTITLEMENT', 'INVALID_GOOGLE_PLAY_EXPIRY', 'INVALID_GOOGLE_PLAY_REVOCATION',
+      'INVALID_GOOGLE_PLAY_STATUS',
+    ];
+    const validationCode = validationCodes.find((code) => message.includes(code));
+    if (validationCode) {
+      const error = validationCode === 'GOOGLE_PLAY_EXPIRY_MISMATCH'
+        ? 'Backend menolak masa berlaku yang dilaporkan Google Play karena tidak sesuai dengan durasi paket. Entitlement tidak diaktifkan.'
+        : 'Backend menolak detail pembelian Google Play saat validasi. Entitlement tidak diaktifkan.';
+      throw new HttpError(409, error, validationCode);
+    }
+    throw new HttpError(503, 'Status Google Play belum dapat dicatat. Verifikasi dapat dicoba kembali.', 'GOOGLE_PLAY_STATUS_SAVE_FAILED');
   }
   const result = await applied.json() as GooglePlayApplyResult;
   if (orderStatus === 'active' && result.entitlementGranted === true
@@ -1109,21 +1128,44 @@ async function postGooglePlayVerify(request: Request, env: Env): Promise<Respons
   }
   let subscription;
   try { subscription = await getGooglePlaySubscription(env, purchaseToken); }
-  catch { throw new HttpError(503, 'Verifikasi Google Play tertunda. Lisensi yang sudah terverifikasi tidak diubah; coba kembali saat koneksi tersedia.'); }
-  if (!subscription) throw new HttpError(404, 'Google Play belum dapat mengonfirmasi token ini. Lisensi yang sudah terverifikasi tidak diubah; coba pulihkan kembali.');
+  catch { throw new HttpError(503, 'Verifikasi Google Play tertunda karena Developer API belum dapat memberi respons yang dapat diverifikasi. Lisensi yang sudah terverifikasi tidak diubah; coba kembali saat koneksi tersedia.', 'GOOGLE_PLAY_API_UNAVAILABLE'); }
+  if (!subscription) throw new HttpError(404, 'Google Play belum menemukan token pembelian ini. Lisensi yang sudah terverifikasi tidak diubah; coba pulihkan kembali.', 'GOOGLE_PLAY_PURCHASE_NOT_FOUND');
   if (!order) {
     const accountId = subscription.obfuscatedExternalAccountId;
     if (!accountId || !googlePlayValidation.accountIdPattern.test(accountId)) throw new HttpError(404, 'Transaksi tidak terhubung dengan pesanan BukuTamu.');
     order = await loadGooglePlayOrderByAccountId(env, accountId);
-    if (!order || order.ownerId !== user.id || order.provider !== 'google_play') throw new HttpError(404, 'Pesanan Google Play tidak ditemukan.');
+    if (!order || order.ownerId !== user.id || order.provider !== 'google_play') {
+      throw new HttpError(404, 'Google Play mengenali token, tetapi tidak ada pesanan BukuTamu yang cocok dengan akun ini.', 'GOOGLE_PLAY_ORDER_NOT_FOUND');
+    }
   }
-  const result = await applyVerifiedGooglePlayPurchase(env, order, purchaseToken, tokenHash, subscription);
-  if (result.reviewRequired) throw new HttpError(409, 'Detail pembelian tidak cocok dengan pesanan. Status ditahan untuk pemeriksaan dan kuota belum diaktifkan.');
+  let result: GooglePlayApplyResult;
+  try { result = await applyVerifiedGooglePlayPurchase(env, order, purchaseToken, tokenHash, subscription); }
+  catch (error) {
+    if (error instanceof HttpError && error.code === 'GOOGLE_PLAY_EXPIRY_MISMATCH') {
+      return respond(request, env, error.status, {
+        code: error.code, error: error.message, testPurchase: subscription.testPurchase,
+      });
+    }
+    throw error;
+  }
+  if (result.reviewRequired) {
+    const expiryMismatch = result.reviewReason === 'EXPIRY_MISMATCH';
+    return respond(request, env, 409, {
+      code: expiryMismatch ? 'GOOGLE_PLAY_EXPIRY_MISMATCH' : 'GOOGLE_PLAY_VALIDATION_REJECTED',
+      error: expiryMismatch
+        ? 'Detail pembelian ditahan untuk pemeriksaan: masa berlaku yang dilaporkan Google Play tidak sesuai durasi paket. Pembelian tes dapat memiliki masa berlaku dipercepat; aturan durasi produksi tetap berlaku dan entitlement tidak diaktifkan.'
+        : 'Detail pembelian tidak cocok dengan pesanan. Status ditahan untuk pemeriksaan dan kuota belum diaktifkan.',
+      testPurchase: subscription.testPurchase,
+    });
+  }
   const ownOrder = await supabaseAsUser(env, user.token, '/rest/v1/rpc/get_my_billing_order', {
     method: 'POST', body: JSON.stringify({ p_order_id: order.id }),
   });
-  if (!ownOrder.ok) throw new HttpError(503, 'Status pesanan belum dapat dimuat.');
-  return respond(request, env, 200, { order: await ownOrder.json(), entitlementGranted: result.entitlementGranted === true });
+  if (!ownOrder.ok) throw new HttpError(503, 'Status pesanan belum dapat dimuat.', 'GOOGLE_PLAY_ORDER_STATUS_UNAVAILABLE');
+  return respond(request, env, 200, {
+    order: await ownOrder.json(), entitlementGranted: result.entitlementGranted === true,
+    testPurchase: subscription.testPurchase,
+  });
 }
 
 async function postErrorReport(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -1258,7 +1300,9 @@ export default {
       if (url.pathname === '/api/media' && request.method === 'DELETE') return await deleteMedia(request, env);
       return respond(request, env, 404, { error: 'Endpoint tidak ditemukan.' });
     } catch (error) {
-      if (error instanceof HttpError) return respond(request, env, error.status, { error: error.message });
+      if (error instanceof HttpError) return respond(request, env, error.status, {
+        ...(error.code ? { code: error.code } : {}), error: error.message,
+      });
       return respond(request, env, 500, { error: 'Layanan sedang mengalami kendala. Silakan coba kembali.' });
     }
   },

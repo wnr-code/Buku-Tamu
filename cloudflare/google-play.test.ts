@@ -102,18 +102,21 @@ describe('Google Play Developer API verification', () => {
       startTime: '2026-12-01T10:00:00Z',
       latestOrderId: 'GPA.1234-5678-9012-34567',
       obfuscatedExternalAccountId: 'ab'.repeat(16),
+      testPurchase: true,
       lineItems: [{
         productId: 'starter', basePlanId: 'prepaid-2m', expiryTime: '2027-02-01T10:00:00Z',
         prepaid: true, autoRenewing: false, offerId: null, latestOrderId: 'GPA.1234-5678-9012-34567',
       }],
     });
     expect(JSON.stringify(subscription)).not.toContain('discarded-profile');
-    expect(parseGooglePlaySubscription({
+    const nonTestPurchase = parseGooglePlaySubscription({
       subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE', lineItems: [{
         productId: 'starter', expiryTime: '2027-02-01T10:00:00Z',
         offerDetails: { basePlanId: 'prepaid-2m', offerId: 'intro-30-days' }, prepaidPlan: {},
       }],
-    })?.lineItems[0].offerId).toBe('intro-30-days');
+    });
+    expect(nonTestPurchase?.lineItems[0].offerId).toBe('intro-30-days');
+    expect(nonTestPurchase?.testPurchase).toBe(false);
     expect(parseGooglePlaySubscription({ subscriptionState: 'ACTIVE', lineItems: [] })).toBeNull();
     expect(parseGooglePlaySubscription({ subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE', lineItems: 'bad' })).toBeNull();
   });
