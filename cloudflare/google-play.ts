@@ -20,24 +20,56 @@ export interface GooglePlayServiceAccount {
   privateKeyId: string;
 }
 
-function readGooglePlayServiceAccount(env: Env): GooglePlayServiceAccount | null {
-  if (env.GOOGLE_PLAY_PACKAGE_NAME?.trim() !== PLAY_PACKAGE_NAME) return null;
+export type GooglePlayDeveloperApiConfigurationIssue =
+  | 'package_name_missing_or_mismatched'
+  | 'service_account_secret_missing'
+  | 'service_account_secret_too_large'
+  | 'service_account_json_invalid'
+  | 'service_account_fields_invalid'
+  | 'private_key_format_invalid';
+
+interface GooglePlayCredentialInspection {
+  account: GooglePlayServiceAccount | null;
+  issue: GooglePlayDeveloperApiConfigurationIssue | null;
+}
+
+function inspectGooglePlayServiceAccount(env: Env): GooglePlayCredentialInspection {
+  if (env.GOOGLE_PLAY_PACKAGE_NAME?.trim() !== PLAY_PACKAGE_NAME) {
+    return { account: null, issue: 'package_name_missing_or_mismatched' };
+  }
   const raw = env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON?.trim();
-  if (!raw || raw.length > 24_000) return null;
+  if (!raw) return { account: null, issue: 'service_account_secret_missing' };
+  if (raw.length > 24_000) return { account: null, issue: 'service_account_secret_too_large' };
   let value: unknown;
-  try { value = JSON.parse(raw); } catch { return null; }
+  try { value = JSON.parse(raw); } catch { return { account: null, issue: 'service_account_json_invalid' }; }
   if (!isRecord(value) || value.type !== 'service_account'
     || typeof value.client_email !== 'string' || !GOOGLE_EMAIL.test(value.client_email)
     || typeof value.private_key_id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value.private_key_id)
-    || typeof value.private_key !== 'string' || value.private_key.length > 16_000) return null;
+    || typeof value.private_key !== 'string' || value.private_key.length > 16_000) {
+    return { account: null, issue: 'service_account_fields_invalid' };
+  }
   const keyBlock = value.private_key.match(/^-----BEGIN PRIVATE KEY-----\s*([A-Za-z0-9+/=\s]+)-----END PRIVATE KEY-----\s*$/);
-  if (!keyBlock || keyBlock[1].replace(/\s/g, '').length < 300) return null;
-  return { clientEmail: value.client_email, privateKey: value.private_key, privateKeyId: value.private_key_id };
+  if (!keyBlock || keyBlock[1].replace(/\s/g, '').length < 300) {
+    return { account: null, issue: 'private_key_format_invalid' };
+  }
+  return {
+    account: { clientEmail: value.client_email, privateKey: value.private_key, privateKeyId: value.private_key_id },
+    issue: null,
+  };
+}
+
+function readGooglePlayServiceAccount(env: Env): GooglePlayServiceAccount | null {
+  return inspectGooglePlayServiceAccount(env).account;
+}
+
+/** Safe, value-free diagnosis for the Super Admin readiness panel. */
+export function googlePlayDeveloperApiConfigurationIssue(env: Env): GooglePlayDeveloperApiConfigurationIssue | null {
+  return inspectGooglePlayServiceAccount(env).issue;
 }
 
 /** Server-side Google Play Developer API credentials. */
 export function googlePlayDeveloperApiConfigured(env: Env): boolean {
-  return Boolean(readGooglePlayServiceAccount(env));
+  return googlePlayDeveloperApiConfigurationIssue(env) === null;
 }
 
 function base64UrlEncode(bytes: Uint8Array): string {
@@ -79,7 +111,7 @@ async function readResponseText(response: Response, maximumBytes: number): Promi
 
 async function googlePlayAccessToken(env: Env): Promise<string> {
   const account = readGooglePlayServiceAccount(env);
-  if (!account || !googlePlayDeveloperApiConfigured(env)) throw new Error('GOOGLE_PLAY_NOT_CONFIGURED');
+  if (!account) throw new Error('GOOGLE_PLAY_NOT_CONFIGURED');
   const keyMatch = account.privateKey.match(/^-----BEGIN PRIVATE KEY-----\s*([A-Za-z0-9+/=\s]+)-----END PRIVATE KEY-----\s*$/);
   const der = keyMatch ? base64Decode(keyMatch[1].replace(/\s/g, '')) : null;
   if (!der || der.byteLength < 256) throw new Error('GOOGLE_PLAY_INVALID_SERVICE_ACCOUNT');

@@ -21,8 +21,8 @@ const googlePlayDocs = [
 ];
 
 function readinessMessage(provider: GooglePlayProvider): string {
-  if (!provider.checkoutImplemented) return 'Checkout Google Play belum tersedia pada Worker.';
-  if (!provider.serverConfigured) return 'Worker belum membaca konfigurasi valid. Simpan GOOGLE_PLAY_SERVICE_ACCOUNT_JSON sebagai Cloudflare Secret dan GOOGLE_PLAY_PACKAGE_NAME=id.bukutamu.app sebagai Variable. GOOGLE_PLAY_CONFIG_VERIFIED sudah tidak digunakan; setelah menyimpan, muat ulang status.';
+  if (!provider.checkoutImplemented) return 'Worker yang merespons belum melaporkan checkout Google Play tersedia.';
+  if (!provider.serverConfigured) return 'Worker yang merespons belum menandai binding Google Play siap. Tombol tetap mengirim permintaan; Worker akan menolak aktivasi dengan aman jika pemeriksaannya gagal.';
   return '';
 }
 
@@ -69,7 +69,6 @@ export default function PaymentSettings({ isDemo, onSaved }: { isDemo: boolean; 
     } finally { setBusy(false); }
   };
 
-  const canEnable = Boolean(provider?.serverConfigured && provider.checkoutImplemented);
   const statusLabel = provider?.operational ? 'Aktif' : provider?.enabled ? 'Perlu pemeriksaan' : 'Nonaktif';
   const statusTone = provider?.operational ? 'green' : provider?.enabled ? 'gold' : 'neutral';
   const blockMessage = provider && (!provider.enabled || !provider.serverConfigured) ? readinessMessage(provider) : '';
@@ -114,7 +113,7 @@ export default function PaymentSettings({ isDemo, onSaved }: { isDemo: boolean; 
         <div className="payment-provider__links">{googlePlayDocs.map((doc) => <a key={doc.url} href={doc.url} target="_blank" rel="noreferrer">{doc.label}<ExternalLink size={14} /></a>)}</div>
 
         <Button type="button" size="md" variant={provider.enabled ? 'secondary' : 'primary'} icon={<Save size={16} />} loading={busy}
-          disabled={busy || (!provider.enabled && !canEnable)}
+          disabled={busy}
           onClick={() => void save(!provider.enabled)}>
           {provider.enabled ? 'Nonaktifkan Google Play' : 'Aktifkan Google Play'}
         </Button>

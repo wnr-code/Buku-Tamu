@@ -691,14 +691,25 @@ describe('authenticated Worker contracts', () => {
     });
     const denied = await worker.fetch(makeRequest(), env, {} as ExecutionContext);
     expect(denied.status).toBe(409);
-    expect((await denied.json() as { error: string }).error).toContain('Akses verifikasi Google Play di server belum siap');
+    const deniedBody = await denied.json() as { error: string };
+    expect(deniedBody.error).toContain('Akses verifikasi Google Play di server belum siap');
+    expect(deniedBody.error).toContain('Runtime Worker tidak menerima binding service-account secret.');
+    expect(deniedBody.error).not.toContain('-----BEGIN PRIVATE KEY-----');
     expect(calls.some((url) => url.endsWith('/rest/v1/rpc/set_google_play_provider_setting_by_worker'))).toBe(false);
+
+    const status = await worker.fetch(new Request('https://api.example.com/api/platform/payments', {
+      headers: { Authorization: 'Bearer admin-jwt' },
+    }), env, {} as ExecutionContext);
+    expect(status.status).toBe(200);
+    expect(await status.json()).toMatchObject({ providers: [{
+      provider: 'google_play', serverConfigured: false, serverConfigurationIssue: 'service_account_secret_missing',
+    }] });
 
     env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = credential;
     const enabled = await worker.fetch(makeRequest(), env, {} as ExecutionContext);
     expect(enabled.status).toBe(200);
     expect(await enabled.json()).toMatchObject({ providers: [{
-      provider: 'google_play', enabled: true, serverConfigured: true, operational: true,
+      provider: 'google_play', enabled: true, serverConfigured: true, serverConfigurationIssue: null, operational: true,
     }] });
     expect(calls.filter((url) => url.endsWith('/rest/v1/rpc/set_google_play_provider_setting_by_worker'))).toHaveLength(1);
   });
