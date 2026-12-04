@@ -21,8 +21,8 @@ const googlePlayDocs = [
 ];
 
 function readinessMessage(provider: GooglePlayProvider): string {
-  if (!provider.checkoutImplemented) return 'Fitur checkout belum tersedia pada Worker.';
-  if (!provider.serverConfigured) return 'Secret GOOGLE_PLAY_SERVICE_ACCOUNT_JSON tidak terbaca atau GOOGLE_PLAY_PACKAGE_NAME tidak cocok dengan package aplikasi.';
+  if (!provider.checkoutImplemented) return 'Checkout Google Play belum tersedia pada Worker.';
+  if (!provider.serverConfigured) return 'Worker belum membaca konfigurasi valid. Simpan GOOGLE_PLAY_SERVICE_ACCOUNT_JSON sebagai Cloudflare Secret dan GOOGLE_PLAY_PACKAGE_NAME=id.bukutamu.app sebagai Variable. GOOGLE_PLAY_CONFIG_VERIFIED sudah tidak digunakan; setelah menyimpan, muat ulang status.';
   return '';
 }
 
@@ -79,7 +79,7 @@ export default function PaymentSettings({ isDemo, onSaved }: { isDemo: boolean; 
       <div>
         <span className="payment-settings__eyebrow">PEMBAYARAN APLIKASI</span>
         <h3>Google Play Billing</h3>
-        <p>Setelah akses Developer API, pembelian internal-test, dan kecocokan katalog Play Console diverifikasi, aktifkan checkout di sini untuk mencatat persetujuan Super Admin di audit.</p>
+        <p>Panel ini hanya mengaktifkan provider dan mencatat persetujuan Super Admin; tidak memproses pembayaran. Checkout hanya tersedia di aplikasi Android—Web/PWA tidak memiliki checkout. Untuk uji transaksi, gunakan app dari track internal Google Play.</p>
       </div>
       <Button type="button" variant="ghost" size="sm" icon={<RefreshCw size={16} />} onClick={() => void load()} disabled={loading || isDemo}>
         Muat ulang status

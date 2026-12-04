@@ -1,5 +1,8 @@
-.platform-shell { min-height: 100dvh; background: #f4f6f4; }
+.platform-shell { width: 100%; min-width: 0; min-height: 100dvh; overflow-x: clip; background: #f4f6f4; }
 .platform-sidebar { position: fixed; inset: 0 auto 0 0; width: 248px; background: #122f27; color: #d5e0d8; padding: 0 14px; display: flex; flex-direction: column; z-index: 45; }
+.platform-sidebar-backdrop { display: none; }
+.platform-main { min-width: 0; }
+.platform-content { width: 100%; min-width: 0; }
 .platform-sidebar__brand { height: 79px; display: flex; align-items: center; gap: 9px; padding: 0 8px; border-bottom: 1px solid rgba(255,255,255,.08); }
 .platform-sidebar__brand .brand__word { font-size: 20px; }
 .platform-sidebar__brand .brand__mark { width: 33px; height: 33px; }
@@ -207,10 +210,36 @@
   .admin-overview-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 900px) {
-  .platform-sidebar { transform: translateX(-100%); transition: .25s; }
-  .platform-sidebar.sidebar--open { transform: translateX(0); }
-  .platform-sidebar__brand > button { display: block; margin-left: auto; border: 0; background: transparent; color: #b5c6ba; }
-  .platform-main { margin-left: 0; }
+  .platform-sidebar {
+    width: min(320px, calc(100vw - 52px));
+    max-width: 88vw;
+    height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: translateX(-105%);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform .24s ease, visibility .24s linear;
+  }
+  .platform-sidebar.sidebar--open {
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+    box-shadow: 18px 0 38px rgba(10, 16, 32, .24);
+  }
+  .platform-sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 44;
+    display: block;
+    padding: 0;
+    border: 0;
+    background: rgba(10, 16, 32, .48);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+  }
+  .platform-main { width: 100%; margin-left: 0; }
   .platform-topbar .mobile-menu { display: inline-grid; margin-right: 8px; }
   .platform-topbar > div:first-child { display: flex; align-items: center; }
 }
