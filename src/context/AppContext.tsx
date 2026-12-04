@@ -7,7 +7,6 @@ import { collectSyncedOutbox } from '../lib/offline-recovery';
 import { fetchAllGuestRows } from '../lib/guest-pagination';
 import { canCreateEvents, deriveEventPermissions, type EventPermissions } from '../lib/permissions';
 import { getSyncFailureNotificationsEnabled } from '../lib/preferences';
-import { stopPlatformPreview } from '../lib/platform-access';
 import { DEFAULT_FEATURE_FLAGS, FREE_ENTITLEMENT, normalizeEntitlement, normalizeFeatureFlags, parseCachedEntitlement, type Entitlement, type FeatureFlags } from '../lib/entitlement';
 import { canApplyTheme, getDefaultTheme, getTheme, resolveEventTheme } from '../lib/themes';
 import { isSupabaseConfigured, mapGuestRow, pushOutboxItem, supabase } from '../lib/supabase';
@@ -267,15 +266,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         role: row.role, status: row.status, canManageGuests: row.can_manage_guests,
         canExport: row.can_export, invitedAt: row.invited_at,
       }));
-      if (currentUser.role !== 'platform_admin') {
-        const ownsEvent = (eventRows || []).some((row) => row.owner_id === currentUser.id);
-        const onlyStaff = !ownsEvent && remoteStaff.some((member) => member.userId === currentUser.id && member.status === 'active');
-        const nextRole: AppUser['role'] = onlyStaff ? 'staff' : 'owner';
-        if (currentUser.role !== nextRole) {
-          const updatedUser = { ...currentUser, role: nextRole };
-          userRef.current = updatedUser;
-          setUser(updatedUser);
-        }
+      const ownsEvent = (eventRows || []).some((row) => row.owner_id === currentUser.id);
+      const onlyStaff = !ownsEvent && remoteStaff.some((member) => member.userId === currentUser.id && member.status === 'active');
+      const nextRole: AppUser['role'] = onlyStaff ? 'staff' : 'owner';
+      if (currentUser.role !== nextRole) {
+        const updatedUser = { ...currentUser, role: nextRole };
+        userRef.current = updatedUser;
+        setUser(updatedUser);
       }
       const reconciliation = await reconcileRemoteCache(
         currentUser.id,
@@ -319,7 +316,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           name: profile?.full_name || authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Pengguna',
           email: authUser.email || '',
           initials: (profile?.full_name || authUser.email || 'P').split(' ').map((word: string) => word[0]).slice(0, 2).join('').toUpperCase(),
-          role: profile?.is_platform_admin ? 'platform_admin' : 'owner',
+          role: 'owner',
           accountStatus: profile?.account_status || 'suspended',
           deletionRequestedAt: deletion?.requested_at,
           purgeAfter: deletion?.purge_after,
@@ -338,12 +335,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await db.meta.put({ key: 'active-account-id', value: appUser.id });
         if (mounted) setUser(appUser);
         userRef.current = appUser;
-        if (appUser.role === 'platform_admin') {
-          // The platform portal is not a tenant workspace; never bulk-load tenant rows here.
-          await reconcileRemoteCache(appUser.id, [], [], [], true);
-          if (mounted) setLoading(false);
-          return;
-        }
         await loadEntitlement(appUser.id);
         if (appUser.accountStatus !== 'suspended') await supabase.rpc('accept_pending_invitations');
         await loadLocal(appUser.id);
@@ -675,7 +666,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     if (isDemo) {
-      stopPlatformPreview();
       sessionStorage.setItem('demo.logged-out', '1');
       setUser(null);
       return;
@@ -693,7 +683,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [isDemo]);
 
   const loginDemo = useCallback(() => {
-    stopPlatformPreview();
     sessionStorage.removeItem('demo.logged-out');
     userRef.current = DEMO_USER;
     setUser(DEMO_USER);

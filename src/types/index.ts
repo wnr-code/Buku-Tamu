@@ -125,7 +125,7 @@ export interface AppUser {
   name: string;
   email: string;
   initials: string;
-  role: 'owner' | 'staff' | 'platform_admin';
+  role: 'owner' | 'staff';
   accountStatus?: 'active' | 'suspended';
   deletionRequestedAt?: string;
   purgeAfter?: string;
