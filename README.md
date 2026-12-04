@@ -118,7 +118,7 @@ cloudflare/
   purge.ts        Verifikasi dan retry penghapusan Supabase/R2
 wrangler.jsonc    Satu Worker buku-tamu untuk Web/PWA, API, KV/R2, dan cron
 android/          Satu pembungkus aplikasi Android publik
-.github/workflows CI Web/Android/database/security
+.github/workflows CI Web/Android/database/security and manual production deploy
 docs/             Dokumentasi Bahasa Indonesia
 tests/browser/    Smoke test production dan dependency Chromium terpisah
 ```
@@ -127,4 +127,4 @@ tests/browser/    Smoke test production dan dependency Chromium terpisah
 
 Dokumen awal tersedia pada `/legal/privacy`, `/legal/terms`, dan `/legal/data-deletion`. Dokumen tersebut perlu ditinjau oleh pengelola/penasihat hukum sebelum publikasi. Jangan memasukkan data pribadi nyata ke mode demo atau issue GitHub.
 
-Tidak ada workflow CI yang melakukan deployment atau mengubah resource cloud produksi.
+Workflow CI biasa tidak melakukan deployment. Worker production hanya dapat dideploy secara manual melalui workflow **Deploy production Worker** pada branch `main`, setelah konfirmasi eksplisit dan konfigurasi secret `CLOUDFLARE_API_TOKEN` pada GitHub Actions. Lihat [panduan Cloudflare](docs/CLOUDFLARE.md).
