@@ -30,6 +30,11 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // injectRegister:false bypasses vite-plugin-pwa's automatic autoUpdate
+        // defaults, so make activation/claim behavior explicit here.
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
         navigateFallback: '/index.html',
         globPatterns: ['**/*.{js,css,html,svg,png,jpg,jpeg,woff,woff2}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,

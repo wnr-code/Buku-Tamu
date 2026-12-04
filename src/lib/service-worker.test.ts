@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { registerAppServiceWorker } from './service-worker';
 
-function containerMock(controller: ServiceWorker | null = null) {
+function containerMock(controller: ServiceWorker | null = null, waiting: ServiceWorker | null = null) {
   const listeners = new Map<string, () => void>();
-  const registration = { waiting: undefined } as unknown as ServiceWorkerRegistration;
+  const registration = {
+    waiting,
+    update: vi.fn(async () => undefined),
+  } as unknown as ServiceWorkerRegistration;
   return {
     registration,
     container: {
@@ -20,14 +23,34 @@ describe('service worker registration', () => {
     expect(await registerAppServiceWorker({ container: undefined })).toBeUndefined();
   });
 
-  it('registers the generated worker without reading registration.waiting', async () => {
-    const { container, registration } = containerMock();
-    const waiting = vi.fn(() => { throw new Error('waiting must not be read'); });
-    Object.defineProperty(registration, 'waiting', { configurable: true, get: waiting });
+  it('registers with cache bypass, releases an existing waiting update, and checks for a newer worker', async () => {
+    const waiting = { postMessage: vi.fn() } as unknown as ServiceWorker;
+    const { container, registration } = containerMock({ scriptURL: 'https://example.test/sw.js' } as ServiceWorker, waiting);
+    const windowTarget = new EventTarget();
+    const documentTarget = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    vi.stubGlobal('window', windowTarget);
+    vi.stubGlobal('document', documentTarget);
 
-    await expect(registerAppServiceWorker({ container })).resolves.toBe(registration);
-    expect(container.register).toHaveBeenCalledWith('/sw.js', { scope: '/', updateViaCache: 'none' });
-    expect(waiting).not.toHaveBeenCalled();
+    try {
+      await expect(registerAppServiceWorker({ container, reload: vi.fn() })).resolves.toBe(registration);
+      expect(container.register).toHaveBeenCalledWith('/sw.js', { scope: '/', updateViaCache: 'none' });
+      expect(waiting.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+      expect(registration.update).toHaveBeenCalledTimes(1);
+
+      await Promise.resolve();
+      await Promise.resolve();
+      windowTarget.dispatchEvent(new Event('focus'));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(registration.update).toHaveBeenCalledTimes(2);
+
+      documentTarget.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(registration.update).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('reloads once for an update, but not for the first controller', async () => {
@@ -72,7 +95,7 @@ describe('service worker registration', () => {
     expect(onError).toHaveBeenCalledWith(failure);
   });
 
-  it('rejects an empty registration without reading waiting', async () => {
+  it('rejects an empty registration without an unhandled error', async () => {
     const container = {
       controller: null,
       register: vi.fn(async () => undefined),
